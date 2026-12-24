@@ -70,7 +70,9 @@ type InputFile struct {
 }
 
 // Finding is one fact. Lines are one-based on Side and EndLine is inclusive;
-// Evidence quotes what proves it, never a credential's value.
+// Evidence quotes what proves it, never a credential's value. Explained says
+// the change itself gives its reason, as a nolint with one on its line: a
+// fact still, but one to show after those that give none.
 type Finding struct {
 	Kind      Kind
 	Path      string
@@ -79,6 +81,7 @@ type Finding struct {
 	EndLine   int
 	Message   string
 	Evidence  string
+	Explained bool
 }
 
 // Budget bounds the work and the answer. A zero field takes its default;
@@ -123,8 +126,9 @@ func Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
 	ctx, cancel := context.WithTimeout(ctx, limits.MaxDuration)
 	defer cancel()
 
-	var found []Finding
-	var done, seen []*analysis
+	// Every file's changed lines first: a line one file lost and another
+	// gained moved, and is new in neither.
+	var analyses []*analysis
 	usedBytes, usedLines, truncated := 0, 0, false
 	for i := range files {
 		if i >= limits.MaxFiles {
@@ -142,9 +146,19 @@ func Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
 		}
 		usedBytes += size
 		usedLines += lines
-		a := analyze(ctx, files[i], limits)
+		analyses = append(analyses, newAnalysis(ctx, files[i], limits))
+		if ctx.Err() != nil {
+			truncated = true
+			break
+		}
+	}
+	unmarkMoved(analyses)
+
+	var found []Finding
+	var done []*analysis
+	for _, a := range analyses {
+		a.run()
 		found = append(found, a.findings...)
-		seen = append(seen, a)
 		if a.samePackage() {
 			done = append(done, a)
 		}
@@ -156,7 +170,8 @@ func Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
 	if ctx.Err() == nil {
 		found = append(found, halfFinished(ctx, done)...)
 	}
-	found = dropMovedTests(seen, found)
+	found = reconcileTests(analyses, found)
+	found = collapseSilenced(found)
 	found = dedupe(found)
 	sort.SliceStable(found, func(i, j int) bool { return less(found[i], found[j]) })
 	if len(found) <= limits.MaxFindings {
@@ -202,6 +217,9 @@ func less(a, b Finding) bool {
 	if kindRank[a.Kind] != kindRank[b.Kind] {
 		return kindRank[a.Kind] < kindRank[b.Kind]
 	}
+	if a.Explained != b.Explained {
+		return !a.Explained
+	}
 	if a.Path != b.Path {
 		return a.Path < b.Path
 	}
@@ -231,8 +249,9 @@ func (f Finding) key() string {
 	return string(f.Kind) + "\x00" + f.Path + "\x00" + strconv.Itoa(int(f.Side)) + "\x00" + strconv.Itoa(f.StartLine) + "\x00" + f.Message
 }
 
-// analyze reads one file with every detector that fits its language.
-func analyze(ctx context.Context, file InputFile, limits Budget) *analysis {
+// newAnalysis reads a file's change: its language, and the lines it removed
+// and added.
+func newAnalysis(ctx context.Context, file InputFile, limits Budget) *analysis {
 	a := &analysis{ctx: ctx, limits: limits, file: file}
 	a.entry = grammars.DetectLanguageByName(strings.TrimSpace(file.Language))
 	if a.entry != nil && a.entry.Language != nil {
@@ -240,13 +259,28 @@ func analyze(ctx context.Context, file InputFile, limits Budget) *analysis {
 	}
 	a.isTest = testfile.IsTestFile(file.Path)
 	a.isCLI = cliPath(file.Path)
+	a.isExample = examplePath(file.Path)
+	a.skipped = skipFile(file.Path, file.NewLines)
 	a.d = changedLines(ctx, file)
-	if ctx.Err() != nil || (!anyChanged(a.d.old) && !anyChanged(a.d.new)) {
-		return a
+	return a
+}
+
+// run reads one file with every detector that fits its language.
+func (a *analysis) run() {
+	if a.ctx.Err() != nil || (!anyChanged(a.d.old) && !anyChanged(a.d.new)) {
+		return
+	}
+	if a.skipped {
+		// Generated, vendored or fixture files report nothing; a Go one
+		// still declares names, which the check across files must know.
+		if a.lang == "go" && len(a.file.NewLines) > 0 {
+			a.new.goast = parseGo(a.file.Path, joinLines(a.file.NewLines))
+		}
+		return
 	}
 	if a.lang == "" {
-		a.conflicts(file.NewLines)
-		return a
+		a.conflicts(a.file.NewLines)
+		return
 	}
 	if !a.prepare() {
 		// What did not parse is read as it is: a file with conflict markers
@@ -255,7 +289,7 @@ func analyze(ctx context.Context, file InputFile, limits Budget) *analysis {
 		if configLang(a.lang) {
 			a.findings = append(a.findings, a.relaxedConfig()...)
 		}
-		return a
+		return
 	}
 	a.conflicts(a.new.codeLines())
 	a.findings = append(a.findings, a.tests()...)
@@ -263,20 +297,22 @@ func analyze(ctx context.Context, file InputFile, limits Budget) *analysis {
 	a.findings = append(a.findings, a.dropped()...)
 	a.findings = append(a.findings, a.leftovers()...)
 	a.findings = append(a.findings, a.hidden()...)
-	return a
 }
 
 type analysis struct {
-	ctx      context.Context
-	limits   Budget
-	file     InputFile
-	lang     string // the grammar's name; "" when unknown
-	isTest   bool
-	isCLI    bool
-	d        delta
-	old, new side
-	entry    *grammars.LangEntry
-	findings []Finding
+	ctx       context.Context
+	limits    Budget
+	file      InputFile
+	lang      string // the grammar's name; "" when unknown
+	isTest    bool
+	isCLI     bool
+	isExample bool // a build script, example or playground: printing is its job
+	skipped   bool // generated, vendored, fixture or snapshot data: nothing to report
+	d         delta
+	old, new  side
+	entry     *grammars.LangEntry
+	findings  []Finding
+	deleted   []deletedTest // tests this file lost, to look for elsewhere in the change
 }
 
 // finding makes one finding of this file.
@@ -361,43 +397,52 @@ func changedLines(ctx context.Context, file InputFile) delta {
 			}
 		}
 	}
-	pairMovedLines(file.OldLines, file.NewLines, &d)
 	return d
 }
 
-// pairMovedLines unmarks a removed line that was added back elsewhere: a
-// move, not a change. Trivial lines (braces, return) pair too freely to tell.
-func pairMovedLines(old, new []string, d *delta) {
-	kindOf := func(s string) string {
-		s = strings.TrimSpace(s)
-		if s == "" || strings.Trim(s, "(){}[];,") == "" || s == "return" || s == "break" || s == "continue" || s == "else {" || s == "}," || s == "})" {
-			return ""
-		}
-		return s
+// lineKind names a line for move detection: its text, trimmed, or "" for one
+// too plain to tell anything (a brace, return, a blank).
+func lineKind(line string) string {
+	s := strings.TrimSpace(line)
+	if s == "" || strings.Trim(s, "(){}[];,") == "" || s == "return" || s == "break" || s == "continue" || s == "else {" || s == "}," || s == "})" {
+		return ""
 	}
-	available := map[string]int{}
-	for i, line := range new {
-		if d.new[i] {
-			if k := kindOf(line); k != "" {
-				available[k]++
+	return s
+}
+
+// unmarkMoved unmarks a line one file of the change lost and another gained:
+// moved code is new in neither, so no detector reports it as added or removed.
+func unmarkMoved(analyses []*analysis) {
+	type place struct {
+		a *analysis
+		i int
+	}
+	removed := map[string][]place{}
+	for _, a := range analyses {
+		for i, line := range a.file.OldLines {
+			if a.d.old[i] {
+				if k := lineKind(line); k != "" {
+					removed[k] = append(removed[k], place{a, i})
+				}
 			}
 		}
 	}
-	for i, line := range old {
-		if !d.old[i] {
-			continue
-		}
-		k := kindOf(line)
-		if k == "" || available[k] == 0 {
-			continue
-		}
-		available[k]--
-		d.old[i] = false
-		for j, other := range new {
-			if d.new[j] && other == line {
-				d.new[j] = false
-				break
+	if len(removed) == 0 {
+		return
+	}
+	for _, a := range analyses {
+		for i, line := range a.file.NewLines {
+			if !a.d.new[i] {
+				continue
 			}
+			k := lineKind(line)
+			if k == "" || len(removed[k]) == 0 {
+				continue
+			}
+			p := removed[k][0]
+			removed[k] = removed[k][1:]
+			p.a.d.old[p.i] = false
+			a.d.new[i] = false
 		}
 	}
 }
@@ -484,41 +529,55 @@ func cliPath(p string) bool {
 	return false
 }
 
-// dropMovedTests removes a "deleted" finding for a test that another given
-// file now holds: the test moved, and a file is not the set.
-func dropMovedTests(files []*analysis, found []Finding) []Finding {
-	kept := found[:0]
-	moved := map[string]bool{}
-	checked := false
-	for _, f := range found {
-		if f.Kind == TestsWeakened && strings.HasSuffix(f.Message, " was deleted.") {
-			moved[strings.TrimSuffix(f.Message, " was deleted.")] = false
-			checked = true
+// examplePath says whether the file is a build script, an example or a
+// playground: there printing is what the program is for.
+func examplePath(p string) bool {
+	p = strings.ReplaceAll(p, "\\", "/")
+	base := p[strings.LastIndex(p, "/")+1:]
+	if base == "build.rs" {
+		return true
+	}
+	for _, dir := range []string{"examples/", "example/", "playground/", "playground-", "demos/", "demo/", "samples/", "sample-", "docs/", "doc/", "snippets/"} {
+		if strings.HasPrefix(p, dir) || strings.Contains(p, "/"+dir) {
+			return true
 		}
 	}
-	if !checked {
-		return found
-	}
-	for _, a := range files {
-		if a.new.goast != nil {
-			for _, fn := range a.new.goast.funcs {
-				if fn.Name != nil {
-					moved[fn.Name.Name] = true
-				}
+	return false
+}
+
+var skipDirs = []string{"testdata", "test-data", "test_data", "fixtures", "fixture", "__fixtures__", "__snapshots__", "snapshots", "__mocks__", "vendor", "node_modules", "third_party", "third-party", "generated"}
+
+var skipNames = []string{".pb.go", "_pb.go", "_generated.go", ".generated.", "_gen.go", ".golden", ".snap"}
+
+var skipBases = []string{"go.sum", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "cargo.lock"}
+
+// skipFile says whether the path or its first lines mark the file as test
+// data, a snapshot, generated or vendored: nothing in it is the author's.
+func skipFile(p string, newLines []string) bool {
+	p = strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
+	for _, dir := range strings.Split(p, "/") {
+		for _, d := range skipDirs {
+			if dir == d {
+				return true
 			}
 		}
-		for _, f := range a.new.funcs {
-			moved[f.name] = true
-		}
-		for _, c := range a.new.cases {
-			moved[c.name] = true
+	}
+	base := p[strings.LastIndex(p, "/")+1:]
+	for _, b := range skipBases {
+		if base == b {
+			return true
 		}
 	}
-	for _, f := range found {
-		if f.Kind == TestsWeakened && strings.HasSuffix(f.Message, " was deleted.") && moved[strings.TrimSuffix(f.Message, " was deleted.")] {
-			continue
+	for _, suffix := range skipNames {
+		if strings.HasSuffix(base, suffix) {
+			return true
 		}
-		kept = append(kept, f)
 	}
-	return kept
+	for _, line := range newLines[:min(len(newLines), 5)] {
+		l := strings.ToLower(line)
+		if strings.Contains(l, "code generated") && strings.Contains(l, "do not edit") {
+			return true
+		}
+	}
+	return false
 }

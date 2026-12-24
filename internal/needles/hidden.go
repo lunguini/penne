@@ -257,27 +257,30 @@ var durationCallees = map[string]bool{"WithTimeout": true, "WithDeadline": true,
 
 var timeoutNameRE = regexp.MustCompile(`(?i)timeout|deadline|\bttl\b|interval|delay|duration|period|expir`)
 
-// goDuration reads a duration literal: a number of nanoseconds, a number
-// times a time unit, time.Duration(n), or time.ParseDuration("5s").
+// goDuration reads a value that says it is a duration: a number times a
+// time unit, time.Duration of one, or time.ParseDuration("5s"). A bare
+// number is nanoseconds on paper and an ordinary integer most of the time,
+// so it counts only where a name says it times something (durationValue).
 func goDuration(expr ast.Expr) (time.Duration, bool) {
 	switch e := expr.(type) {
-	case *ast.BasicLit:
-		if e.Kind != token.INT && e.Kind != token.FLOAT {
-			return 0, false
-		}
-		f, err := strconv.ParseFloat(e.Value, 64)
-		return time.Duration(f), err == nil
 	case *ast.BinaryExpr:
 		if e.Op != token.MUL {
 			return 0, false
 		}
-		n, ok := goDuration(e.X)
-		sel, ok2 := e.Y.(*ast.SelectorExpr)
-		if !ok || !ok2 {
+		n, ok := bareNumber(e.X)
+		if !ok {
+			if d, ok := goDuration(e.X); ok {
+				n = int64(d)
+			} else {
+				return 0, false
+			}
+		}
+		sel, ok := e.Y.(*ast.SelectorExpr)
+		if !ok {
 			return 0, false
 		}
 		unit, ok := timeUnits[sel.Sel.Name]
-		return time.Duration(int64(n) * int64(unit)), ok
+		return time.Duration(n * int64(unit)), ok
 	case *ast.CallExpr:
 		sel, ok := e.Fun.(*ast.SelectorExpr)
 		if !ok || len(e.Args) != 1 {
@@ -301,6 +304,29 @@ func goDuration(expr ast.Expr) (time.Duration, bool) {
 	return 0, false
 }
 
+// bareNumber reads an integer or float literal.
+func bareNumber(expr ast.Expr) (int64, bool) {
+	lit, ok := expr.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT && lit.Kind != token.FLOAT {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(lit.Value, 64)
+	return int64(f), err == nil
+}
+
+// durationValue reads a duration on the right of a name: what says it is one,
+// or a bare number when the name itself says it times something.
+func durationValue(expr ast.Expr, named bool) (time.Duration, bool) {
+	if d, ok := goDuration(expr); ok {
+		return d, true
+	}
+	if !named {
+		return 0, false
+	}
+	n, ok := bareNumber(expr)
+	return time.Duration(n), ok
+}
+
 type durationUse struct {
 	key   string
 	value time.Duration
@@ -317,11 +343,12 @@ func (a *analysis) goDurationUses(g *goAST, changed []bool) (uses []durationUse)
 		}
 		for _, spec := range gd.Specs {
 			if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Values) == 1 {
-				if d, ok := goDuration(vs.Values[0]); ok && g.changed(changed, vs) {
-					for _, id := range vs.Names {
-						if timeoutNameRE.MatchString(id.Name) {
-							uses = append(uses, durationUse{key: "name|" + id.Name, value: d, line: g.line(vs), node: vs})
-						}
+				if !g.changed(changed, vs) {
+					continue
+				}
+				for _, id := range vs.Names {
+					if d, ok := durationValue(vs.Values[0], timeoutNameRE.MatchString(id.Name)); ok {
+						uses = append(uses, durationUse{key: "name|" + id.Name, value: d, line: g.line(vs), node: vs})
 					}
 				}
 			}
@@ -339,8 +366,11 @@ func (a *analysis) goDurationUses(g *goAST, changed []bool) (uses []durationUse)
 				if !g.changed(changed, s) {
 					return true
 				}
+				if !durationCallees[name] {
+					return true
+				}
 				for i, arg := range s.Args {
-					if d, ok := goDuration(arg); ok && durationCallees[name] {
+					if d, ok := durationValue(arg, false); ok {
 						uses = append(uses, durationUse{key: key + "|" + name + "|" + strconv.Itoa(i), value: d, line: g.line(s), node: s})
 					}
 				}
@@ -348,22 +378,22 @@ func (a *analysis) goDurationUses(g *goAST, changed []bool) (uses []durationUse)
 				if len(s.Rhs) != 1 || !g.changed(changed, s) {
 					return true
 				}
-				if d, ok := goDuration(s.Rhs[0]); ok {
-					for _, lhs := range s.Lhs {
-						if id, ok := lhs.(*ast.Ident); ok {
-							uses = append(uses, durationUse{key: "name|" + id.Name, value: d, line: g.line(s), node: s})
-						}
+				for _, lhs := range s.Lhs {
+					id, ok := lhs.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					if d, ok := durationValue(s.Rhs[0], timeoutNameRE.MatchString(id.Name)); ok {
+						uses = append(uses, durationUse{key: "name|" + id.Name, value: d, line: g.line(s), node: s})
 					}
 				}
 			case *ast.ValueSpec:
 				if len(s.Values) != 1 || !g.changed(changed, s) {
 					return true
 				}
-				if d, ok := goDuration(s.Values[0]); ok {
-					for _, id := range s.Names {
-						if timeoutNameRE.MatchString(id.Name) {
-							uses = append(uses, durationUse{key: "name|" + id.Name, value: d, line: g.line(s), node: s})
-						}
+				for _, id := range s.Names {
+					if d, ok := durationValue(s.Values[0], timeoutNameRE.MatchString(id.Name)); ok {
+						uses = append(uses, durationUse{key: "name|" + id.Name, value: d, line: g.line(s), node: s})
 					}
 				}
 			}

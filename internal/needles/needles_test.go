@@ -193,3 +193,55 @@ func FuzzAnalyze(f *testing.F) {
 		}, Budget{MaxDuration: 20 * time.Millisecond, MaxBytes: 32 << 10, MaxLines: 2048})
 	})
 }
+
+func TestASilencerWithItsReasonIsExplainedAndComesLast(t *testing.T) {
+	files := []InputFile{
+		{Path: "p/a.go", Language: "go", OldLines: splitLines("package p\n\nfunc a() {}"), NewLines: splitLines("package p\n\nfunc a() {} //nolint:revive // public API: renaming would break users")},
+		{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc b() {}"), NewLines: splitLines("package p\n\nfunc b() {} //nolint:revive")},
+		{Path: "p/c.go", Language: "go", OldLines: splitLines("package p\n\nfunc c() {}"), NewLines: splitLines("package p\n\nfunc c() {}\n\n//nolint:staticcheck // kept for the old clients until they move\nfunc d() {}")},
+	}
+	got := Analyze(context.Background(), files, Budget{})
+	if len(got.Findings) != 3 {
+		t.Fatalf("three silencings: %#v", got)
+	}
+	b, a, c := got.Findings[0], got.Findings[1], got.Findings[2]
+	if b.Path != "p/b.go" || b.Explained || !strings.Contains(b.Message, "nolint") {
+		t.Fatalf("the one without a reason comes first: %#v", got.Findings)
+	}
+	if a.Path != "p/a.go" || !a.Explained || !strings.Contains(a.Evidence, "public API: renaming would break users") {
+		t.Fatalf("a reason on the line makes it explained, with the reason kept: %#v", a)
+	}
+	if c.Path != "p/c.go" || !c.Explained || !strings.Contains(c.Evidence, "kept for the old clients") {
+		t.Fatalf("a reason after a directive on its own line: %#v", c)
+	}
+}
+
+func TestALinterUpgradeIsOneFindingForTheChange(t *testing.T) {
+	var files []InputFile
+	for i := 0; i < 6; i++ {
+		files = append(files, InputFile{Path: fmt.Sprintf("p/file%d.go", i), Language: "go", OldLines: splitLines("package p\n\nfunc f() error {\n\treturn nil\n}"), NewLines: splitLines("package p\n\nfunc f() error {\n\treturn nil // type: ignore\n}")})
+		files[i].NewLines = splitLines(fmt.Sprintf("package p\n\nfunc f() error {\n\treturn nil //nolint:nilnil%d // because the callers accept it\n}", i))
+	}
+	got := Analyze(context.Background(), files, Budget{})
+	if len(got.Findings) != 1 || got.Findings[0].Kind != CheckerSilenced {
+		t.Fatalf("six files silence a checker: %#v", got)
+	}
+	f := got.Findings[0]
+	if !strings.HasPrefix(f.Message, "6 files silence the checker: 6 directives.") || !f.Explained {
+		t.Fatalf("one finding for the change, explained: %#v", f)
+	}
+	// Up to five files, each file keeps its own.
+	got = Analyze(context.Background(), files[:5], Budget{})
+	if len(got.Findings) != 5 {
+		t.Fatalf("five files keep a finding each: %#v", got)
+	}
+}
+
+func TestCommentedOutCodeIsOneFindingPerBlock(t *testing.T) {
+	old := splitLines("package p\n\nfunc f() {\n\tx := read()\n\ty := decode(x)\n\tz := y.Value\n\twork(z)\n}")
+	new := splitLines("package p\n\nfunc f() {\n\t// x := read()\n\t// y := decode(x)\n\t// z := y.Value\n\twork(3)\n}")
+	got := Analyze(context.Background(), []InputFile{{Path: "p/f.go", Language: "go", OldLines: old, NewLines: new}}, Budget{})
+	if len(got.Findings) != 1 || got.Findings[0].Kind != Leftover || got.Findings[0].StartLine != 4 || got.Findings[0].EndLine != 6 {
+		t.Fatalf("a block of commented-out code is one finding over its lines: %#v", got)
+	}
+}

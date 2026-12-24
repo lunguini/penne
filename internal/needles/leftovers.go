@@ -79,7 +79,7 @@ func (a *analysis) leftovers() []Finding {
 		line := i + 1
 		raw := a.new.lines[i]
 		if !a.isTest {
-			if debug != nil && !a.isCLI && !script && inCode(&a.new, line, debug) {
+			if debug != nil && !a.isCLI && !a.isExample && !script && inCode(&a.new, line, debug) {
 				found = append(found, a.finding(Leftover, NewSide, line, line, "Debug output was added.", truncate(strings.TrimSpace(raw), 100)))
 			}
 			if inCode(&a.new, line, debuggerRE) {
@@ -88,21 +88,61 @@ func (a *analysis) leftovers() []Finding {
 			if stub != nil && inCode(&a.new, line, stub) {
 				found = append(found, a.finding(Leftover, NewSide, line, line, "An unfinished stub was added.", truncate(strings.TrimSpace(raw), 100)))
 			}
-			if !docLangs[a.lang] && homePathRE.MatchString(raw) {
+			if !docLangs[a.lang] && !a.isExample && homePathRE.MatchString(raw) && a.homePathInCode(line) {
 				found = append(found, a.finding(Leftover, NewSide, line, line, "A home path is hard-coded.", truncate(strings.TrimSpace(raw), 100)))
 			}
 		}
 		if secret := credentialIn(raw); secret != "" {
 			found = append(found, a.finding(Leftover, NewSide, line, line, "A credential-shaped "+secret+" was added; its value is not shown here.", "The line holds a value shaped like a real "+secret+"."))
 		}
-		if a.commentedCode(line) {
-			found = append(found, a.finding(Leftover, NewSide, line, line, "Code was commented out.", "The comment is a line the change deleted, as it was: "+truncate(strings.TrimSpace(raw), 100)))
+		if a.d.new[line-1] {
+			if first, last, ok := a.commentedOut(line); ok {
+				for l := first + 1; l <= last; l++ {
+					a.d.new[l-1] = false // one finding for the block
+				}
+				evidence := "The comment is a line the change deleted, as it was: " + truncate(strings.TrimSpace(a.new.lineText(first)), 100)
+				if last > first {
+					evidence = strconv.Itoa(last-first+1) + " comment lines are code the change deleted, as it was; the first: " + truncate(strings.TrimSpace(a.new.lineText(first)), 100)
+				}
+				found = append(found, a.finding(Leftover, NewSide, first, last, "Code was commented out.", evidence))
+			}
 		}
 	}
 	if a.lang == "go" && a.new.goast != nil {
 		found = append(found, a.goStubs()...)
 	}
 	return found
+}
+
+// homePathInCode says whether a home path on the line is the program's: not
+// in a comment, and not in a test, where a path is data.
+func (a *analysis) homePathInCode(line int) bool {
+	if a.isTest || a.inTest(&a.new, line) {
+		return false
+	}
+	raw := a.new.lineText(line)
+	offset, _ := a.new.lineOffset(line)
+	for _, loc := range homePathRE.FindAllStringIndex(raw, -1) {
+		if !a.new.commentHolds(offset+loc[0], offset+loc[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// inTest says whether the line lies in a test function or case of the side.
+func (a *analysis) inTest(s *side, line int) bool {
+	for _, f := range s.funcs {
+		if f.test && line >= f.start && line <= f.end {
+			return true
+		}
+	}
+	for _, c := range s.cases {
+		if line >= c.start && line <= c.end {
+			return true
+		}
+	}
+	return false
 }
 
 // inCode reports a match on the raw line that begins in code, not in a
@@ -177,14 +217,42 @@ func trivialSecret(s string) bool {
 	return false
 }
 
-// commentedCode reports whether a changed comment line repeats a deleted line
-// of code exactly.
-func (a *analysis) commentedCode(line int) bool {
-	if !a.new.blank(line) || strings.TrimSpace(a.new.lineText(line)) == "" {
+// commentedOut gives the run of comment lines from line on that repeats
+// code the change deleted: a block of it is one finding, at its first line.
+// Only a real comment counts, with several tokens of code in it: a brace
+// alone, or text inside a string, is not code commented out.
+func (a *analysis) commentedOut(line int) (int, int, bool) {
+	first, last := 0, 0
+	for l := line; l <= a.new.lineCount(); l++ {
+		if !a.d.new[l-1] || !a.commentIsCode(l) {
+			break
+		}
+		if first == 0 {
+			first = l
+		}
+		last = l
+	}
+	return first, last, first != 0
+}
+
+// commentIsCode says whether the line is a comment holding a deleted line of
+// code as it was.
+func (a *analysis) commentIsCode(line int) bool {
+	raw := a.new.lineText(line)
+	offset, _ := a.new.lineOffset(line)
+	start := offset + strings.IndexFunc(raw, func(r rune) bool { return r != ' ' && r != '\t' })
+	if start < offset || start >= offset+len(raw) {
 		return false
 	}
-	body := strings.TrimSpace(commentMarks.ReplaceAllString(strings.TrimSpace(a.new.lineText(line)), ""))
-	if body == "" || !codeShaped(body) {
+	if !a.new.commentHolds(start, start+1) {
+		return false // a string, or code: not a comment
+	}
+	comment := a.new.commentAt(start)
+	body := strings.TrimSpace(comment)
+	for _, mark := range []string{"//", "/*", "*", "*/", "#", "--", ";"} {
+		body = strings.TrimSpace(strings.TrimPrefix(body, mark))
+	}
+	if !codeShaped(body) || !severalTokens(body) {
 		return false
 	}
 	for _, i := range changedIndexes(a.d.old) {
@@ -193,6 +261,24 @@ func (a *analysis) commentedCode(line int) bool {
 		}
 	}
 	return false
+}
+
+// severalTokens says whether the text has at least three tokens with a name
+// among them: `x := f(y)` or `work()` yes, `}`, `return` or `nil` no.
+func severalTokens(s string) bool {
+	names := strings.FieldsFunc(s, func(r rune) bool { return !wordRune(r) })
+	punct := strings.Map(func(r rune) rune {
+		if strings.ContainsRune("(){}[]=.,:;<>+-*/%!&|^~\"'", r) {
+			return r
+		}
+		return -1
+	}, s)
+	return len(names) >= 1 && len(names)+len([]rune(punct)) >= 3
+}
+
+// wordRune: a letter, a digit or an underscore.
+func wordRune(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_'
 }
 
 func codeShaped(s string) bool {

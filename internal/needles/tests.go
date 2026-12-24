@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -190,7 +191,7 @@ func (a *analysis) bodySameWithoutAssertions(oldG, newG *goAST, fn, newFn *ast.F
 	for _, as := range newAs {
 		assertionLines[normSpace(a.new.codeLine(newG.line(as.call)))] = true
 	}
-	rest := a.bodyLines(&a.old, fn.Body)
+	rest := a.declLines(&a.old, fn)
 	for line := range rest {
 		if assertionLines[line] {
 			delete(rest, line)
@@ -199,13 +200,26 @@ func (a *analysis) bodySameWithoutAssertions(oldG, newG *goAST, fn, newFn *ast.F
 	if len(rest) == 0 {
 		return false
 	}
-	newLines := a.bodyLines(&a.new, newFn.Body)
+	newLines := a.declLines(&a.new, newFn)
 	for line := range newLines {
 		if assertionLines[line] {
 			delete(newLines, line)
 		}
 	}
 	return sameSet(rest, newLines)
+}
+
+// declLines is the whole declaration's lines, its signature included: the
+// shape of a test as the diff shows it.
+func (a *analysis) declLines(s *side, fn *ast.FuncDecl) map[string]bool {
+	start, end := s.goast.lineRange(fn)
+	lines := map[string]bool{}
+	for line := start; line <= end && line <= s.lineCount(); line++ {
+		if text := normSpace(s.lineText(line)); len(text) > 3 {
+			lines[text] = true
+		}
+	}
+	return lines
 }
 
 func sameSet(a, b map[string]bool) bool {
@@ -260,7 +274,13 @@ func (a *analysis) goTests() []Finding {
 			}
 		}
 		if n > 0 {
-			return []Finding{a.finding(TestsWeakened, OldSide, 1, 1, "A test file was deleted.", strconv.Itoa(n)+" tests went with it; the code they covered is untested now unless they moved.")}
+			f := a.finding(TestsWeakened, OldSide, 1, 1, "A test file was deleted.", strconv.Itoa(n)+" tests went with it; the code they covered is untested now unless they moved.")
+			for _, fn := range oldG.funcs {
+				if isTestName(fn.Name.Name) {
+					a.deleted = append(a.deleted, deletedTest{name: fn.Name.Name, body: a.bodyLines(&a.old, fn), finding: f})
+				}
+			}
+			return []Finding{f}
 		}
 		return nil
 	}
@@ -310,7 +330,9 @@ func (a *analysis) goTests() []Finding {
 				continue // renamed or rewritten in place: the test still runs
 			}
 			start, _ := oldG.lineRange(fn)
-			found = append(found, a.finding(TestsWeakened, OldSide, start, start, fn.Name.Name+" was deleted.", "No test of that name remains and no new test has its body or most of its lines; the code it covered lost its test."))
+			f := a.finding(TestsWeakened, OldSide, start, start, fn.Name.Name+" was deleted.", "No test of that name remains and no new test has its body or most of its lines; the code it covered lost its test.")
+			a.deleted = append(a.deleted, deletedTest{name: fn.Name.Name, body: a.bodyLines(&a.old, fn), finding: f})
+			found = append(found, f)
 			continue
 		}
 		deleted := a.removedSubtests(oldG, fn, newFn)
@@ -326,7 +348,7 @@ func (a *analysis) rewrittenAs(fn *ast.FuncDecl, newG *goAST) string {
 	if fn.Body == nil {
 		return ""
 	}
-	oldLines := a.bodyLines(&a.old, fn.Body)
+	oldLines := a.bodyLines(&a.old, fn)
 	if len(oldLines) == 0 {
 		return ""
 	}
@@ -336,7 +358,7 @@ func (a *analysis) rewrittenAs(fn *ast.FuncDecl, newG *goAST) string {
 			continue
 		}
 		shared := 0
-		for line := range a.bodyLines(&a.new, candidate.Body) {
+		for line := range a.bodyLines(&a.new, candidate) {
 			if oldLines[line] {
 				shared++
 			}
@@ -353,8 +375,14 @@ func (a *analysis) rewrittenAs(fn *ast.FuncDecl, newG *goAST) string {
 
 // bodyLines is the set of a body's lines as written, the strings included:
 // a changed expectation is a changed line.
-func (a *analysis) bodyLines(s *side, body ast.Node) map[string]bool {
-	start, end := s.goast.lineRange(body)
+func (a *analysis) bodyLines(s *side, fn *ast.FuncDecl) map[string]bool {
+	if fn == nil || fn.Body == nil {
+		return nil
+	}
+	start, end := s.goast.lineRange(fn.Body)
+	if s.goast.line(fn) == start {
+		start++ // the brace shares the signature's line
+	}
 	lines := map[string]bool{}
 	for line := start; line <= end && line <= s.lineCount(); line++ {
 		if text := normSpace(s.lineText(line)); len(text) > 3 {
@@ -599,14 +627,22 @@ func (a *analysis) removedFunctions() []Finding {
 			}
 		}
 		if n > 0 {
-			return []Finding{a.finding(TestsWeakened, OldSide, 1, 1, "A test file was deleted.", strconv.Itoa(n)+" tests went with it; the code they covered is untested now unless they moved.")}
+			file := a.finding(TestsWeakened, OldSide, 1, 1, "A test file was deleted.", strconv.Itoa(n)+" tests went with it; the code they covered is untested now unless they moved.")
+			for _, f := range a.old.funcs {
+				if f.test {
+					a.deleted = append(a.deleted, deletedTest{name: f.name, body: a.bodySet(&a.old, f), finding: file})
+				}
+			}
+			return []Finding{file}
 		}
 		return nil
 	}
 	var found []Finding
 	newBodies := map[string]bool{}
 	for _, f := range a.new.funcs {
-		newBodies[a.bodyNorm(&a.new, f)] = true
+		if body := a.bodySet(&a.new, f); body != nil {
+			newBodies[bodyKey(body)] = true
+		}
 	}
 	for _, f := range a.old.funcs {
 		if !f.test || !linesChanged(a.d.old, f.start, f.end) {
@@ -615,20 +651,51 @@ func (a *analysis) removedFunctions() []Finding {
 		if _, ok := a.new.funcNamed(f.name); ok {
 			continue
 		}
-		if newBodies[a.bodyNorm(&a.old, f)] {
+		body := a.bodySet(&a.old, f)
+		if newBodies[bodyKey(body)] {
 			continue
 		}
-		found = append(found, a.finding(TestsWeakened, OldSide, f.start, f.start, f.name+" was deleted.", "No test of that name remains and no new test has its body."))
+		g := a.finding(TestsWeakened, OldSide, f.start, f.start, f.name+" was deleted.", "No test of that name remains and no new test has its body.")
+		a.deleted = append(a.deleted, deletedTest{name: f.name, body: body, finding: g})
+		found = append(found, g)
 	}
 	return found
 }
 
-func (a *analysis) bodyNorm(s *side, f funcSpan) string {
-	var b strings.Builder
-	for line := f.start; line <= f.end && line <= s.lineCount(); line++ {
-		b.WriteString(s.codeLine(line))
+// deletedTest is a test a file lost, kept to look for it in the other files
+// of the change before its finding stands: a move or a rename is no deletion.
+type deletedTest struct {
+	name    string
+	body    map[string]bool
+	finding Finding
+}
+
+// bodySet is a function's or a case's body as a set of its lines, normalized;
+// nil when the grammar gave no body to compare.
+func (a *analysis) bodySet(s *side, f funcSpan) map[string]bool {
+	if f.bodyStart == 0 || f.bodyEnd < f.bodyStart {
+		return nil
 	}
-	return normSpace(b.String())
+	return a.lineSet(s, f.bodyStart, f.bodyEnd)
+}
+
+func (a *analysis) lineSet(s *side, from, to int) map[string]bool {
+	lines := map[string]bool{}
+	for line := from; line <= to && line <= s.lineCount(); line++ {
+		if text := normSpace(s.lineText(line)); len(text) > 3 {
+			lines[text] = true
+		}
+	}
+	return lines
+}
+
+func bodyKey(body map[string]bool) string {
+	keys := make([]string, 0, len(body))
+	for k := range body {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, "\n")
 }
 
 func (a *analysis) removedCases() []Finding {
@@ -644,9 +711,153 @@ func (a *analysis) removedCases() []Finding {
 		if !c.test || kept[c.name] || !linesChanged(a.d.old, c.start, c.end) {
 			continue
 		}
-		found = append(found, a.finding(TestsWeakened, OldSide, c.start, c.start, "Test case "+strconv.Quote(c.name)+" was deleted.", "No case of that name remains in the file."))
+		g := a.finding(TestsWeakened, OldSide, c.start, c.start, "Test case "+strconv.Quote(c.name)+" was deleted.", "No case of that name remains in the file.")
+		a.deleted = append(a.deleted, deletedTest{name: c.name, body: a.bodySet(&a.old, c), finding: g})
+		found = append(found, g)
 	}
 	return found
+}
+
+// reconcileTests drops a "deleted" finding for a test that another file of
+// the change holds, under the same or a corrected name, or with its body:
+// the test moved or was renamed, and a file is not the change.
+func reconcileTests(analyses []*analysis, found []Finding) []Finding {
+	type newTest struct {
+		name string
+		body map[string]bool
+		at   *analysis
+	}
+	var news []newTest
+	var deleted []deletedTest
+	for _, a := range analyses {
+		if a.skipped {
+			continue
+		}
+		if a.lang == "go" && a.new.goast != nil {
+			for _, fn := range a.new.goast.funcs {
+				if isTestName(fn.Name.Name) && fn.Body != nil {
+					news = append(news, newTest{fn.Name.Name, a.bodyLines(&a.new, fn), a})
+				}
+			}
+		}
+		for _, f := range a.new.funcs {
+			if f.test {
+				news = append(news, newTest{f.name, a.bodySet(&a.new, f), a})
+			}
+		}
+		for _, c := range a.new.cases {
+			if c.test {
+				news = append(news, newTest{c.name, a.bodySet(&a.new, c), a})
+			}
+		}
+		deleted = append(deleted, a.deleted...)
+	}
+	if len(deleted) == 0 {
+		return found
+	}
+	matched := map[string]int{}
+	total := map[string]int{}
+	for _, d := range deleted {
+		key := d.finding.key()
+		total[key]++
+		for _, n := range news {
+			if n.body == nil {
+				continue
+			}
+			if (d.body != nil && sameBody(d.body, n.body)) || closeName(d.name, n.name) && n.at != nil && d.body != nil && shares(d.body, n.body) >= 0.5 {
+				matched[key]++
+				break
+			}
+		}
+	}
+	kept := found[:0]
+	for _, f := range found {
+		if f.Kind == TestsWeakened && matched[f.key()] > 0 && matched[f.key()] == total[f.key()] {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	return kept
+}
+
+// sameBody says whether new holds every line of old and at least four fifths
+// of its own are old's: the same test, maybe renamed or lightly edited. A
+// body too short to tell needs all of its lines and the same count.
+func sameBody(old, new map[string]bool) bool {
+	if len(old) == 0 {
+		return false
+	}
+	shared := 0
+	for line := range old {
+		if new[line] {
+			shared++
+		}
+	}
+	if shared < len(old) {
+		return false
+	}
+	if len(old) < 3 {
+		return len(new) == len(old)
+	}
+	return shared*5 >= len(new)*4
+}
+
+// shares is the fraction of old's lines that new holds.
+func shares(old, new map[string]bool) float64 {
+	if len(old) == 0 {
+		return 0
+	}
+	shared := 0
+	for line := range old {
+		if new[line] {
+			shared++
+		}
+	}
+	return float64(shared) / float64(len(old))
+}
+
+// closeName says whether two test names differ by a correction: the same
+// apart from case, underscores and dashes, or a few characters.
+func closeName(a, b string) bool {
+	a, b = strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(a)), strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(b))
+	if a == b {
+		return true
+	}
+	if len(a) < 6 || len(b) < 6 {
+		return false
+	}
+	limit := max(1, min(len(a), len(b))/10)
+	if abs(len(a)-len(b)) > limit {
+		return false
+	}
+	return levenshtein(a, b) <= limit
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+func levenshtein(a, b string) int {
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(min(cur[j-1]+1, prev[j]+1), prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
 }
 
 var assertionREs = map[string]*regexp.Regexp{

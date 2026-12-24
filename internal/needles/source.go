@@ -31,11 +31,13 @@ type side struct {
 	cases    []funcSpan // JavaScript test files: it(...), test(...) and describe(...) calls, by name
 }
 
-// funcSpan names a function or a test case and where it is.
+// funcSpan names a function or a test case and where it is. Its body, where
+// known, is what two versions of it are compared by: not its name.
 type funcSpan struct {
-	name       string
-	start, end int // one-based lines, inclusive
-	test       bool
+	name               string
+	start, end         int // one-based lines, inclusive
+	bodyStart, bodyEnd int // its block or callback; 0 when it has none worth comparing
+	test               bool
 }
 
 func (s *side) lineCount() int { return len(s.lines) }
@@ -335,27 +337,32 @@ func (s *side) collect(lang *gotreesitter.Language, grammar, typ string, n *gotr
 	case grammar == "python" && typ == "function_definition":
 		name := named()
 		isTest = strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test")
-		s.funcs = append(s.funcs, funcSpan{name, line(start), line(end), isTest})
+		bs, be := s.bodyOf(n, lang, "block")
+		s.funcs = append(s.funcs, funcSpan{name: name, start: line(start), end: line(end), bodyStart: bs, bodyEnd: be, test: isTest})
 	case isScript(grammar) && (typ == "function_declaration" || typ == "method_definition" || typ == "function_expression"):
-		s.funcs = append(s.funcs, funcSpan{named(), line(start), line(end), false})
+		bs, be := s.bodyOf(n, lang, "statement_block")
+		s.funcs = append(s.funcs, funcSpan{name: named(), start: line(start), end: line(end), bodyStart: bs, bodyEnd: be})
 	case isScript(grammar) && typ == "variable_declarator":
 		if value := n.ChildByFieldName("value", lang); value != nil {
 			switch value.Type(lang) {
 			case "function", "arrow_function", "call_expression":
-				s.funcs = append(s.funcs, funcSpan{named(), line(start), line(end), false})
+				s.funcs = append(s.funcs, funcSpan{name: named(), start: line(start), end: line(end), bodyStart: line(int(value.StartByte())), bodyEnd: line(int(value.EndByte()))})
 			}
 		}
 	case grammar == "rust" && typ == "function_item":
 		name := named()
-		for i := 0; i < n.ChildCount(); i++ {
-			if child := n.Child(i); child != nil && child.Type(lang) == "attribute_item" {
-				text := string(s.src[child.StartByte():child.EndByte()])
-				if strings.Contains(text, "test]") || strings.Contains(text, "test(") {
-					isTest = true
-				}
+		// The attributes stand before the function as siblings: #[test]
+		// above it makes it a test, and part of its range.
+		from := start
+		for prev, steps := n.PrevSibling(), 0; prev != nil && prev.Type(lang) == "attribute_item" && steps < 3; prev, steps = prev.PrevSibling(), steps+1 {
+			text := string(s.src[prev.StartByte():prev.EndByte()])
+			if strings.HasPrefix(text, "#[test]") || strings.HasPrefix(text, "#[tokio::test") {
+				isTest = true
 			}
+			from = int(prev.StartByte())
 		}
-		s.funcs = append(s.funcs, funcSpan{name, line(start), line(end), isTest})
+		bs, be := s.bodyOf(n, lang, "block")
+		s.funcs = append(s.funcs, funcSpan{name: name, start: line(from), end: line(end), bodyStart: bs, bodyEnd: be, test: isTest})
 	case grammar == "java" && typ == "method_declaration":
 		name := named()
 		for i := 0; i < n.ChildCount(); i++ {
@@ -365,7 +372,8 @@ func (s *side) collect(lang *gotreesitter.Language, grammar, typ string, n *gotr
 				}
 			}
 		}
-		s.funcs = append(s.funcs, funcSpan{name, line(start), line(end), isTest})
+		bs, be := s.bodyOf(n, lang, "block")
+		s.funcs = append(s.funcs, funcSpan{name: name, start: line(start), end: line(end), bodyStart: bs, bodyEnd: be, test: isTest})
 	case isScript(grammar) && typ == "call_expression":
 		fn := n.ChildByFieldName("function", lang)
 		if fn == nil {
@@ -376,6 +384,8 @@ func (s *side) collect(lang *gotreesitter.Language, grammar, typ string, n *gotr
 		if dot := strings.IndexByte(base, '.'); dot > 0 {
 			base = base[:dot]
 		}
+		// it(...) and test(...), also through it.each([...])(...),
+		// test.runIf(cond)(...) and test.for(x)(...).
 		if base != "it" && base != "test" && base != "describe" && base != "xit" && base != "fit" && base != "xdescribe" && base != "fdescribe" && base != "xcontext" && base != "context" {
 			return
 		}
@@ -383,20 +393,64 @@ func (s *side) collect(lang *gotreesitter.Language, grammar, typ string, n *gotr
 		if args == nil {
 			return
 		}
-		var first *gotreesitter.Node
+		var name *gotreesitter.Node
+		var callback *gotreesitter.Node
 		for i := 0; i < args.ChildCount(); i++ {
-			if child := args.Child(i); child != nil && child.IsNamed() {
-				first = child
-				break
+			child := args.Child(i)
+			if child == nil || !child.IsNamed() {
+				continue
+			}
+			if name == nil && strings.HasSuffix(child.Type(lang), "string") {
+				name = child
+			}
+			if t := child.Type(lang); t == "arrow_function" || t == "function" || t == "call_expression" {
+				callback = child
 			}
 		}
-		if first == nil || !strings.HasSuffix(first.Type(lang), "string") {
+		if name == nil {
 			return
 		}
-		raw := strings.TrimSpace(string(s.src[first.StartByte():first.EndByte()]))
-		name := strings.Trim(raw, "\"'\x60")
-		s.cases = append(s.cases, funcSpan{name, line(start), line(end), base == "it" || base == "test" || base == "xit" || base == "fit"})
+		raw := strings.TrimSpace(string(s.src[name.StartByte():name.EndByte()]))
+		caseName := strings.Trim(raw, "\"'\x60")
+		bs, be := 0, 0
+		if callback != nil {
+			bs, be = s.bodyOf(callback, lang, "statement_block")
+			if bs == 0 {
+				bs, be = line(int(callback.StartByte())), line(int(callback.EndByte()))
+			}
+		}
+		s.cases = append(s.cases, funcSpan{name: caseName, start: line(start), end: line(end), bodyStart: bs, bodyEnd: be, test: base == "it" || base == "test" || base == "xit" || base == "fit"})
 	}
+}
+
+// bodyOf gives the lines of a function's block, from the line after its
+// signature when the brace shares it: the name is no part of the body.
+func (s *side) bodyOf(n *gotreesitter.Node, lang *gotreesitter.Language, types ...string) (int, int) {
+	bs, be := s.childLines(n, lang, types...)
+	if bs > 0 && bs == s.lineOf(int(n.StartByte())) {
+		bs++
+	}
+	if be < bs {
+		return 0, 0
+	}
+	return bs, be
+}
+
+// childLines gives the one-based lines of the node's first child of one of
+// the types, or 0, 0.
+func (s *side) childLines(n *gotreesitter.Node, lang *gotreesitter.Language, types ...string) (int, int) {
+	for i := 0; i < n.ChildCount(); i++ {
+		child := n.Child(i)
+		if child == nil {
+			continue
+		}
+		for _, t := range types {
+			if child.Type(lang) == t {
+				return s.lineOf(int(child.StartByte())), s.lineOf(int(child.EndByte()))
+			}
+		}
+	}
+	return 0, 0
 }
 
 func isScript(grammar string) bool {

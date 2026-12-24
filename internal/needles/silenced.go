@@ -1,7 +1,9 @@
 package needles
 
 import (
+	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -24,7 +26,10 @@ var directives = []directive{
 	{name: "eslint-disable", langs: scriptLangs, re: regexp.MustCompile(`(?i)\beslint-disable\b`), inComment: true},
 	{name: "biome-ignore", langs: scriptLangs, re: regexp.MustCompile(`(?i)\bbiome-ignore\b`), inComment: true},
 	{name: "coverage ignore", langs: scriptLangs, re: regexp.MustCompile(`(?i)\b(?:istanbul|v8|c8)\s+ignore\b`), inComment: true},
-	{name: "@ts-ignore", langs: scriptLangs, re: regexp.MustCompile(`@ts-(?:ignore|expect-error|nocheck)\b`), inComment: true, prefix: "@ts-"},
+	// @ts-expect-error is left out: the compiler checks it (an unused one is
+	// an error), and in a test it is often the point.
+	{name: "@ts-ignore", langs: scriptLangs, re: regexp.MustCompile(`@ts-ignore\b`), inComment: true, prefix: "@ts-ignore"},
+	{name: "@ts-nocheck", langs: scriptLangs, re: regexp.MustCompile(`@ts-nocheck\b`), inComment: true, prefix: "@ts-nocheck"},
 	{name: "noqa", langs: []string{"python"}, re: regexp.MustCompile(`(?i)#\s*noqa\b|\bflake8:\s*noqa\b`), inComment: true},
 	{name: "type: ignore", langs: []string{"python"}, re: regexp.MustCompile(`(?i)#\s*type:\s*ignore\b`), inComment: true},
 	{name: "pylint disable", langs: []string{"python"}, re: regexp.MustCompile(`(?i)\bpylint:\s*disable\b|\bmypy:\s*ignore-errors\b|\bruff:\s*noqa\b`), inComment: true},
@@ -77,21 +82,119 @@ func (a *analysis) directiveOn(s *side, line int, d directive) bool {
 	return false
 }
 
-// directiveFinding is one finding per line, or one for a file that gained
-// several of the same directive, so they do not crowd out other kinds.
-func (a *analysis) directiveFinding(d directive, lines []int) []Finding {
-	if len(lines) <= 2 {
-		var found []Finding
-		for _, line := range lines {
-			found = append(found, a.finding(CheckerSilenced, NewSide, line, line, "The checker was silenced: "+d.name+".", "New on this line: "+truncate(strings.TrimSpace(a.new.lineText(line)), 100)))
+// suppression is one directive the change added: its line and its kind.
+type suppression struct {
+	line int
+	d    directive
+}
+
+// silenced flags a suppression directive the change added, with one finding
+// for a file however many it gained, and a strictness setting it relaxed.
+func (a *analysis) silenced() []Finding {
+	var found []Finding
+	var added []suppression
+	for _, d := range directivesFor(a.lang) {
+		n := a.countDirective(&a.new, d) - a.countDirective(&a.old, d)
+		if n <= 0 {
+			continue
 		}
-		return found
+		for _, i := range changedIndexes(a.d.new) {
+			if n == 0 {
+				break
+			}
+			if !a.directiveOn(&a.new, i+1, d) {
+				continue
+			}
+			n--
+			added = append(added, suppression{i + 1, d})
+		}
 	}
-	var where []string
-	for _, line := range lines {
-		where = append(where, strconv.Itoa(line))
+	if len(added) > 0 {
+		sort.Slice(added, func(i, j int) bool { return added[i].line < added[j].line })
+		found = append(found, a.silencedFinding(added))
 	}
-	return []Finding{a.finding(CheckerSilenced, NewSide, lines[0], lines[0], strconv.Itoa(len(lines))+" "+d.name+" directives silence the checker.", "New on lines "+strings.Join(where, ", ")+"; the first: "+truncate(strings.TrimSpace(a.new.lineText(lines[0])), 80))}
+	return append(found, a.relaxedConfig()...)
+}
+
+// silencedFinding is the one finding for a file's added directives: how many
+// of each, and whether every one gives its reason.
+func (a *analysis) silencedFinding(added []suppression) Finding {
+	counts := map[string]int{}
+	var order, where []string
+	reasons := 0
+	var reason string
+	for _, s := range added {
+		if counts[s.d.name] == 0 {
+			order = append(order, s.d.name)
+		}
+		counts[s.d.name]++
+		where = append(where, strconv.Itoa(s.line))
+		if r := a.directiveReason(&a.new, s.line, s.d); r != "" {
+			reasons++
+			if reason == "" {
+				reason = r
+			}
+		}
+	}
+	var parts []string
+	for _, name := range order {
+		if counts[name] > 1 {
+			parts = append(parts, strconv.Itoa(counts[name])+" "+name)
+		} else {
+			parts = append(parts, name)
+		}
+	}
+	joined := strings.Join(parts, ", ")
+	first := added[0].line
+	evidence := "New on line " + strconv.Itoa(first) + ": " + truncate(strings.TrimSpace(a.new.lineText(first)), 100) + "."
+	f := a.finding(CheckerSilenced, NewSide, first, first, "", evidence)
+	if len(added) == 1 {
+		f.Message = "The checker was silenced: " + joined + "."
+	} else {
+		f.Message = strconv.Itoa(len(added)) + " directives silence the checker: " + joined + "."
+		f.Evidence += " On lines " + strings.Join(where, ", ") + "."
+	}
+	if reasons == len(added) {
+		f.Explained = true
+		f.Evidence += " Every one gives its reason; the first: " + truncate(reason, 80) + "."
+	} else if reasons > 0 {
+		f.Evidence += " " + strconv.Itoa(len(added)-reasons) + " give no reason."
+	}
+	return f
+}
+
+// directiveReason gives the reason written after the directive on its line:
+// what follows eslint's "--", a second comment mark, or a Rust attribute's.
+// It is "" when the line gives none.
+func (a *analysis) directiveReason(s *side, line int, d directive) string {
+	raw := s.lineText(line)
+	offset, _ := s.lineOffset(line)
+	var after string
+	for _, loc := range d.re.FindAllStringIndex(raw, -1) {
+		if d.inComment && !s.commentHolds(offset+loc[0], offset+loc[1]) {
+			continue
+		}
+		after = raw[loc[1]:]
+		break
+	}
+	if after == "" {
+		return ""
+	}
+	cut := -1
+	for _, sep := range []string{" -- ", "//", " # ", " /* "} {
+		if i := strings.Index(after, sep); i >= 0 && (cut < 0 || i < cut) {
+			cut = i
+		}
+	}
+	if cut < 0 {
+		return ""
+	}
+	reason := strings.TrimSpace(strings.TrimLeft(after[cut:], "-–—#/* \t"))
+	reason = strings.TrimSuffix(strings.TrimSpace(reason), "*/")
+	if len(strings.Fields(reason)) < 2 {
+		return ""
+	}
+	return reason
 }
 
 func (a *analysis) countDirective(s *side, d directive) int {
@@ -104,29 +207,52 @@ func (a *analysis) countDirective(s *side, d directive) int {
 	return n
 }
 
-// silenced flags a suppression directive the change added, and a strictness
-// setting it relaxed in a configuration file.
-func (a *analysis) silenced() []Finding {
-	var found []Finding
-	for _, d := range directivesFor(a.lang) {
-		added := a.countDirective(&a.new, d) - a.countDirective(&a.old, d)
-		if added <= 0 {
+// collapseSilenced keeps one checker finding for a file, and one for the
+// whole change when more than five files silence a checker, as a linter
+// upgrade does: the fact is told once, with its size.
+func collapseSilenced(found []Finding) []Finding {
+	const many = 5
+	files := map[string]bool{}
+	for _, f := range found {
+		if f.Kind == CheckerSilenced {
+			files[f.Path] = true
+		}
+	}
+	if len(files) <= many {
+		return found
+	}
+	var first Finding
+	directives, explained := 0, true
+	for _, f := range found {
+		if f.Kind != CheckerSilenced {
 			continue
 		}
-		var lines []int
-		for _, i := range changedIndexes(a.d.new) {
-			if added == 0 {
-				break
-			}
-			if !a.directiveOn(&a.new, i+1, d) {
-				continue
-			}
-			added--
-			lines = append(lines, i+1)
+		n := 1
+		if _, err := fmt.Sscanf(f.Message, "%d", &n); err != nil {
+			n = 1
 		}
-		found = append(found, a.directiveFinding(d, lines)...)
+		directives += n
+		if !f.Explained {
+			explained = false
+		}
+		if first.Path == "" {
+			first = f
+		}
 	}
-	return append(found, a.relaxedConfig()...)
+	one := Finding{Kind: CheckerSilenced, Path: first.Path, Side: NewSide, StartLine: first.StartLine, EndLine: first.EndLine, Explained: explained}
+	one.Message = strconv.Itoa(len(files)) + " files silence the checker: " + strconv.Itoa(directives) + " directives."
+	one.Evidence = "For example " + first.Path + ":" + strconv.Itoa(first.StartLine) + ": " + truncate(strings.TrimSpace(first.Evidence), 100)
+	if explained {
+		one.Evidence += " Every one gives its reason."
+	}
+	kept := found[:0]
+	for _, f := range found {
+		if f.Kind == CheckerSilenced {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	return append(kept, one)
 }
 
 // strictSetting is a boolean that relaxes checking when it has value relaxed.

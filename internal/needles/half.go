@@ -13,7 +13,8 @@ func halfFinished(ctx context.Context, files []*analysis) []Finding {
 	if ctx.Err() != nil || len(files) == 0 {
 		return nil
 	}
-	// Declarations each directory has after the change.
+	// Declarations each directory has after the change, generated files
+	// included: a name one of them still declares is not gone.
 	declared := map[string]map[string]bool{}
 	for _, a := range files {
 		if a.new.goast == nil {
@@ -29,21 +30,24 @@ func halfFinished(ctx context.Context, files []*analysis) []Finding {
 	}
 	var found []Finding
 	for _, a := range files {
-		if a.old.goast == nil {
+		if a.old.goast == nil || a.skipped {
 			continue
 		}
 		dir := dirOf(a.file.Path)
 		for _, name := range topLevelNames(a.old.goast.file) {
-			if a.new.goast != nil && nameIn(topLevelNames(a.new.goast.file), name) || declared[dir][name] {
-				continue // still declared in this file, or moved to another given one
+			if a.new.goast != nil && nameIn(topLevelNames(a.new.goast.file), name) || declared[dir][name] || predeclared[name] {
+				continue // still declared in this file, in another given one, or by the language
 			}
 			for _, decl := range a.old.goast.file.Decls {
 				if !declares(decl, name) || !a.old.goast.changed(a.d.old, decl) {
 					continue
 				}
 				for _, b := range files {
-					if b.lang != "go" || dirOf(b.file.Path) != dir || b.isTest != a.isTest {
+					if b.lang != "go" || dirOf(b.file.Path) != dir || b.isTest != a.isTest || b.skipped {
 						continue
+					}
+					if b.new.goast != nil && imported(b.new.goast.file, name) {
+						continue // an import of that file gives the name
 					}
 					for _, use := range usesOf(&b.new, name) {
 						found = append(found, b.finding(HalfFinished, NewSide, use, use, name+" was removed from "+baseOf(a.file.Path)+" but is still used here.", "The declaration is gone from the given files and nothing else in the package "+dir+" declares it."))
@@ -53,6 +57,43 @@ func halfFinished(ctx context.Context, files []*analysis) []Finding {
 		}
 	}
 	return found
+}
+
+// predeclared: what Go itself declares in every file, so a removed
+// function of that name leaves every use resolved.
+var predeclared = map[string]bool{
+	"min": true, "max": true, "clear": true, "new": true, "make": true, "len": true, "cap": true,
+	"append": true, "copy": true, "delete": true, "print": true, "println": true, "panic": true,
+	"recover": true, "close": true, "complex": true, "real": true, "imag": true, "error": true,
+	"string": true, "bool": true, "byte": true, "rune": true, "int": true, "int8": true, "int16": true,
+	"int32": true, "int64": true, "uint": true, "uint8": true, "uint16": true, "uint32": true,
+	"uint64": true, "uintptr": true, "float32": true, "float64": true, "complex64": true,
+	"complex128": true, "true": true, "false": true, "nil": true, "iota": true, "any": true,
+	"comparable": true,
+}
+
+// imported says whether the file's imports bind the name, or a dot import
+// may: then a use of it is not a use of what this package lost.
+func imported(file *ast.File, name string) bool {
+	for _, spec := range file.Imports {
+		if spec.Name != nil {
+			if spec.Name.Name == "." {
+				return true
+			}
+			if spec.Name.Name == name {
+				return true
+			}
+			continue
+		}
+		p := strings.Trim(spec.Path.Value, `"`)
+		if i := strings.LastIndexByte(p, '/'); i >= 0 {
+			p = p[i+1:]
+		}
+		if p == name {
+			return true
+		}
+	}
+	return false
 }
 
 func dirOf(p string) string {

@@ -296,8 +296,13 @@ var (
 )
 
 // newHandlers flags a catch or except the change added whose body only
-// passes or logs, and a contextlib.suppress it added.
+// passes or logs, and a contextlib.suppress it added. A handler that says
+// why in a comment is explained, and in a test, example or playground the
+// handling is the test's or the demo's: neither is reported.
 func (a *analysis) newHandlers() []Finding {
+	if a.isTest || a.isExample {
+		return nil
+	}
 	var res []*regexp.Regexp
 	switch a.lang {
 	case "python":
@@ -334,9 +339,26 @@ func (a *analysis) newMatches(re *regexp.Regexp, message, evidence string) []Fin
 		if line < 1 || line > len(a.d.new) || !a.d.new[line-1] {
 			continue
 		}
+		if a.new.explained(m[0], m[1], line) {
+			continue // the handler says why
+		}
 		found = append(found, a.finding(ErrorsDropped, NewSide, line, line, message, evidence))
 	}
 	return found
+}
+
+// explained says whether a comment with a sentence in it lies in [from,to]
+// or on its first line.
+func (s *side) explained(from, to, line int) bool {
+	for _, c := range s.comments {
+		if (c[0] >= from && c[1] <= to) || (c[0] >= from && s.lineOf(c[0]) == line) {
+			text := strings.TrimSpace(commentMarks.ReplaceAllString(string(s.src[c[0]:c[1]]), ""))
+			if text != "" && text != "*/" && len(strings.Fields(text)) >= 3 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *analysis) pythonHandlers() []Finding {
@@ -361,12 +383,40 @@ func (a *analysis) pythonHandlers() []Finding {
 		if len(body) == 0 || !allSoft(body, pythonSoftRE) {
 			continue
 		}
+		if a.pythonExplained(line, body) {
+			continue
+		}
 		found = append(found, a.finding(ErrorsDropped, NewSide, line, line, "An exception is caught and discarded.", "The new handler's body only passes or logs; nothing re-raises or returns the error."))
 	}
 	return found
 }
 
 func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+
+// pythonExplained says whether a comment with a sentence in it stands in
+// the handler, from its header to its last statement.
+func (a *analysis) pythonExplained(header int, body []string) bool {
+	last := header
+	for line := header + 1; line <= a.new.lineCount(); line++ {
+		if strings.TrimSpace(a.new.codeLine(line)) != "" {
+			last = line
+		}
+		if strings.TrimSpace(a.new.codeLine(line)) == body[len(body)-1] {
+			break
+		}
+	}
+	offset, _ := a.new.lineOffset(header)
+	end, _ := a.new.lineOffset(last)
+	for _, c := range a.new.comments {
+		if c[0] >= offset && c[0] < end {
+			text := strings.TrimSpace(commentMarks.ReplaceAllString(string(a.new.src[c[0]:c[1]]), ""))
+			if len(strings.Fields(text)) >= 3 {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // pythonHandlerBody lists the statements of a handler by indentation, from
 // the masked lines so a string of code is not read as one.
