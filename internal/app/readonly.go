@@ -30,7 +30,7 @@ func (f *openFile) modeLabel() string {
 // whose question was cancelled stays quiet until it is saved by hand. It
 // reports whether the save waits for the answer.
 func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) bool {
-	if !f.readOnly() || f.roSaved || s.shared().mayWriteReadOnly(s.diskPath(f.path)) {
+	if !f.readOnly() || s.shared().mayWriteReadOnly(s.diskPath(f.path)) {
 		return false
 	}
 	if typing && f.roRefused {
@@ -47,7 +47,6 @@ func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) 
 				s.continueSaves(fx)
 				return
 			}
-			f.roSaved = true
 			s.shared().allowReadOnly(s.diskPath(f.path))
 			s.saveFileAs(f, typing, fx)
 		})
@@ -78,7 +77,7 @@ func absPath(path string) string {
 func (s *State) readOnlyAllowed(steps []changeStep) map[string]bool {
 	out := map[string]bool{}
 	for _, st := range steps {
-		if s.shared().mayWriteReadOnly(st.path) || st.file != nil && st.file.roSaved {
+		if s.shared().mayWriteReadOnly(st.path) {
 			out[st.path] = true
 		}
 	}
