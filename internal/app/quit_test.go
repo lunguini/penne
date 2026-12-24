@@ -270,3 +270,35 @@ func TestQuitAsksAboutCommentsItCannotKeep(t *testing.T) {
 		})
 	}
 }
+
+// Switching workspace in one window asks before it loses comments too, as
+// quitting from the next one could not.
+func TestSwitchAsksAboutCommentsItCannotKeep(t *testing.T) {
+	t.Parallel()
+	root, other, dir := restoreRoot(t, map[string]string{"a.txt": "a\n"}), restoreRoot(t, map[string]string{"b.txt": "b\n"}), withState(t)
+	d := launch(t, root, stateAt(dir))
+	s := d.State()
+	s.agents.sessions["a"] = &agent.Session{ID: "a", State: agent.Done, Goal: "g", Root: s.rootAbs(), Last: time.Now(), Files: []string{"x"}}
+	s.agents.comments = []restore.Comment{{ID: "c", Session: "a", Body: "not sent"}}
+	d.Settle()
+	store := restore.StoreFile(dir)
+	_ = os.Remove(store)
+	if err := os.Mkdir(store, 0o700); err != nil { // nothing can be written there
+		t.Fatal(err)
+	}
+	was := s.root
+	for _, button := range []int{2, 1} { // Cancel, then Open Anyway
+		d.Send(cmdKey('o', flatte.ModShift))
+		d.Answer(flatte.DialogResult{Paths: []string{other}})
+		d.Settle()
+		a := quitAlert(t, d)
+		if a == nil || a.Title != "Lose 1 comment by opening "+filepath.Base(other)+"?" || strings.Join(a.Buttons, "|") != "Try Again|Open Anyway|Cancel" {
+			t.Fatalf("asked %+v; root %s", a, s.root)
+		}
+		d.Answer(flatte.DialogResult{Button: button})
+		d.Settle()
+		if left := s.root != was; left != (button == 1) {
+			t.Fatalf("button %d: left %v", button, left)
+		}
+	}
+}

@@ -66,13 +66,8 @@ func (s *State) leaveWaits(before string) bool {
 // kept come back next time, and so do comments no agent was given: when
 // they cannot be kept, that is asked about too.
 func (s *State) leaveUnsaved(before string, fx flatte.Effects[State]) {
-	dirty := s.unsavedHere()
-	why := s.tryKeepState()
-	comments := 0
-	if why != nil {
-		comments = s.unsentComments()
-	}
-	if why == nil || len(dirty)+comments == 0 { // unsaved edits come back next launch
+	dirty, comments, why := s.leftBehind()
+	if len(dirty)+comments == 0 { // unsaved edits come back next launch
 		s.leave(before, fx)
 		return
 	}
@@ -80,17 +75,17 @@ func (s *State) leaveUnsaved(before string, fx flatte.Effects[State]) {
 		return
 	}
 	if len(dirty) == 0 {
-		s.confirmLosing(comments, why, before, fx)
+		button := "Quit Anyway"
+		if before == "closing" {
+			button = "Close Anyway"
+		}
+		s.confirmLosing(comments, why, before, button, func(s *State) { s.leaveUnsaved(before, fx) }, func(s *State) { s.leave(before, fx) }, (*State).stay, fx)
 		return
 	}
 	s.confirmingQuit = true
-	message := "Your changes will be lost if you don't save them."
-	if comments > 0 {
-		message += fmt.Sprintf(" %s cannot be kept either way: %s.", commentsNamed(comments), why)
-	}
 	flatte.Alert(fx, "quit.confirm", flatte.AlertDialog{
 		Title:   unsavedTitle(dirty, before),
-		Message: message,
+		Message: unsavedMessage(comments, why),
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
 	}, func(s *State, button int, err error) {
 		s.confirmingQuit = false
@@ -113,19 +108,36 @@ func (s *State) leaveUnsaved(before string, fx flatte.Effects[State]) {
 	})
 }
 
+// leftBehind is what leaving this workspace now would lose: files with
+// unsaved edits and comments no agent was given, with why they cannot be
+// kept. Nothing when the state could be kept: all of it comes back.
+func (s *State) leftBehind() (dirty []*openFile, comments int, why error) {
+	if why = s.tryKeepState(); why == nil {
+		return nil, 0, nil
+	}
+	return s.unsavedHere(), s.unsentComments(), why
+}
+
+// unsavedMessage is the warning of a question about unsaved files, with
+// comments that go too.
+func unsavedMessage(comments int, why error) string {
+	message := "Your changes will be lost if you don't save them."
+	if comments > 0 {
+		message += fmt.Sprintf(" %s cannot be kept either way: %s.", commentsNamed(comments), why)
+	}
+	return message
+}
+
 // confirmLosing asks before leaving loses n comments not sent, as the state
-// they are in could not be written.
-func (s *State) confirmLosing(n int, why error, before string, fx flatte.Effects[State]) {
+// they are in could not be written: retry tries that again, leave goes on
+// (button), stay gives it up.
+func (s *State) confirmLosing(n int, why error, before, button string, retry, leave, stay func(*State), fx flatte.Effects[State]) {
 	lost := commentsNamed(n)
 	if s.lossTold { // it was said, on a host with no dialogs
-		s.leave(before, fx)
+		leave(s)
 		return
 	}
 	s.confirmingQuit = true
-	button := "Quit Anyway"
-	if before == "closing" {
-		button = "Close Anyway"
-	}
 	flatte.Alert(fx, "quit.comments", flatte.AlertDialog{
 		Title:   "Lose " + lost + " by " + before + "?",
 		Message: "Penne could not keep what you wrote and have not sent: " + why.Error() + ".",
@@ -136,13 +148,13 @@ func (s *State) confirmLosing(n int, why error, before string, fx flatte.Effects
 		case err != nil:
 			s.lossTold = true
 			s.notice = lost + " could not be kept: " + why.Error() + ". Leave again to lose " + pluralWord(n, "it", "them") + "."
-			s.stay()
+			stay(s)
 		case choice == 0:
-			s.leaveUnsaved(before, fx)
+			retry(s)
 		case choice == 1:
-			s.leave(before, fx)
+			leave(s)
 		default:
-			s.stay()
+			stay(s)
 		}
 	})
 }
