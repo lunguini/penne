@@ -862,6 +862,9 @@ func appRandomInvariants(s *State, frame flatte.Frame, width, height int, where 
 	if len(s.panes) == 0 || s.pane < 0 || s.pane >= len(s.panes) {
 		return fmt.Errorf("active pane %d of %d after %s", s.pane, len(s.panes), where)
 	}
+	if len(s.terms.list) > maxAppRandomTerminals {
+		return fmt.Errorf("test opened %d terminal emulators; limit is %d after %s", len(s.terms.list), maxAppRandomTerminals, where)
+	}
 	for paneIndex := range s.panes {
 		p := &s.panes[paneIndex]
 		if len(p.tabs) == 0 {
