@@ -610,7 +610,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	case actFolderChanges:
 		s.openChanges(arg, "", fx)
 	case actAgentHere:
-		s.startAgentIn(arg, "", fx)
+		s.newAgentSession(false, arg, fx)
 	case actTerminalHere:
 		s.terminalHere(arg, fx)
 	case actNewTerminalHere:

@@ -657,7 +657,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openSettings(fx)
 		s.showGroup("keyboard", fx)
 	case mNewAgent, mNewAgentWith:
-		s.newAgentSession(id == mNewAgentWith, fx)
+		s.newAgentSession(id == mNewAgentWith, "", fx)
 	case mNextWaiting:
 		s.nextWaiting(1, fx)
 	case mSendToAgent:
