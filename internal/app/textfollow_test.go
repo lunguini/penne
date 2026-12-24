@@ -379,6 +379,7 @@ var linesHeld = map[string]string{
 	"app.changedFile.after":            "a text of its own",
 	"app.diskChange.text":              "a text of its own",
 	"app.fileDoc.lspDisk":              "a text of its own",
+	"app.foldMarkAt.line":              "under the pointer: gone when it moves",
 	"app.findPreview.text":             "the file at a version, made anew for another (followFindPreview)",
 	"app.previewHit.line":              "the picked hit's, checked against the text (findPreview.shows)",
 	"app.previewHit.match":             "the picked hit's, checked against the text (findPreview.shows)",

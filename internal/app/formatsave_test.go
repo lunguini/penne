@@ -17,6 +17,8 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+
+	"github.com/lunguini/flatte"
 )
 
 // formatFixture opens main.go under a server that formats (its answer
@@ -181,5 +183,18 @@ func TestFormatOnSaveSkipsAutoSaveWhileTypingAndEditsMadeMeanwhile(t *testing.T)
 	waitFor(t, d, "the save", func(s *State) bool { return !f.formatting && !f.saving })
 	if got := f.doc.Line(4); got != "    return Greeting + \", \" + name" {
 		t.Fatalf("after typing during the save: %q", got)
+	}
+}
+
+// Organizing the imports may take all the time there is: the save says that
+// it did not format.
+func TestFormatOnSaveSaysWhenImportsTookItsTime(t *testing.T) {
+	t.Parallel()
+	fx := formatFixture(t)
+	s := fx.d.State()
+	said := "nothing"
+	s.formatForSave(fx.f, time.Now().Add(-time.Second), flatte.Effects[State]{}, func(_ *State, notice string) { said = notice })
+	if said != "Formatting took too long: saved as it was" {
+		t.Fatalf("said %q", said)
 	}
 }

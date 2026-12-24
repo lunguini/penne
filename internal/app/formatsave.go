@@ -81,8 +81,12 @@ func formatFailure(err error) string {
 // before done runs, unless the file was edited meanwhile.
 func (s *State) formatForSave(f *openFile, deadline time.Time, fx flatte.Effects[State], done formatDone) {
 	svc := s.servingService(f)
-	if svc == nil || time.Now().After(deadline) {
+	if svc == nil {
 		done(s, "")
+		return
+	}
+	if time.Now().After(deadline) { // the step before took all the time
+		done(s, formatFailure(context.DeadlineExceeded))
 		return
 	}
 	s.syncLanguageText(svc, f)
@@ -117,8 +121,12 @@ func (s *State) formatForSave(f *openFile, deadline time.Time, fx flatte.Effects
 // runs, as Optimize Imports does.
 func (s *State) organizeForSave(f *openFile, deadline time.Time, fx flatte.Effects[State], done formatDone) {
 	svc := s.servingService(f)
-	if svc == nil || time.Now().After(deadline) {
+	if svc == nil {
 		done(s, "")
+		return
+	}
+	if time.Now().After(deadline) { // the step before took all the time
+		done(s, formatFailure(context.DeadlineExceeded))
 		return
 	}
 	s.syncLanguageText(svc, f)

@@ -60,7 +60,7 @@ func TestServersHearOfFilesThatAreNotOpen(t *testing.T) {
 		}
 		var out []string
 		for _, ch := range params.Changes {
-			_, name, _ := strings.Cut(filepath.ToSlash(ch.URI.FsPath()), filepath.ToSlash(filepath.Base(root))+"/")
+			_, name, _ := strings.Cut(filepath.ToSlash(ch.URI.FsPath()), "/"+filepath.Base(root)+"/")
 			out = append(out, map[protocol.FileChangeType]string{1: "+", 2: "~", 3: "-"}[ch.Type]+name)
 		}
 		return out
