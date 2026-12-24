@@ -135,6 +135,61 @@ func TestReviewNotRefreshed(t *testing.T) {
 	wantLeft(t, d, cl, "All reviewed")
 }
 
+// What the session changed where its list does not look: a file git
+// ignores, one in another working tree. One that is as it was, or a
+// temporary file that is gone, is nothing to say.
+func TestReviewOfFilesNotListed(t *testing.T) {
+	t.Parallel()
+	const all, listed = "All reviewed", "All listed files reviewed"
+	for name, c := range map[string]struct {
+		run  func(a *liveAgent)
+		want string
+	}{
+		"ignored":        {func(a *liveAgent) { a.edit(".env", "KEY=2\n") }, listed},
+		"ignored, again": {func(a *liveAgent) { a.edit(".env", "KEY=2\n"); a.edit(".env", "KEY=1\n") }, all},
+		"elsewhere": {func(a *liveAgent) {
+			other := *a
+			other.root = realPath(listRepo(a.t, nil))
+			in := map[string]any{"file_path": filepath.Join(other.root, "b.txt")}
+			a.report("PreToolUse", "tool_name", "Edit", "tool_input", in)
+			other.write("b.txt", listEdit)
+			a.report("PostToolUse", "tool_name", "Edit", "tool_input", in)
+		}, listed},
+		"a temporary file": {func(a *liveAgent) {
+			a.edit(".env.tmp", "x\n")
+			if err := os.Remove(filepath.Join(a.root, ".env.tmp")); err != nil {
+				a.t.Fatal(err)
+			}
+		}, all},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := listRepo(t, nil)
+			putFile(t, filepath.Join(root, ".gitignore"), ".env*\n")
+			gitIn(t, root, "add", ".gitignore")
+			gitIn(t, root, "commit", "-qm", "ignore")
+			putFile(t, filepath.Join(root, ".env"), "KEY=1\n")
+			a := follow(t, root)
+			a.start()
+			c.run(a)
+			if c.want == listed { // alone, it is not "nothing"
+				cl, got := a.page()
+				if frame := frameText(a.d.Frame()); !strings.Contains(got, "No listed changes") || !strings.Contains(frame, "outside this folder, or git ignores them") {
+					t.Fatalf("%q, left %q\n%s", got, a.d.State().reviewLeft(cl), frame)
+				}
+			}
+			a.edit("a.txt", listEdit)
+			dv := openReview(t, a.d, a.root)
+			a.d.State().acceptChanges(dv, true)
+			cl, _ := a.page()
+			wantLeft(t, a.d, cl, c.want)
+			if got := walkSays(a.d); strings.Contains(got, "1 more file is not listed") != (c.want == listed) {
+				t.Fatalf("the walk says %q", got)
+			}
+		})
+	}
+}
+
 // A file that starts to differ with no report from the session.
 func TestReviewHearsOfANewFile(t *testing.T) {
 	t.Parallel()

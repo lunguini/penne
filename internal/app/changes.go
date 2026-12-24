@@ -101,6 +101,7 @@ type changeList struct {
 	stamps     map[string]workspace.FileStamp // the listed files on disk, by row path, when last looked at
 	listing    bool                           // a listing is out
 	looking    bool                           // a look at the disk is out (lookAtReviews)
+	unlisted   int                            // files the session changed that are not listed (sessionList.unlisted)
 	readAgain  bool                           // a listing landed while symbolsReading: what was read may be old
 	open       bool                           // the files with nothing to judge are listed, not folded into one row
 	brief      reviewBrief
@@ -188,12 +189,13 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	mine := s.sessionList(cl)
 	cl.listing = true
 	type listing struct {
-		set    vcs.ChangeSet
-		rows   []changeRow
-		work   workState
-		more   int
-		newest time.Time // when a changed file was last written
-		stamps map[string]workspace.FileStamp
+		set      vcs.ChangeSet
+		rows     []changeRow
+		work     workState
+		more     int
+		newest   time.Time // when a changed file was last written
+		stamps   map[string]workspace.FileStamp
+		unlisted int
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
@@ -229,6 +231,9 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				rows = append(rows, r)
 			}
 			l := listing{set: set, rows: rows, work: its.work, more: its.moreTotal, newest: newest, stamps: stampRows(root, rows)}
+			if mine != nil {
+				l.unlisted = mine.unlisted(set)
+			}
 			return l, ctx.Err()
 		},
 		func(s *State, l listing, err error) {
@@ -238,7 +243,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			cl.err, cl.listing = err, false
 			if err == nil {
 				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
-				cl.stamps = l.stamps
+				cl.stamps, cl.unlisted = l.stamps, l.unlisted
 				cl.arrange()
 				s.listComments(cl.agent)
 				if sess := s.briefSession(cl); sess != nil {
@@ -538,6 +543,8 @@ func changesSummary(cl *changeList) string {
 			return "No changes by this session's edits"
 		case cl.work == workLost:
 			what = "No uncommitted changes"
+		case cl.unlisted > 0:
+			what = "No listed changes"
 		}
 	}
 	if cl.work != workUnknown {

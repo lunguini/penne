@@ -431,8 +431,11 @@ func (s *State) notReviewed(cl *changeList, moreToo bool) (n notReviewed) {
 
 // leftTip explains what reviewLeft says, where it needs it.
 func (cl *changeList) leftTip(left string) string {
-	if left == notRefreshed {
+	switch {
+	case left == notRefreshed:
 		return cl.err.Error()
+	case cl.unlisted > 0:
+		return strconv.Itoa(cl.unlisted) + " more " + pluralWord(cl.unlisted, "file", "files") + " it changed: outside this folder, ignored by git, or committed before Penne saw it"
 	}
 	return ""
 }
@@ -474,7 +477,7 @@ func (s *State) reviewLeft(cl *changeList) string {
 	switch listed := len(cl.rows) - cl.own(); {
 	case cl.moreTotal > 0 && !cl.moreOpen:
 		return "All its edits reviewed"
-	case cl.moreTotal > listed:
+	case cl.moreTotal > listed || cl.unlisted > 0:
 		return "All listed files reviewed"
 	}
 	return "All reviewed"

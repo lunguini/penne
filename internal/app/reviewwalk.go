@@ -194,6 +194,9 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 // one file) is left to walk to, and what it does not speak for.
 func (s *State) walkedAll(cl *changeList, whole bool) string {
 	if len(cl.rows) == 0 {
+		if cl.unlisted > 0 {
+			return cl.nothing()
+		}
 		return "No changes to review"
 	}
 	files := func(n int) string { return strconv.Itoa(n) + " " + pluralWord(n, "file", "files") }
@@ -212,7 +215,7 @@ func (s *State) walkedAll(cl *changeList, whole bool) string {
 		return files(not.unread) + " changed just now: go on in a moment"
 	}
 	says := "Every change is reviewed"
-	if n := cl.moreTotal - (len(cl.rows) - cl.own()); n > 0 {
+	if n := cl.moreTotal - (len(cl.rows) - cl.own()) + cl.unlisted; n > 0 {
 		says = "Every listed change is reviewed; " + strconv.Itoa(n) + " more " + pluralWord(n, "file is", "files are") + " not listed"
 	}
 	var except []string
