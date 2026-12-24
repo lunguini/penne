@@ -79,11 +79,16 @@ func (l *listScroll) reveal(row, visible int) {
 func (l *listScroll) wheel(m flatte.MouseEvent, rows, visible int) bool {
 	switch m.Button {
 	case flatte.MouseWheelUp:
-		l.top = max(l.top-wheelLines, 0)
+		l.scrollRows(-wheelLines, rows, visible)
 	case flatte.MouseWheelDown:
-		l.top = max(min(l.top+wheelLines, rows-visible), 0)
+		l.scrollRows(wheelLines, rows, visible)
 	default:
 		return false
 	}
 	return true
+}
+
+// scrollRows scrolls rows rows shown visible at a time by n.
+func (l *listScroll) scrollRows(n, rows, visible int) {
+	l.top = max(min(l.top+n, rows-visible), 0)
 }

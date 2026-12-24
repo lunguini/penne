@@ -48,7 +48,7 @@ func TestFindWindowSearchesPreviewsAndOpens(t *testing.T) {
 	for range 3 { // routes.go's two, then main.go's file row: its hit
 		d.Send(key(flatte.KeyDown))
 	}
-	if pv := s.findWin.preview; pv.first != 0 || pv.hit != 2 || pv.lines[pv.hit] != "func handler() {}" || !strings.Contains(frameText(d.Frame()), "1  package main") {
+	if pv := &s.findWin.preview; pv.hit.line != 2 || pv.hit.text != "func handler() {}" || !strings.Contains(frameText(d.Frame()), "1  package main") {
 		t.Fatalf("preview %+v", pv)
 	}
 	d.Send(key(flatte.KeyEnter))
@@ -139,7 +139,7 @@ func TestFindWindowFindsFiles(t *testing.T) {
 	d.Send(key(flatte.KeyBackspace))
 	typeText(d, "blob") // a binary file has no preview
 	d.Settle()
-	if pv := s.findWin.preview; pv.note != "No preview" || len(pv.lines) != 0 {
+	if pv := &s.findWin.preview; pv.note != "No preview" || pv.lines() != 0 {
 		t.Fatalf("binary preview %+v", pv)
 	}
 	for range 4 {
@@ -172,17 +172,18 @@ func TestFindWindowWheelScrollsItsList(t *testing.T) {
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mFindFiles})
 	fw := &s.findWin
-	for i := range 3 * findWinMost {
+	shown := s.findWinRows()
+	for i := range 3 * shown {
 		fw.names = append(fw.names, search.File{Rel: fmt.Sprintf("file%02d.go", i)})
 	}
 	wheelOver(t, d, idFindWinNames+"0", flatte.MouseWheelDown)
 	if fw.top != wheelLines || fw.cursor != 0 {
 		t.Fatalf("after the wheel: top %d, pick %d", fw.top, fw.cursor)
 	}
-	for range 3 * findWinMost {
+	for range 3 * shown {
 		wheelOver(t, d, idFindWinNames+strconv.Itoa(fw.top), flatte.MouseWheelDown)
 	}
-	if fw.top != 2*findWinMost {
+	if fw.top != 2*shown {
 		t.Fatalf("top %d past the last page", fw.top)
 	}
 	d.Send(key(flatte.KeyDown))

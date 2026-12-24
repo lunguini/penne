@@ -82,6 +82,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) mouseHold(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Action != flatte.MousePress && s.floatHold(m, fx) {
+		return true
+	}
 	switch m.Action {
 	case flatte.MouseRelease:
 		s.releaseMouseHolds(m, fx)

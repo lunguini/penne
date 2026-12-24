@@ -88,6 +88,7 @@ type searchRow struct {
 	disk     string              // a file's path on disk
 	stamp    workspace.FileStamp // a file's stamp as the search read it (zero: its unsaved text was searched)
 	hit      search.Hit
+	digits   int  // how many a hit's file needs for its line numbers (0: count them)
 	excluded bool // a hit left alone by replacing
 }
 
@@ -203,6 +204,9 @@ func (s *State) searchNow(sr *searchState, fx flatte.Effects[State]) {
 		func(s *State, b search.Batch) {
 			if sr := s.searchOf(func(sr *searchState) bool { return sr.scope == scope }); sr != nil { // the window's results may have moved to the pane
 				s.searchArrived(sr, b)
+				if sr == &s.findWin.search {
+					s.followFindPreview(fx)
+				}
 			}
 		})
 }
@@ -232,7 +236,7 @@ func (s *State) searchArrived(sr *searchState, b search.Batch) {
 		}
 		sr.rows = append(sr.rows, searchRow{kind: searchFile, section: section, label: r.File.Rel, path: path, count: len(r.Hits), disk: r.File.Path, stamp: r.Stamp})
 		for _, h := range r.Hits {
-			sr.rows = append(sr.rows, searchRow{kind: searchHit, section: section, path: path, hit: h})
+			sr.rows = append(sr.rows, searchRow{kind: searchHit, section: section, path: path, hit: h, digits: digitsOf(r.Hits)})
 		}
 		sr.done.files++
 		sr.done.hits += len(r.Hits)
@@ -243,9 +247,6 @@ func (s *State) searchArrived(sr *searchState, b search.Batch) {
 	}
 	if sr.sel < 0 {
 		sr.sel = sr.nextHit(-1, 1)
-	}
-	if sr == &s.findWin.search {
-		s.syncFindPreview()
 	}
 }
 
@@ -431,8 +432,12 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 		h := row.hit
 		r.Indent = inFolder + 2
 		match := matchStyle()
+		digits := row.digits
+		if digits == 0 {
+			digits = sr.lastLineDigits(sr.fileRowOf(i))
+		}
 		line := layout.Label{Align: layout.AlignEnd, Text: strconv.Itoa(h.Match.From.Line + 1), Style: layout.TextStyle{Role: layout.TextMeta},
-			Reserve: []layout.Run{{Text: strings.Repeat("8", sr.lastLineDigits(sr.fileRowOf(i))), Style: layout.TextStyle{Role: layout.TextMeta}}}}
+			Reserve: []layout.Run{{Text: strings.Repeat("8", digits), Style: layout.TextStyle{Role: layout.TextMeta}}}}
 		if sr.replacing && row.excluded {
 			line.Style.Color = layout.ColorDisabled
 		}

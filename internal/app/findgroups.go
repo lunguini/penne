@@ -1,6 +1,10 @@
 package app
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/lunguini/penne/internal/search"
+)
 
 // Find in Files' groups: a folder of Files (with several) and a file fold
 // away under their rows, as in VS Code's search view. What is folded is
@@ -136,4 +140,12 @@ func (sr *searchState) lastLineDigits(f int) int {
 		widest = max(widest, len(strconv.Itoa(sr.rows[j].hit.Match.From.Line+1)))
 	}
 	return widest
+}
+
+// digitsOf is lastLineDigits of a file's hits, in order.
+func digitsOf(hits []search.Hit) int {
+	if len(hits) == 0 {
+		return 1
+	}
+	return len(strconv.Itoa(hits[len(hits)-1].Match.From.Line + 1))
 }

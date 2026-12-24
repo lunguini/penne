@@ -104,6 +104,7 @@ type State struct {
 	treeFrac   float64                         // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
 	treeRowPts float64                         // a tree row's height in points (a window)
 	line       float64                         // a window's line height in points; 0 in a terminal
+	column     float64                         // and a column's width
 	mdImages   map[string]*mdImage             // pictures live Markdown tabs show, by path or address (syncMarkdown)
 	diagrams   map[diagramKey]*mdDiagram       // diagrams live Markdown tabs show under mermaid fences (syncMarkdown)
 	drawn      int                             // pictures and diagrams landed: what a tall view's heights read changed
@@ -603,6 +604,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.LayoutEvent:
 		s.layoutSelects(e)
 		s.line, s.faces = e.Line, e.Faces
+		s.column = s.codeColumn()
+		if e.FramePoints.W > 0 && e.Frame.W > 0 { // the frame's own, never wider than it holds
+			s.column = min(s.column, e.FramePoints.W/float64(e.Frame.W))
+		}
 		s.setMeasure(e.MeasureProse)
 		s.adoptLayout(e.Rects, e.PointRects)
 		s.refindResized(fx)
