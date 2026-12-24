@@ -221,10 +221,23 @@ func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigatio
 	case 0:
 		s.notice = "No " + name + " found"
 	case 1:
+		if name == placeDefinition && s.isAt(targets[0], at) { // on the declaration itself: who uses it, as IntelliJ answers
+			s.findUsages(fx)
+			return
+		}
 		s.openNavigationTarget(targets[0], fx)
 	default:
 		s.openNavigationPopup(kind, at, targets, len(targets), false)
 	}
+}
+
+// isAt reports t being the name at at in the current file.
+func (s *State) isAt(t navigationTarget, at buffer.Pos) bool {
+	f, line := s.currentFile(), t.line
+	if t.onDisk {
+		line = f.docLine(line)
+	}
+	return t.path == f.path && buffer.Pos{Line: line, Col: t.col} == at
 }
 
 func (s *State) projectFallbackDefinition(at buffer.Pos, word string, fx flatte.Effects[State]) {
