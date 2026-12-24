@@ -308,6 +308,11 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.home(extend)
 	case k.Key == flatte.KeyRight && primary(k) && !wordMod(k):
 		s.end(extend)
+	case k.Key == flatte.KeyBackspace && k.Mod == flatte.ModSuper|flatte.ModShift:
+		// IntelliJ's last edit location, which Penne has not: it must not
+		// delete to the line's start, as ⌘⌫ does.
+	case s.settings.cfg.Keymap.Preset == "intellij" && k.Key == flatte.KeyCharacter && k.Mod&^flatte.ModShift == flatte.ModAlt && (k.Rune == ' ' || k.Rune == '\u00a0'):
+		// Its quick definition: no space, breaking or not.
 	case k.Key == flatte.KeyBackspace && k.Mod.Contains(flatte.ModSuper):
 		if e, ok := d.DeleteToLineStart(); ok {
 			s.afterEdit(e, fx)

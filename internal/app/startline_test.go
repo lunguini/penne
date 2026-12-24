@@ -102,3 +102,43 @@ func TestStartNewLineLeavesTheFindBarItsKeys(t *testing.T) {
 		}
 	}
 }
+
+// Chords IntelliJ has for what Penne has not leave the text alone.
+func TestIntelliJChordsWithNoCommandLeaveTheText(t *testing.T) {
+	t.Parallel()
+	d := launch(t, restoreRoot(t, map[string]string{"p.txt": "one two\n"}))
+	openAll(t, d, "p.txt")
+	s := d.State()
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.resolveKeys()
+	f := s.currentFile()
+	f.doc.SetCursor(buffer.Pos{Col: 5}, false)
+	for _, k := range []flatte.KeyEvent{
+		{Key: flatte.KeyBackspace, Mod: flatte.ModSuper | flatte.ModShift},
+		altKey(' '), altKey('\u00a0'),
+	} {
+		d.Send(k)
+		if got := f.doc.Line(0); got != "one two" {
+			t.Fatalf("%s left %q", keyLabel(k), got)
+		}
+	}
+}
+
+// ⌘F12 in IntelliJ's keymap lists the file's own symbols.
+func TestFileStructureChord(t *testing.T) {
+	t.Parallel()
+	d := launch(t, restoreRoot(t, map[string]string{"p.go": "package p\n\nfunc alpha() {}\n\nfunc beta() {}\n", "q.go": "package p\n\nfunc gamma() {}\n"}))
+	openAll(t, d, "p.go")
+	s := d.State()
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.resolveKeys()
+	d.Send(flatte.KeyEvent{Key: flatte.KeyF12, Mod: flatte.ModSuper})
+	d.Settle()
+	var names []string
+	for _, e := range s.quick.entries {
+		names = append(names, e.symbol.Name)
+	}
+	if s.activeOverlay() != overlayQuick || len(names) != 2 || names[0] != "alpha" || names[1] != "beta" {
+		t.Fatalf("overlay %v lists %q", s.activeOverlay(), names)
+	}
+}

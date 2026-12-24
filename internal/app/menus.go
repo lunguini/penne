@@ -112,6 +112,8 @@ func Menus(s *State) []flatte.Menu {
 	termItem.Checked = s.terms.open
 	language := item(mLanguage)
 	language.Disabled = !f.ready()
+	fileSymbols := item(mFileSymbols)
+	fileSymbols.Disabled = !f.ready()
 	softWrap := s.softWrapItem()
 	mdPreview := s.markdownItem()
 	closeTab := item(mCloseTab)
@@ -199,7 +201,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mAddFolder), removeFolder,
 			sep, item(mRecentFiles), item(mRecentLocations),
 			sep,
-			item(mGoToFile), item(mGoToSymbol), item(mGoToLine),
+			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
 			sep, save, saveAll,
 			sep, settings, item(mKeyboardShortcuts), item(mInstallExtension),
 			sep, closeTab,
@@ -535,6 +537,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.editMenu(id, fx)
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)
+	case mFileSymbols:
+		s.openFileSymbols(fx)
 	case mGoToLine:
 		s.openQuickMode(quickLine)
 	case mRecentFiles:

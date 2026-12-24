@@ -16,6 +16,7 @@ import (
 const (
 	mGoToFile             = "file.goto"
 	mGoToSymbol           = "file.gotoSymbol"
+	mFileSymbols          = "file.gotoFileSymbol"
 	mGoToLine             = "file.gotoLine"
 	mRecentFiles          = "file.recent"
 	mRecentLocations      = "file.recentLocations"
@@ -203,6 +204,7 @@ type command struct {
 var commands = []command{
 	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p", "shift shift"}}, // ⇧⇧: IntelliJ's Search Everywhere
 	{id: mGoToSymbol, label: "Go to Symbol…"},
+	{id: mFileSymbols, label: "Go to Symbol in File…"},
 	{id: mGoToLine, label: "Go to Line…", keys: []string{"cmd+l", "alt+l"}},
 	{id: mRecentFiles, label: "Recent Files…"},
 	{id: mRecentLocations, label: "Recent Locations…"},
@@ -289,12 +291,12 @@ var commands = []command{
 	{id: mPrevProblem, label: "Previous Problem", keys: []string{"cmd+shift+'", "shift+f2"}, scope: inEditor},
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
-	{id: mRename, label: "Rename…", scope: inEditor},
+	{id: mRename, label: "Rename…", keys: []string{"shift+f6"}, scope: inEditor},
 	{id: mCallHierarchy, label: "Call Hierarchy", keys: []string{"ctrl+alt+h"}, scope: inEditor},
 	{id: mTypeHierarchy, label: "Type Hierarchy", keys: []string{"ctrl+h"}, scope: inEditor},
-	{id: mRefactorThis, label: "Refactor This…", scope: inEditor},
-	{id: mExtractFunction, label: "Extract Function", scope: inEditor},
-	{id: mExtractVariable, label: "Extract Variable", scope: inEditor},
+	{id: mRefactorThis, label: "Refactor This…", keys: []string{"ctrl+t"}, scope: inEditor},
+	{id: mExtractFunction, label: "Extract Function", keys: []string{"cmd+alt+m", "ctrl+alt+m"}, scope: inEditor},
+	{id: mExtractVariable, label: "Extract Variable", keys: []string{"cmd+alt+v", "ctrl+alt+v"}, scope: inEditor},
 	{id: mInline, label: "Inline", scope: inEditor},
 	{id: mMoveRefactor, label: "Move", scope: inEditor},
 	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
@@ -506,9 +508,12 @@ var presets = []preset{
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mSwitchWorkspace:      {"ctrl+alt+shift+o", "ctrl+alt+w"}, // ⌃⌥O optimizes imports
 		mParameterInfo:        {"cmd+p", "alt+p"},
-		mRename:               {"shift+f6"},
 		mSurround:             {"alt+cmd+t"},
-		mRefactorThis:         {"ctrl+t"},
+		mInline:               {"alt+cmd+n", "ctrl+alt+n"},
+		mMoveRefactor:         {"f6"},
+		mLanguage:             {"cmd+shift+l"},                   // F6 moves
+		mNewAgent:             {"cmd+alt+shift+n"},               // ⌥⌘N inlines
+		mFileSymbols:          {"cmd+f12", "ctrl+f12"},           // the file's structure
 		mToggleAgents:         {"cmd+alt+shift+b", "ctrl+alt+a"}, // ⌥⌘B goes to the implementation
 		mFindUsages:           {"alt+f7", "ctrl+alt+f7"},
 		mToggleFiles:          {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
@@ -538,6 +543,8 @@ var presets = []preset{
 		mFindNext:      {"ctrl+alt+g"}, // ⌃G adds an occurrence in the editor
 		mShowBookmarks: {"ctrl+alt+q"},
 		mSurround:      {"ctrl+alt+t"},
+		mLanguage:      {"ctrl+alt+r"},
+		mNewAgent:      {"alt+n"},
 	}},
 	// VS Code's macOS keymap: ⌘D adds the next occurrence, F1 is the
 	// palette too, ⌘K M picks the language, ⌘K ⌘S the shortcuts, ⌘K ⌘\
@@ -547,7 +554,12 @@ var presets = []preset{
 	// changes (Run and Debug there, which Penne has not). ⌘K still clears
 	// the terminal from within it.
 	{id: "vscode", label: "VS Code (macOS)", chords: map[string][]string{
-		mCommandPalette:    {"cmd+shift+p", "f1", "alt+shift+p", "ctrl+shift+p"},
+		mCommandPalette: {"cmd+shift+p", "f1", "alt+shift+p", "ctrl+shift+p"},
+		// ⇧⌘O is the file's symbols there, and ⌘K ⌘O opens a folder.
+		mFileSymbols:       {"cmd+shift+o", "ctrl+shift+o", "ctrl+f12"},
+		mOpenFolder:        {"cmd+k cmd+o", "ctrl+k ctrl+o", "alt+shift+o"},
+		mRename:            {"f2"},
+		mRefactorThis:      {"ctrl+shift+r", "ctrl+t"},
 		mLanguage:          {"cmd+k m", "f6"},
 		mKeyboardShortcuts: {"cmd+k cmd+s", "ctrl+k ctrl+s"}, // VS Code on Linux
 		mQuickDoc:          {"cmd+k cmd+i", "ctrl+k ctrl+i"}, // Show Hover (F1 is the palette there)
@@ -573,7 +585,8 @@ var presets = []preset{
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
 		mZoomOut:        {"alt+-", "ctrl+shift+-"},
 		mZoomReset:      {"alt+0"},
-		mGoToDefinition: {"f12"}, // ⌃⌥B is Agents once ⌘ becomes ⌃
+		mGoToDefinition: {"f12"},         // ⌃⌥B is Agents once ⌘ becomes ⌃
+		mRefactorThis:   {"alt+shift+t"}, // ⌃T is New Tab once ⌘ becomes ⌃
 		mGoToBookmark0:  {"alt+shift+0"},
 		mGoToBookmark1:  {"alt+shift+1"},
 		mGoToBookmark2:  {"alt+shift+2"},

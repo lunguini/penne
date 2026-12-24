@@ -999,6 +999,17 @@ func (s *State) closeNavigation() {
 	s.navigationSeq++
 }
 
+// openFileSymbols opens the launcher on the current file's symbols, as
+// typing "@" there does: IntelliJ's ⌘F12, VS Code's ⇧⌘O.
+func (s *State) openFileSymbols(fx flatte.Effects[State]) {
+	if !s.currentFile().ready() {
+		s.notice = "Open a file to go to its symbols"
+		return
+	}
+	s.openQuickMode(quickFileSymbols)
+	s.rerank(fx)
+}
+
 // openGoToSymbol opens the launcher on the project's symbols, as typing
 // "#" there does: IntelliJ's ⌘O and ⌥⌘O go to a class and a symbol, and
 // Penne's symbols are both.
