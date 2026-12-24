@@ -276,7 +276,8 @@ func (s *State) freeChords(items []flatte.MenuItem) {
 	for i := range items {
 		it := &items[i]
 		s.freeChords(it.Items)
-		if it.Disabled && (s.leavesKey(it.ID, flatte.KeyEvent{}) || s.whyNot(it.ID) != "" || slices.Contains(saysWhenOff, it.ID)) {
+		leaves := func(k flatte.KeyEvent) bool { return s.leavesKey(it.ID, k) }
+		if it.Disabled && (slices.ContainsFunc(it.Keys, leaves) || s.whyNot(it.ID) != "" || slices.Contains(saysWhenOff, it.ID)) {
 			it.Keys = nil
 		}
 	}
