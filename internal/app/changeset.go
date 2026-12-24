@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"weak"
 
 	"github.com/lunguini/flatte"
 
@@ -47,8 +48,9 @@ type changedFile struct {
 	before, after buffer.Text
 	newFinal      bool // openFile.newFinal
 	// The document that has the step in its history (nil: no window had the
-	// file open), and its versions on both sides.
-	doc                 *fileDoc
+	// file open), and its versions on both sides. It is not kept for this:
+	// once its last window closes it, joinChanges finds the file by its text.
+	doc                 weak.Pointer[fileDoc]
 	beforeVer, afterVer uint64
 	undone              bool
 }
@@ -62,13 +64,16 @@ const (
 	undoLimit   = 64 << 20
 )
 
-// size is the bytes of text kept to take c back.
+// size is the bytes of text kept to take c back, and to make it again.
 func (c *changeSet) size() (n int) {
 	for _, f := range c.files {
-		n += f.before.Len()
+		n += f.before.Len() + f.after.Len()
 	}
 	return n
 }
+
+// in reports d the document that has the step.
+func (c *changedFile) in(d *fileDoc) bool { return c.doc == weak.Make(d) }
 
 // now is the file's text as the set left it, and other the one Undo (or
 // Redo, once undone) goes to.
@@ -217,6 +222,9 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 	}
 	writer, keep := s.penneChange()
 	write := changeWrite{name: name, root: s.root, disk: writer, keep: keep, store: s.localStore(), limit: s.deps.undoLimit, large: large, follow: s.closedMarks(), allowed: s.readOnlyAllowed(steps)}
+	if len(steps) == 1 && steps[0].here { // Undo does not keep it: its Local History does
+		write.limit = 0
+	}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)
@@ -332,7 +340,7 @@ func (e errAskFirst) readOnlyNames() string {
 
 func (e errAskFirst) Error() string {
 	if e.size > 0 {
-		return fmt.Sprintf("its files are %s together, more than Undo keeps", byteSize(int64(e.size)))
+		return fmt.Sprintf("Undo would have to keep %s of text for it, which is too much", byteSize(int64(e.size)))
 	}
 	return e.readOnlyNames() + pluralWord(len(e.readOnly), " is", " are") + " read-only"
 }
@@ -343,7 +351,7 @@ func (e errAskFirst) dialog(name string) flatte.AlertDialog {
 	out := flatte.AlertDialog{Buttons: []string{"Go On", "Cancel"}}
 	if e.size > 0 {
 		out.Title = "Go on without Undo?"
-		out.Message = fmt.Sprintf("%s changes files of %s together. Undo keeps at most %s, so it could not take this back.", name, byteSize(int64(e.size)), byteSize(int64(e.limit)))
+		out.Message = fmt.Sprintf("Undo would have to keep %[2]s of text for %[1]s. It keeps at most %[3]s, so it could not take this back.", name, byteSize(int64(e.size)), byteSize(int64(e.limit)))
 		if n > 0 {
 			out.Message += " " + e.readOnlyNames() + pluralWord(n, " is", " are") + " read-only."
 		}
@@ -634,7 +642,7 @@ func (w changeWrite) told(written []diskWritten) {
 func (w changeWrite) askFirst(staged []stagedEdit) (ask errAskFirst) {
 	size := 0
 	for _, st := range staged {
-		size += st.before.Len()
+		size += st.before.Len() + st.text.Len()
 		if st.file.Version.ReadOnly() && !w.allowed[st.disk] {
 			ask.readOnly = append(ask.readOnly, st.disk)
 		}
@@ -705,7 +713,7 @@ func (c *changedFile) landed(st changeStep) {
 		c.before, c.after = st.written.before, st.written.text
 	}
 	if f := st.file; f != nil {
-		c.doc, c.after, c.afterVer = f.fileDoc, f.doc.Text(), f.doc.Version()
+		c.doc, c.after, c.afterVer = weak.Make(f.fileDoc), f.doc.Text(), f.doc.Version()
 		c.disk = st.win.s.diskPath(f.path) // it may have been renamed meanwhile
 	}
 }
@@ -718,7 +726,7 @@ func (s *State) changeAt(f *openFile, redo bool) *changeSet {
 	}
 	for _, set := range slices.Backward(s.shared().changes) {
 		for _, c := range set.files {
-			if c.doc == f.fileDoc && c.undone == redo && c.at() == f.doc.Version() {
+			if c.in(f.fileDoc) && c.undone == redo && c.at() == f.doc.Version() {
 				return set
 			}
 		}
@@ -737,13 +745,13 @@ func (s *State) joinChanges(f *openFile) {
 	disk := s.diskPath(f.path)
 	for _, set := range slices.Backward(s.shared().changes) {
 		for _, c := range set.files {
-			if c.disk != disk || c.doc == f.fileDoc && c.at() == f.doc.Version() {
+			if c.disk != disk || c.in(f.fileDoc) && c.at() == f.doc.Version() {
 				continue
 			}
 			if _, _, _, same := buffer.Diff(f.doc.Text(), c.now()); !same || !f.doc.SeedHistory(c.other(), c.undone) {
 				continue
 			}
-			c.doc, c.beforeVer, c.afterVer = f.fileDoc, 0, 0
+			c.doc, c.beforeVer, c.afterVer = weak.Make(f.fileDoc), 0, 0
 			if c.undone {
 				c.beforeVer = f.doc.Version()
 			} else {
@@ -791,14 +799,14 @@ func (s *State) planChange(set *changeSet, redo bool, stale []string, fx flatte.
 				}
 				return to, nil
 			}}
-		case !f.ready() || f.disk != nil && !f.doc.Dirty() || c.doc == f.fileDoc && c.at() != f.doc.Version() || !equalText(f.doc.Text(), from):
+		case !f.ready() || f.disk != nil && !f.doc.Dirty() || c.in(f.fileDoc) && c.at() != f.doc.Version() || !equalText(f.doc.Text(), from):
 			skip = true
 		default:
 			st.version = f.doc.Version()
 			if f.savedWith() {
 				st.disk = w.s.saveEdit(f, to)
 			}
-			joined := c.doc == f.fileDoc
+			joined := c.in(f.fileDoc)
 			st.edit = func(w hubWindow, f *openFile) {
 				if !joined { // opened with the change and edited since, back to the same text: that history gives way to this step
 					f.doc.ForgetHistory()
@@ -865,7 +873,7 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 				return
 			}
 			p := s.planChange(set, redo, stale, fx)
-			if s.files[f.path] == f && s.changeAt(f, redo) == set && !slices.ContainsFunc(p.files, func(c *changedFile) bool { return c.doc == f.fileDoc }) {
+			if s.files[f.path] == f && s.changeAt(f, redo) == set && !slices.ContainsFunc(p.files, func(c *changedFile) bool { return c.in(f.fileDoc) }) {
 				s.stepHistory(f, redo, fx)
 				s.joinChanges(f)
 				s.notice = fmt.Sprintf("%s %s: only %s, which has changed on disk since", verb, set.name, baseName(f.path))
@@ -916,7 +924,7 @@ func (s *State) runChange(name string, p changePlan, fx flatte.Effects[State], d
 		for i, c := range p.files {
 			version := uint64(0)
 			if f := p.steps[i].file; f != nil {
-				c.doc, version = f.fileDoc, f.doc.Version()
+				c.doc, version = weak.Make(f.fileDoc), f.doc.Version()
 			}
 			c.step(version)
 			if f := p.steps[i].file; f != nil {
