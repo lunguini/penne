@@ -295,7 +295,11 @@ func TestLightEditorStartsOnlyLoneFileServers(t *testing.T) {
 		}
 	}
 	d, _ := lightEditor(t, 140, []string{filepath.Join(dir, "lib.rs"), filepath.Join(dir, "main.go")}, servers)
-	waitFor(t, d, "the Go server", func(s *State) bool { return len(s.servers.services) > 0 })
+	waitFor(t, d, "the Go server", func(*State) bool { // started off the loop
+		mu.Lock()
+		defer mu.Unlock()
+		return len(roots) > 0
+	})
 	d.Settle()
 	mu.Lock()
 	defer mu.Unlock()
