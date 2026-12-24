@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -528,15 +529,18 @@ func (s *State) findBarOf(f *findBar, status string, id func(string) string, g b
 		return layout.Row{NodeBase: layout.NodeBase{H: h, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 	}
 	fields := []layout.Node{line(query)}
-	buttons := []layout.Node{line(
-		toggle(idFindCase, "Aa", "Match case", f.opts.Case),
-		toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
-		toggle(idFindWord, "W", "Whole words", f.opts.Word),
-		layout.Label{Text: status, Style: subtle, Reserve: findStatusRoom},
-		button(idFindPrev, "↑", s.tip("Previous match", mFindPrev), layout.IconArrowUp, square),
-		button(idFindNext, "↓", s.tip("Next match", mFindNext), layout.IconArrowDown, square),
-		button(idFindClose, "✕", "Close  Esc", layout.IconClose, square),
-	)}
+	options := func(status layout.Node) layout.Node {
+		return line(
+			toggle(idFindCase, "Aa", "Match case", f.opts.Case),
+			toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
+			toggle(idFindWord, "W", "Whole words", f.opts.Word),
+			status,
+			button(idFindPrev, "↑", s.tip("Previous match", mFindPrev), layout.IconArrowUp, square),
+			button(idFindNext, "↓", s.tip("Next match", mFindNext), layout.IconArrowDown, square),
+			button(idFindClose, "✕", "Close  Esc", layout.IconClose, square),
+		)
+	}
+	buttons := []layout.Node{options(layout.Label{Text: status, Style: subtle, Reserve: findStatusRoom})}
 	if f.replacing {
 		repl := f.repl.Layout(id(idFindReplace), f.focused && at == idFindReplace)
 		repl.Placeholder = "Replace"
@@ -544,10 +548,21 @@ func (s *State) findBarOf(f *findBar, status string, id func(string) string, g b
 		fields = append(fields, line(repl))
 		buttons = append(buttons, line(button(idReplaceOne, "Replace", "Replace this match", layout.IconNone, layout.Auto()), button(idReplaceAll, "All", "Replace all matches", layout.IconNone, layout.Auto())))
 	}
-	return layout.Row{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}, Children: []layout.Node{
+	base := layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}
+	side := layout.Row{NodeBase: base, Children: []layout.Node{
 		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: fields},
 		layout.Col{Children: buttons}, // as wide as its buttons
 	}}
+	// In a narrow pane the buttons go under the fields.
+	base.Gap = 0
+	under := append(slices.Clone(fields), options(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: status, Style: subtle, Truncate: true}))
+	return layout.Fit{Preferred: side, Measure: layout.Row{NodeBase: side.NodeBase, Children: []layout.Node{fieldRoom(), layout.Col{Children: buttons}}},
+		Fallback: layout.Col{NodeBase: base, Children: append(under, buttons[1:]...)}}
+}
+
+// fieldRoom is the least width a field keeps beside its controls.
+func fieldRoom() layout.Node {
+	return &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(120).Cells(6)}}
 }
 
 // findStatusRoom is the count's least width: room for "Invalid pattern"

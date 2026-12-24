@@ -342,13 +342,23 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	line := func(kids ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
 	}
+	options := []layout.Node{
+		toggle(idSearchCase, "Aa", "Match case  ⌥⌘C", sr.opts.Case),
+		toggle(idSearchRegex, ".*", "Regular expression  ⌥⌘R", sr.opts.Regex),
+		toggle(idSearchWord, "W", "Whole words  ⌥⌘W", sr.opts.Word),
+	}
 	// The query's options sit inside its field and Replace All inside the
 	// replace field, at their ends, as in VS Code.
-	controls := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1}, Children: []layout.Node{
-		line(field(idSearchQuery, &sr.query, "Find in files", "",
-			toggle(idSearchCase, "Aa", "Match case  ⌥⌘C", sr.opts.Case),
-			toggle(idSearchRegex, ".*", "Regular expression  ⌥⌘R", sr.opts.Regex),
-			toggle(idSearchWord, "W", "Whole words  ⌥⌘W", sr.opts.Word))),
+	around := layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1}
+	if g && s.paneRoom(toolSearch) < 14*s.design().Size.Control { // the results need the room more
+		around.PanePadding, around.Gap = false, 0
+	}
+	controls := layout.Col{NodeBase: around, Children: []layout.Node{
+		layout.Fit{ // under the field where they leave no room to type in it
+			Measure:   layout.Row{NodeBase: layout.NodeBase{Gap: 1, PadLeft: 1, PadRight: 1}, Children: append([]layout.Node{fieldRoom()}, options...)},
+			Preferred: line(field(idSearchQuery, &sr.query, "Find in files", "", options...)),
+			Fallback:  layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{line(field(idSearchQuery, &sr.query, "Find in files", "")), line(options...)}},
+		},
 		line(field(idSearchReplace, &sr.repl, "Replace", "Regular expressions: $1 or ${name} for a group",
 			kit.Action{ID: idSearchReplaceAll, Icon: layout.IconReplaceAll, Tooltip: "Replace all  ⌘↩"}.Layout())),
 		line(field(idSearchInclude, &sr.include, "Files to include", "Globs, comma-separated: *.go, cmd")),
@@ -419,8 +429,8 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 		h := row.hit
 		r.Indent = inFolder + 2
 		match := matchStyle()
-		line := layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(sr.lastLineDigits(sr.fileRowOf(i)))}, Align: layout.AlignEnd,
-			Text: strconv.Itoa(h.Match.From.Line + 1), Style: layout.TextStyle{Role: layout.TextMeta}}
+		line := layout.Label{Align: layout.AlignEnd, Text: strconv.Itoa(h.Match.From.Line + 1), Style: layout.TextStyle{Role: layout.TextMeta},
+			Reserve: []layout.Run{{Text: strings.Repeat("8", sr.lastLineDigits(sr.fileRowOf(i))), Style: layout.TextStyle{Role: layout.TextMeta}}}}
 		if sr.replacing && row.excluded {
 			line.Style.Color = layout.ColorDisabled
 		}

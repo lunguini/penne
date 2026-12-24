@@ -246,7 +246,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
+		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -283,10 +283,25 @@ func (s *State) freeChords(items []flatte.MenuItem) {
 		it := &items[i]
 		s.freeChords(it.Items)
 		leaves := func(k flatte.KeyEvent) bool { return s.leavesKey(it.ID, k) }
+		if slices.ContainsFunc(it.Keys, func(k flatte.KeyEvent) bool { return s.otherPanes(it.ID, k) }) {
+			it.Keys = nil
+			continue
+		}
 		if it.Disabled && (slices.ContainsFunc(it.Keys, leaves) || s.whyNot(it.ID) != "" || slices.Contains(saysWhenOff, it.ID)) {
 			it.Keys = nil
 		}
 	}
+}
+
+// otherPanes reports a chord of command id that belongs, with the keyboard
+// where it is, to another command: the editor's and the Files tree's share
+// some (⌘D, ⌘⌫), and a menu bar has one of each.
+func (s *State) otherPanes(id string, k flatte.KeyEvent) bool {
+	mine, theirs := inFiles, inEditor
+	if s.focused() == PaneTree {
+		mine, theirs = inEditor, inFiles
+	}
+	return commandOf(id).scope == mine && s.lookup(k, theirs) != ""
 }
 
 // saysWhenOff are the commands that say, wherever the keyboard is, that they
@@ -754,6 +769,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.stepComment(-1, fx)
 	case mSendComments:
 		s.openSend(fx)
+	case mCompareWith:
+		s.compareWith(fx)
+	case mCompareClipboard:
+		s.compareClipboard(s.compareTarget(), s.focused() != PaneTree, fx)
 	case mSemanticDiff:
 		s.toggleDiffText()
 	case mNextTab:

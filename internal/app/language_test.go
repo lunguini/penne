@@ -27,6 +27,9 @@ func hasLanguageSpan(f *openFile, line int, kind syntax.Kind, text string) bool 
 }
 
 func languageButton(n layout.Node) (layout.Button, bool) {
+	if fit, ok := n.(layout.Fit); ok { // with room for everything
+		n = fit.Preferred
+	}
 	if button, ok := n.(layout.Button); ok && button.ID == idLanguageStatus {
 		return button, true
 	}

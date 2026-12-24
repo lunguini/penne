@@ -226,7 +226,13 @@ func (s *State) branchBrief(v paneView, cl *changeList, g bool) layout.Node {
 		if g { // a terminal's button brings its own space
 			base.Gap = 1
 		}
-		return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append([]layout.Node{layout.Label{Text: text, Truncate: true}}, append(controls, layout.NewSpacer())...)}
+		one := layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append([]layout.Node{layout.Label{Text: text, Truncate: true}}, append(controls, layout.NewSpacer())...)}
+		under := []layout.Node{layout.Label{Text: text, Wrap: true}}
+		for _, c := range controls {
+			under = append(under, layout.Row{Children: []layout.Node{c, layout.NewSpacer()}})
+		}
+		return layout.Fit{Preferred: one, Measure: layout.Row{NodeBase: layout.NodeBase{Gap: base.Gap}, Children: append([]layout.Node{layout.Label{Text: text}}, controls...)},
+			Fallback: layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: under}}
 	}
 	base := br.refName(br.got.Base)
 	about := []layout.Node{line(br.refName(br.ref)+" compared with", link(idBriefBase, base, "Compare with another branch"))}

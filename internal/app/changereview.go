@@ -532,10 +532,13 @@ func leftLabel(t tally, mixed bool) layout.Node {
 		l.Text, l.Style, l.Access = "✓", layout.TextStyle{Color: layout.ColorSuccess}, layout.Access{Label: "Reviewed"}
 	case !mixed || t.mechanical == 0:
 		l.Text = strconv.Itoa(t.left()) + " left"
+		l.Access.Label = strconv.Itoa(t.left()) + pluralWord(t.left(), " change", " changes") + " left to review"
 	case t.judge == 0:
 		l.Text, l.Tooltip = strconv.Itoa(t.mechanical)+" mechanical", mechanicalTip
+		l.Access.Label = strconv.Itoa(t.mechanical) + pluralWord(t.mechanical, " mechanical change", " mechanical changes") + " left to review"
 	default:
 		l.Text, l.Tooltip = strconv.Itoa(t.judge)+" left + "+strconv.Itoa(t.mechanical)+" mechanical", mechanicalTip
+		l.Access.Label = strconv.Itoa(t.judge) + pluralWord(t.judge, " change", " changes") + " left to review, " + strconv.Itoa(t.mechanical) + " mechanical"
 	}
 	return l
 }

@@ -163,6 +163,9 @@ func pathFollowers() []pathFollower {
 			for rev, now := range s.renames { // before the diffs are read again by them
 				s.renames[rev] = moveKeys(now, m.names)
 			}
+			for i := range s.clips {
+				s.clips[i].name = m.names(s.clips[i].name)
+			}
 			s.remapDiffs(m.names, m.fx)
 		}},
 		{name: "histories", window: func(s *State, m *windowMove) {
@@ -400,7 +403,7 @@ func movePageKey(key string, remap func(string) string) string {
 	path, of, more := strings.Cut(rest, "\x00")
 	out := remap(path)
 	if more {
-		out += "\x00" + of
+		out += "\x00" + moveRev(of, remap)
 	}
 	if local {
 		out = "\x01" + out

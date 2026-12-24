@@ -205,7 +205,7 @@ func init() {
 			key:   every((*State).branchKey),
 			mouse: (*State).branchMouse,
 			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, _ bool, _ *theme.Palette) []layout.Node {
-				kids = append(kids, s.branchPanel(ctx.Width, ctx.Height))
+				kids = append(kids, s.branchPanel(ctx.Width))
 				if sub := s.branchSubmenu(); sub != nil {
 					kids = append(kids, sub)
 				}
