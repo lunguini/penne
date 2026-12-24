@@ -91,12 +91,10 @@ const partSlack = 256
 // display column col: the columns in view of a long line, else all of it.
 func (v paneView) linePart(i int) (from, to, col int) {
 	d := v.file.doc
-	n := len(d.Line(i))
-	if n < editor.LongLine || v.softWrap() || !v.shownAsSource(i) {
-		return 0, n, 0
+	if v.softWrap() || !v.shownAsSource(i) {
+		return 0, len(d.Line(i)), 0
 	}
-	from = d.ByteAtCol(i, v.pane.left)
-	return from, d.ByteAtCol(i, v.pane.left+v.textCols()+partSlack), d.DisplayColAt(i, from)
+	return d.Part(i, v.pane.left, v.textCols()+partSlack)
 }
 
 // lineSelections maps each visible line to its lineSel. Selections are in

@@ -238,5 +238,10 @@ func panelWidth(frameW int, g bool, cols, points int) layout.Size {
 // popoverWidth is a popover's width at its anchor: cols columns, less in a
 // frame narrower than cols and a margin, never under least.
 func popoverWidth(frameW, cols, least int) layout.Size {
-	return layout.Fixed(min(cols, max(frameW-4, least)))
+	return layout.Fixed(popoverCells(frameW, cols, least))
+}
+
+// popoverCells is popoverWidth in cells.
+func popoverCells(frameW, cols, least int) int {
+	return min(cols, max(frameW-4, least))
 }

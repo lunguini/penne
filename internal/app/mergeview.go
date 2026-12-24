@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/merge"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
@@ -82,6 +83,7 @@ type mergeView struct {
 
 	colors   *syntax.Colors // the file's highlighting, as read (colorizeMerge)
 	coloring bool           // a highlighting pass is running
+	cols     editor.Columns // its long lines' columns, by file line (columns.go)
 }
 
 func (s *State) shownMerge() *mergeView {
@@ -285,12 +287,23 @@ func (mv *mergeView) resultLine(seg, k int) int {
 	return sg.MarkersLine(k) // open: as git wrote it
 }
 
-// spans is the highlighting of the file's line n (none for -1).
-func (mv *mergeView) spans(n int) []syntax.Span {
-	if mv.colors == nil || n < 0 {
+// spans is the highlighting of the file's line n (none for -1, or past
+// largeLineChars: plain, as the editor draws a line that long).
+func (mv *mergeView) spans(n int, line string) []syntax.Span {
+	if mv.colors == nil || n < 0 || len(line) > largeLineChars {
 		return nil
 	}
 	return mv.colors.Line(n)
+}
+
+// part is the part of the file's line at, whose text is line, to draw in cw
+// cells: the columns in view of a long line, else all of it. A line that is
+// not the file's (typed by hand: at < 0) is read from its start.
+func (mv *mergeView) part(tabs editor.Tabs, at int, line string, cw int) (from, to, col int) {
+	if at < 0 {
+		return 0, tabs.ColAt(line, cw+partSlack), 0
+	}
+	return mv.cols.Part(tabs, at, line, 0, cw+partSlack)
 }
 
 // colorizeMerge highlights the shown merge view's file chunk by chunk, as
@@ -763,15 +776,8 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 	w := max(v.body.W, 30)
 	col := (w - 2) / 3
 	dc := diffColorsOf(p)
-	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
-	// code is a line as the editor draws it (tabs to the editor's stops) on
-	// bg; a side not taken muted.
-	code := func(line string, at int, bg color.Color, quiet bool) string {
-		st := codeStyle{line: bg, tabs: s.tabStops()}
-		if quiet {
-			st.base = &muted
-		}
-		return renderLine(line, mv.spans(at), lineSel{}, st)
+	code := func(line string, at int, bg color.Color, quiet bool, cw int) string {
+		return s.mergeCode(mv, p, line, at, bg, quiet, cw)
 	}
 	head := lipgloss.NewStyle().Foreground(p.TextSecondary).Bold(true)
 	first := mv.segs[mv.conflicts()[0]]
@@ -792,7 +798,7 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		sg := mv.segs[r.seg]
 		if !sg.Conflict {
 			line := sg.Common[r.k]
-			cell := func(cw int) string { return fitCells(" "+code(line, sg.CommonLine(r.k), nil, false), nil, cw) }
+			cell := func(cw int) string { return fitCells(" "+code(line, sg.CommonLine(r.k), nil, false, cw-1), nil, cw) }
 			out = append(out, cell(col)+" "+cell(col)+" "+cell(w-2*col-2))
 			continue
 		}
@@ -813,7 +819,7 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 			if bg != nil && r.k >= len(lines) {
 				bg = dc.empty
 			}
-			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, line, bg, bg == nil), bg, cw)
+			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, line, bg, bg == nil, cw-1), bg, cw)
 		}
 		resultBG := open
 		if choice != choiceOpen {
@@ -824,7 +830,7 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		if r.k < len(result) {
 			mid = result[r.k]
 		}
-		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, mv.resultLine(r.seg, r.k), resultBG, false), resultBG, col)
+		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, mv.resultLine(r.seg, r.k), resultBG, false, col-1), resultBG, col)
 		if r.k >= len(result) {
 			center = fitCells(s.mergeMark(mv, r, dc.empty, p), dc.empty, col)
 		}
@@ -834,6 +840,20 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 				side(sg.Theirs, sg.TheirsLine, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
 	}
 	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
+}
+
+// mergeCode is a line of the merge view as the editor draws it (tabs to the
+// editor's stops) on bg, in cw cells; a side not taken muted. Of a long
+// line, what fits (part).
+func (s *State) mergeCode(mv *mergeView, p *theme.Palette, line string, at int, bg color.Color, quiet bool, cw int) string {
+	tabs := s.tabStops()
+	st := codeStyle{line: bg, tabs: tabs}
+	if quiet {
+		muted := fg(p.TextMuted)
+		st.base = &muted
+	}
+	from, to, col := mv.part(tabs, at, line, cw)
+	return renderRange(line, from, to, col, mv.spans(at, line), lineSel{}, st)
 }
 
 // mergeMark is a conflict row's first cell: a bar on the selected one.

@@ -149,7 +149,10 @@ func TestMergeViewHasSyntaxColours(t *testing.T) {
 	if len(mv.conflicts()) != 1 {
 		t.Fatalf("conflicts %+v", mv.segs)
 	}
-	waitFor(t, d, "the colours", func(*State) bool { return len(mv.spans(2)) > 0 && len(mv.spans(4)) > 0 && len(mv.spans(6)) > 0 }) // func main, ours, theirs
+	src := strings.Split(readFile(t, root, "main.go"), "\n")
+	waitFor(t, d, "the colours", func(*State) bool {
+		return len(mv.spans(2, src[2])) > 0 && len(mv.spans(4, src[4])) > 0 && len(mv.spans(6, src[6])) > 0
+	}) // func main, ours, theirs
 	seg := mv.conflicts()[0]
 	for k, want := range map[int]int{0: -1, 1: 4, 2: -1, 3: 6, 4: -1} { // open: the markers and both sides, markers plain
 		if got := mv.resultLine(seg, k); got != want {
@@ -165,7 +168,7 @@ func TestMergeViewHasSyntaxColours(t *testing.T) {
 	if got := mv.resultLine(seg, 0); got != -1 {
 		t.Errorf("typed by hand: result line 0 is the file's %d, want none", got)
 	}
-	if len(mv.spans(mv.segs[0].CommonLine(2))) == 0 {
+	if len(mv.spans(mv.segs[0].CommonLine(2), mv.segs[0].Common[2])) == 0 {
 		t.Fatal("the common line is not coloured")
 	}
 }

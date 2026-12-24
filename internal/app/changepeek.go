@@ -37,7 +37,8 @@ type changePeek struct {
 	pane    int
 	version uint64
 	c       editor.Hunk
-	focus   string // the control with the keyboard ("": none yet)
+	focus   string         // the control with the keyboard ("": none yet)
+	cols    editor.Columns // HEAD's long lines' columns, by line (columns.go)
 }
 
 // valid reports whether the popover still says what is there.
@@ -252,9 +253,12 @@ func (s *State) peekView(kids []layout.Node, frameW int, g bool, pal *theme.Pale
 	var body []layout.Node
 	if old := p.old(); len(old) > 0 {
 		var lines []layout.Node
-		plain := codeStyle{tabs: s.tabStops()}
-		for _, l := range old[:min(len(old), peekLines)] {
-			lines = append(lines, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: renderLine(l, nil, lineSel{}, plain), Style: layout.TextStyle{Role: layout.TextCode}, Truncate: true})
+		tabs := s.tabStops()
+		plain := codeStyle{tabs: tabs}
+		cw := popoverCells(frameW, peekCols, 30) - 2 // the column's padding either side
+		for k, l := range old[:min(len(old), peekLines)] {
+			from, to, col := p.cols.Part(tabs, p.c.A0+k, l, 0, cw+partSlack) // of a long line, what fits
+			lines = append(lines, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: renderRange(l, from, to, col, nil, lineSel{}, plain), Style: layout.TextStyle{Role: layout.TextCode}, Truncate: true})
 		}
 		body = append(body, layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, Box: layout.Box{Background: pal.Diff.Del}}, Children: lines})
 		if more := len(old) - peekLines; more > 0 {
