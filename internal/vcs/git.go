@@ -51,6 +51,11 @@ func Show(ctx context.Context, file, rev string) (Base, error) {
 // Blob is file's (an absolute path's) content at rev as git keeps it; ok
 // is false when rev has no such file.
 func Blob(ctx context.Context, file, rev string) (data []byte, ok bool, err error) {
+	if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
+		if data, ok, answered := b.blob(file, rev); answered {
+			return data, ok, nil
+		}
+	}
 	dir, name := filepath.Split(file)
 	dir, prefix, err := showPrefix(ctx, dir)
 	if err != nil {

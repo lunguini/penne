@@ -16,6 +16,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/semdiff"
+	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -118,18 +119,21 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 			return read, true
 		}
 	}
+	if job.review {
+		read.review = &fileReview{row: job.row, unsure: side.unsure, parsed: job.parse, sum: textSum(job.lang, base.Lines, work),
+			stamp: stamp, from: job.from, ver: job.ver, under: under}
+		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
+		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse { // the same texts: the same changes
+			read.symbols, read.config, read.review.keys, read.review.proofs = was.symbols, was.config, was.review.keys, was.review.proofs
+			return read, true
+		}
+	}
 	ops := diff.Tidy(base.Lines, diff.LinesContext(ctx, base.Lines, work))
 	if ctx.Err() != nil {
 		return read, false
 	}
 	if job.review {
-		read.review = &fileReview{row: job.row, unsure: side.unsure, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work),
-			stamp: stamp, from: job.from, ver: job.ver, under: under}
-		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
-		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse {
-			read.symbols, read.config, read.review.proofs = was.symbols, was.config, was.review.proofs
-			return read, true
-		}
+		read.review.keys = hunkKeys(base.Lines, work, ops)
 	}
 	if !job.parse {
 		return read, true
@@ -201,6 +205,8 @@ func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx fla
 	cl.symbolsReading, cl.readAgain = true, false
 	flatte.Latest(fx, "changes.symbols:"+key,
 		func(ctx context.Context) (map[string]changeRead, error) {
+			ctx, done := vcs.Batch(ctx) // their bases, from one git process
+			defer done()
 			out := map[string]changeRead{}
 			for _, job := range jobs {
 				read, ok := readChange(ctx, root, job, semCompare)
