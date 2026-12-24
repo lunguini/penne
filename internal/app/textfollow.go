@@ -39,7 +39,7 @@ type closedFollower struct {
 
 // lineFollowers run in order: the scroll positions are fitted to the text
 // as it shows, so after what decides that.
-var lineFollowers = [...]lineFollower{
+var lineFollowers = []lineFollower{
 	{name: "colors", doc: func(f *openFile, c editor.TextChange) {
 		if e := c.Hunks.Edit(); f.colors != nil && e.Lines > 0 {
 			f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)

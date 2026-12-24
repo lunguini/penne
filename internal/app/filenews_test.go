@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"go.lsp.dev/uri"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
-	"go.lsp.dev/uri"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/lsp"

@@ -7,6 +7,7 @@ import "github.com/lunguini/penne/internal/lsp"
 //
 //   - Penne wrote one: landed (a change on disk) and fileSaved (an open
 //     file's save), both through hub.wrote;
+//   - the user renamed one in Files: moved (filemoves.go);
 //   - one changed outside Penne: checkDisk, for an open file, whose lines
 //     followText moves, and applyTreeWatch for the rest.
 

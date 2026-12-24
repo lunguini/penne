@@ -686,6 +686,7 @@ func (c *changedFile) landed(st changeStep) {
 	}
 	if f := st.file; f != nil {
 		c.doc, c.after, c.afterVer = f.fileDoc, f.doc.Text(), f.doc.Version()
+		c.disk = st.win.s.diskPath(f.path) // it may have been renamed meanwhile
 	}
 }
 
@@ -824,9 +825,12 @@ func staleOnDisk(steps []changeStep) []string {
 
 // stepWholeChange is Undo (redo: Redo) in the current file when its step is
 // a change across files: it asks, naming the change and how many files it
-// takes back, then does it. It reports whether there is one.
+// takes back, then does it. When this file's part cannot be taken back with
+// the others', as the disk has something else, its editor alone steps. It
+// reports whether there is one.
 func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
-	set := s.changeAt(s.currentFile().openFile, redo)
+	f := s.currentFile().openFile
+	set := s.changeAt(f, redo)
 	if set == nil {
 		return false
 	}
@@ -841,6 +845,15 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 				return
 			}
 			p := s.planChange(set, redo, stale, fx)
+			if s.files[f.path] == f && s.changeAt(f, redo) == set && !slices.ContainsFunc(p.files, func(c *changedFile) bool { return c.doc == f.fileDoc }) {
+				s.stepHistory(f, redo, fx)
+				s.joinChanges(f)
+				s.notice = fmt.Sprintf("%s %s: only %s, which has changed on disk since", verb, set.name, baseName(f.path))
+				if f == s.currentFile().openFile {
+					s.ensureVisible()
+				}
+				return
+			}
 			if len(p.steps) == 0 {
 				s.notice = "Nothing to " + strings.ToLower(verb) + ": " + staleWords(p.stale)
 				return

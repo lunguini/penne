@@ -157,7 +157,7 @@ func TestRequestsWaitForTheFilesToldBefore(t *testing.T) {
 	var told []int
 	fake.Hover = func(context.Context, *protocol.HoverParams) (*protocol.Hover, error) {
 		told = append(told, len(fake.Messages("workspace/didChangeWatchedFiles")))
-		return nil, nil
+		return &protocol.Hover{Contents: protocol.String("x")}, nil
 	}
 	root := t.TempDir()
 	service := NewService(Server{Command: "x"}, root, func(string, []string, string) (Process, error) { return fake.Start("", nil, "") })
