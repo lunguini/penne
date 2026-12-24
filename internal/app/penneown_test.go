@@ -1,13 +1,16 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // What Penne writes for the user while an agent's call waits to be allowed
@@ -75,4 +78,44 @@ func TestReviewKnowsPennesOwnWrites(t *testing.T) {
 			}
 		})
 	}
+}
+
+// In a worktree Penne made for a session every change is the session's, but
+// for what the user saved there in Penne: Reject asks before it takes that.
+func TestReviewInAWorktreeKnowsTheUsersSave(t *testing.T) {
+	t.Parallel()
+	root := listRepo(t, nil)
+	tree, _, err := vcs.NewWorktree(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(realPath(tree), "a.txt")
+	putFile(t, file, listEdit)
+	d := launch(t, root)
+	d.Resize(160, 50)
+	s := d.State()
+	s.agents.sessions["w"] = &agent.Session{ID: "w", State: agent.Idle, Reported: true, Cwd: tree, Files: []string{file}}
+	d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "w\x00" + tree})
+	waitFor(t, d, "the worktree's changes", func(s *State) bool { cl := s.shownChanges(); return cl != nil && cl.loaded && len(cl.rows) == 1 })
+	d.Send(key(flatte.KeyEnter))
+	dv := waitReview(t, d, file)
+	if _, _, session := sessionOf(dv.rev); session || dv.later {
+		t.Fatalf("rev %q, later %v", dv.rev, dv.later)
+	}
+	s.openTab(file, true, s.shared().each()[0].fx)
+	d.Settle()
+	s.currentFile().doc.SetCursor(at(8, 0), false)
+	typeText(d, "MINE ")
+	d.Send(cmdKey('s'))
+	d.Settle()
+	tick(d)
+	s.openTab(diffTab(diffKey(dv.path, dv.rev)), true, s.shared().each()[0].fx)
+	d.Settle()
+	dv = waitReview(t, d, file)
+	clickText(t, d, "MINE", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "Reject", 0, 0, flatte.MouseLeft, 1)
+	if quitAlert(t, d) == nil {
+		t.Fatalf("not asked (later %v): %q", dv.later, readFile(t, "", file))
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
 }

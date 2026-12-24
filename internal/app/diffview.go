@@ -300,7 +300,7 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		default:
 			base, err = vcs.Show(ctx, onDisk(root, path), rev)
 		}
-		return diffSide{base: base}, err
+		return diffSide{base: base, later: penneWrote(store, nameIn(root, onDisk(root, path)))}, err
 	}
 }
 
@@ -366,6 +366,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 	root, path, version, seen := s.root, dv.path, dv.opsVersion, s.bufferVersion(dv.path)
 	readBase := s.baseReader(path, dv.rev)
 	_, _, session := sessionOf(dv.rev)
+	session = session || dv.reviewing()
 	var side diffSide
 	asked := false
 	flatte.Go(fx, "diff.disk",

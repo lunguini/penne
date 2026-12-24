@@ -202,6 +202,26 @@ func (s *State) penneWrites(save savePathFunc) savePathFunc {
 	}
 }
 
+// penneWrote reports the file name as holding, or having held, a text Penne
+// wrote for the user that no session's edit left: in a worktree of a
+// session's own, all else is the session's. It runs off the loop.
+func penneWrote(store *localhist.Store, name string) bool {
+	if store == nil {
+		return false
+	}
+	after, err := store.Baselines(afterName(name))
+	if err != nil {
+		return false
+	}
+	theirs := map[string]bool{}
+	for _, e := range after {
+		if e.Baseline != penneName {
+			theirs[entryKey(e)] = true
+		}
+	}
+	return slices.ContainsFunc(after, func(e localhist.Entry) bool { return e.Baseline == penneName && !theirs[entryKey(e)] })
+}
+
 // Why a review cannot tell a session's changes from the user's.
 const (
 	unsureStart  = "Penne did not see this session begin"
