@@ -2,7 +2,6 @@ package app
 
 import (
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
