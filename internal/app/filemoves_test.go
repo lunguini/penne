@@ -391,6 +391,7 @@ var pathsHeld = map[string]string{
 	"app.quickCandidate.path":        "a popover, closed by going on",
 	"app.quickEntry.symbolPath":      "a popover, closed by going on",
 	"app.quickFix.path":              "a popover, closed by going on",
+	"app.previewFile.path":           "made anew for the picked result, which follows",
 	"app.quickPreview.path":          "a popover, closed by going on",
 	"app.quickSymbolSource.openPath": "a popover, closed by going on",
 	"app.quickSymbolSource.path":     "a popover, closed by going on",
