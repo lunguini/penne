@@ -61,6 +61,11 @@ func Blob(ctx context.Context, file, rev string) (data []byte, ok bool, err erro
 		return nil, false, ctx.Err() // not at rev
 	}
 	data, err = gitRaw(ctx, dir, "cat-file", "blob", spec)
+	if err != nil {
+		if _, notFile := ModeAt(ctx, file, rev); notFile != nil {
+			err = notFile // a submodule
+		}
+	}
 	return data, err == nil, err
 }
 

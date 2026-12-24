@@ -13,7 +13,8 @@ import (
 
 // Walking a review: Next Unreviewed Change goes through the changes not
 // accepted in the page's order, across files, those that need judgement
-// before the mechanical ones, and round once. The change it lands on is
+// before the mechanical ones, those of files the session's tools did not
+// change last, and round once. The change it lands on is
 // picked, as a click picks it, so what Accept Change and Go to Next is about
 // is what the diff marks, never a guess.
 
@@ -23,6 +24,7 @@ type reviewStop struct {
 	index  int // among the file's changes
 	key    string
 	proven bool
+	more   bool // of a file the session's tools did not change
 }
 
 // canWalkReview reports whether a review is shown: its list, or a diff of
@@ -47,12 +49,12 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 		}
 		if r == nil {
 			if cl.rows[row].Added >= 0 {
-				out = append(out, reviewStop{row: row})
+				out = append(out, reviewStop{row: row, more: cl.rows[row].more})
 			}
 			return
 		}
 		for i, key := range r.keys {
-			out = append(out, reviewStop{row: row, index: i, key: key, proven: r.proven(i)})
+			out = append(out, reviewStop{row: row, index: i, key: key, proven: r.proven(i), more: cl.rows[row].more})
 		}
 	}
 	for _, it := range cl.items {
@@ -63,6 +65,11 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 	}
 	for _, it := range cl.mechanical {
 		add(it.row)
+	}
+	for i, r := range cl.rows {
+		if r.more {
+			add(i)
+		}
 	}
 	return out
 }
@@ -97,7 +104,11 @@ func (s *State) nextUnreviewed(fx flatte.Effects[State]) {
 	from := -1
 	if it, ok := cl.selected(); ok && cl.touched {
 		if from = it.row; it.fold {
-			from = cl.mechanical[0].row
+			if it.more {
+				from = cl.own() // the first of them
+			} else {
+				from = cl.mechanical[0].row
+			}
 		}
 	}
 	stops := cl.reviewStops(nil)
@@ -157,18 +168,23 @@ func (s *State) nextFrom(dv *diffView, index int, on bool, fx flatte.Effects[Sta
 }
 
 // goToStop shows the first change not accepted from start on, round once:
-// one to judge, else a mechanical one.
+// one to judge, else a mechanical one, else one of a file the session's
+// tools did not change, which lists those files.
 func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bool, fx flatte.Effects[State]) {
-	for _, proven := range []bool{false, true} {
+	for _, pass := range []reviewStop{{}, {proven: true}, {more: true}} {
 		for i := range stops {
 			st := stops[(start+i)%len(stops)]
 			path := cl.rows[st.row].path
-			if st.proven != proven || st.key != "" && s.agents.accepted[acceptedKey(cl.agent, path)][st.key] {
+			if st.proven != pass.proven || st.more != pass.more || st.key != "" && s.agents.accepted[acceptedKey(cl.agent, path)][st.key] {
 				continue
 			}
 			if dv := s.shownDiff(); dv != nil && dv.path == path && dv.computed && st.key != "" {
 				s.showReviewHunk(dv, st.index)
 				return
+			}
+			if st.more && !cl.moreOpen {
+				s.toggleMore(cl, fx)
+				s.notice = "Next: files that changed since the session began, but not by its file tools"
 			}
 			s.openChangeTab(cl, st.row, false, fx) // a preview: a walk leaves no tab behind for every file
 			if dv := s.diffs[diffKey(path, cl.reviewRev())]; dv != nil {
@@ -192,6 +208,9 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 		if review := cl.reviewOf(i); r.Added < 0 || review != nil && review.uncompared() {
 			uncompared++
 		}
+	}
+	if n := cl.moreTotal - (len(cl.rows) - cl.own()); n > 0 {
+		s.notice = "Every listed change is reviewed; " + strconv.Itoa(n) + " more " + pluralWord(n, "file is", "files are") + " not listed"
 	}
 	if uncompared > 0 {
 		s.notice += ", except " + strconv.Itoa(uncompared) + " " + pluralWord(uncompared, "file", "files") + " Penne cannot compare"

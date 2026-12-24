@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -18,7 +19,10 @@ import (
 // yet. It counts what the review diff counts: the same base (baseReader of
 // reviewRev), the same comparison and the same marks (hunkKey).
 
-const idChangesMechanical = "changes.mechanical" // the row of files with nothing to judge
+const (
+	idChangesMechanical = "changes.mechanical" // the row of files with nothing to judge
+	idChangesMore       = "changes.more"       // the row of files not changed by the session's tools
+)
 
 // fileReview is what a session's list knows of one file's changes.
 type fileReview struct {
@@ -98,11 +102,13 @@ func (cl *changeList) reviewOf(i int) *fileReview {
 }
 
 // changeItem is a row of the page a selection stops at: a file, or (fold)
-// the files with nothing to judge.
+// the files with nothing to judge, or (more too) those the session's tools
+// did not change.
 type changeItem struct {
 	row   int    // into changeList.rows
 	path  string // that row's path, which it keeps when the list is another
 	fold  bool
+	more  bool
 	group bool   // it begins a group, after a divider
 	head  string // the group's title
 }
@@ -111,15 +117,18 @@ type changeItem struct {
 // stays on its file, or on the fold that took it in.
 func (cl *changeList) arrange() {
 	at, had := cl.selected()
-	path := ""
+	path := "" // stays "" on a fold
 	if had && !at.fold {
 		path = at.path
 	}
-	var judge, tests, mechanical []changeItem
+	var judge, tests, mechanical, more []changeItem
 	grouped := cl.agent != "" && cl.reviews != nil && cl.reviewsRev == cl.reviewRev()
 	for i, r := range cl.rows {
 		it := changeItem{row: i, path: r.path}
 		switch review := cl.reviewOf(i); {
+		case r.more:
+			it.more = true
+			more = append(more, it)
 		case grouped && review != nil && review.mechanical():
 			mechanical = append(mechanical, it)
 		case grouped && isTestFile(r.Path):
@@ -139,6 +148,12 @@ func (cl *changeList) arrange() {
 			cl.items = append(cl.items, mechanical...)
 		}
 	}
+	if len(more) > 0 {
+		cl.items = append(cl.items, changeItem{fold: true, more: true, group: len(cl.items) > 0})
+		if cl.moreOpen {
+			cl.items = append(cl.items, more...)
+		}
+	}
 	cl.list.SetCount(len(cl.items))
 	switch {
 	case !cl.touched:
@@ -146,7 +161,7 @@ func (cl *changeList) arrange() {
 	case path != "":
 		cl.selectPath(path)
 	case had:
-		cl.selectFold()
+		cl.selectFold(at.more)
 	}
 }
 
@@ -164,12 +179,14 @@ func (cl *changeList) selectPath(path string) {
 	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return !it.fold && it.path == path }); i >= 0 {
 		cl.list.Select(i)
 	} else if slices.ContainsFunc(cl.mechanical, func(it changeItem) bool { return it.path == path }) {
-		cl.selectFold()
+		cl.selectFold(false)
+	} else if slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.more && r.path == path }) {
+		cl.selectFold(true)
 	}
 }
 
-func (cl *changeList) selectFold() {
-	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return it.fold }); i >= 0 {
+func (cl *changeList) selectFold(more bool) {
+	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return it.fold && it.more == more }); i >= 0 {
 		cl.list.Select(i)
 	}
 }
@@ -179,12 +196,62 @@ func (cl *changeList) selectRow(i int) { cl.selectPath(cl.rows[i].path) }
 // toggleMechanical lists the files with nothing to judge, or folds them.
 func (cl *changeList) toggleMechanical() {
 	cl.open, cl.touched = !cl.open, true
-	cl.selectFold()
+	cl.selectFold(false)
 	cl.arrange()
+}
+
+// own is how many of cl's files are the session's (or all of them, on
+// another list).
+func (cl *changeList) own() int {
+	n := 0
+	for _, r := range cl.rows {
+		if !r.more {
+			n++
+		}
+	}
+	return n
+}
+
+// toggleMore lists the files changed since the session began that its tools
+// did not change, which makes them part of the review, or folds them.
+func (s *State) toggleMore(cl *changeList, fx flatte.Effects[State]) {
+	cl.moreOpen, cl.touched = !cl.moreOpen, true
+	cl.selectFold(true)
+	cl.arrange()
+	if cl.moreOpen {
+		s.loadChangeSymbols(cl, fx)
+	}
+}
+
+// moreTitle says how many there are, and no more than is known of them.
+func (cl *changeList) moreTitle() string {
+	word := " more "
+	if cl.own() == 0 {
+		word = " "
+	}
+	title := strconv.Itoa(cl.moreTotal) + word + pluralWord(cl.moreTotal, "file", "files") + " changed since the session began"
+	if listed := len(cl.rows) - cl.own(); listed < cl.moreTotal {
+		title += ", first " + strconv.Itoa(listed) + " listed"
+	}
+	return title
+}
+
+// moreRow stands for those files; how many of their changes are left shows
+// once they are listed.
+func (s *State) moreRow(id string, cl *changeList, selected, focused bool) layout.Node {
+	row := kit.ListRow{ID: id, Title: cl.moreTitle(), Disclosure: kit.DisclosureClosed, Selected: selected, Active: focused,
+		Tooltip: "Not by this session's file tools: a command, you or another program changed them"}
+	if cl.moreOpen {
+		row.Disclosure = kit.DisclosureOpen
+	}
+	return row.Layout()
 }
 
 // itemName is what typing selects it by.
 func (cl *changeList) itemName(it changeItem) string {
+	if it.fold && it.more {
+		return cl.moreTitle()
+	}
 	if it.fold {
 		return cl.mechanicalTitle()
 	}
@@ -247,6 +314,9 @@ func (s *State) reviewLeft(cl *changeList) string {
 	var sum tally
 	uncompared, unread := 0, 0
 	for i := range cl.rows {
+		if cl.rows[i].more && !cl.moreOpen {
+			continue
+		}
 		t, ok := s.leftIn(cl, i)
 		sum.judge, sum.mechanical = sum.judge+t.judge, sum.mechanical+t.mechanical
 		if r := cl.reviewOf(i); r == nil {
@@ -261,7 +331,7 @@ func (s *State) reviewLeft(cl *changeList) string {
 	}
 	changes := func(n int) string { return pluralWord(n, " change", " changes") }
 	switch {
-	case cl.agent == "" || len(cl.rows) == 0 || cl.reviews == nil || unread > 0 && sum.left() == 0:
+	case cl.agent == "" || cl.own() == 0 && !cl.moreOpen || cl.reviews == nil || unread > 0 && sum.left() == 0:
 		return ""
 	case sum.judge > 0 && sum.mechanical > 0:
 		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left + " + strconv.Itoa(sum.mechanical) + " mechanical"
@@ -271,6 +341,12 @@ func (s *State) reviewLeft(cl *changeList) string {
 		return strconv.Itoa(sum.mechanical) + " mechanical" + changes(sum.mechanical) + " left"
 	case uncompared > 0:
 		return strconv.Itoa(uncompared) + " " + pluralWord(uncompared, "file", "files") + " not compared"
+	}
+	switch listed := len(cl.rows) - cl.own(); {
+	case cl.moreTotal > 0 && !cl.moreOpen:
+		return "All its edits reviewed"
+	case cl.moreTotal > listed:
+		return "All listed files reviewed"
 	}
 	return "All reviewed"
 }
@@ -308,7 +384,7 @@ func (cl *changeList) unseen() bool {
 // not known).
 func (s *State) reviewState(cl *changeList, i int) []layout.Node {
 	var state []layout.Node
-	if r := cl.reviewOf(i); r != nil && r.unsure != "" && r.unsure != unsureStart { // that is every file's: unseen says it once
+	if r := cl.reviewOf(i); r != nil && r.unsure != "" && r.unsure != unsureStart && !cl.rows[i].more { // that is every file's: unseen says it once
 		state = append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: unsureWhy(r.unsure), Access: layout.Access{Label: "Some changes may not be the session's"}}, Text: "unsure whose", Style: subtle})
 	}
 	if t, ok := s.leftIn(cl, i); ok {

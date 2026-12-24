@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,7 +62,29 @@ type sessionList struct {
 	root, id  string
 	files     []string // those its tools changed
 	firstTool time.Time
+	others    []otherSession
 }
+
+// otherSession is what another session changed, and when it last reported.
+type otherSession struct {
+	id    string
+	files []string
+	last  time.Time
+}
+
+// sessionChanges is what a sessionList lists.
+type sessionChanges struct {
+	set  vcs.ChangeSet // the files its tools changed
+	work workState
+	// more are the first of moreTotal other files that are not as they were
+	// when the session began, which no known session's tools changed: a
+	// command, the user or another program did, and nothing says which.
+	more      []vcs.Change
+	moreTotal int
+}
+
+// maxMoreFiles is how many of those a list has.
+const maxMoreFiles = 200
 
 // sessionList is cl's, or nil for a list of the whole working tree (not a
 // session's, or one whose files are not known).
@@ -70,7 +93,13 @@ func (s *State) sessionList(cl *changeList) *sessionList {
 	if cl.session == "" || sess == nil || !sess.Detailed() {
 		return nil
 	}
-	return &sessionList{store: s.localStore(), root: s.root, id: sess.ID, files: slices.Clone(sess.Files), firstTool: sess.FirstTool}
+	l := &sessionList{store: s.localStore(), root: s.root, id: sess.ID, files: slices.Clone(sess.Files), firstTool: sess.FirstTool}
+	for _, o := range s.agents.sessions {
+		if o != sess && len(o.Files) > 0 {
+			l.others = append(l.others, otherSession{o.ID, slices.Clone(o.Files), o.Last})
+		}
+	}
+	return l
 }
 
 // maxPathArgs is the most files git is given by name; past it, it lists
@@ -78,18 +107,104 @@ func (s *State) sessionList(cl *changeList) *sessionList {
 const maxPathArgs = 500
 
 // changes narrows now, what the working tree has that HEAD has not, to the
-// session's files, and adds what of them was committed since it began. It
-// runs off the loop.
-func (l *sessionList) changes(ctx context.Context, now vcs.ChangeSet) (vcs.ChangeSet, workState, error) {
-	set, top := now, realPath(now.Top)
-	set.Files = nil
-	var paths []string // from the top
-	mine, loose := map[string]bool{}, map[string]bool{}
+// session's files, and adds what of them was committed since it began, and
+// the other files changed since. It runs off the loop.
+func (l *sessionList) changes(ctx context.Context, now vcs.ChangeSet) (out sessionChanges, err error) {
+	top, mine := realPath(now.Top), map[string]bool{}
 	for _, f := range l.files {
-		if rel, ok := workspace.Within(top, realPath(f)); ok && !mine[filepath.ToSlash(rel)] {
-			paths = append(paths, filepath.ToSlash(rel))
+		if rel, ok := workspace.Within(top, realPath(f)); ok {
 			mine[filepath.ToSlash(rel)] = true
 		}
+	}
+	start, seen, ok := sessionStart(l.store, l.id)
+	ok = ok && realPath(start.Top) == top && vcs.HasRevision(ctx, filepath.Join(top, "x"), start.Head)
+	if out.set, out.work, err = l.own(ctx, now, top, mine, start, ok); err != nil {
+		return out, err
+	}
+	if ok && seen && start.Done.Before(l.firstTool) {
+		out.more, out.moreTotal, err = l.moreFiles(ctx, top, mine, start)
+	}
+	return out, err
+}
+
+// moreFiles lists sessionChanges.more: what differs from the commit the
+// session began on, but for its own files (mine), what already differed
+// then and is still the same, and the files of other sessions.
+func (l *sessionList) moreFiles(ctx context.Context, top string, mine map[string]bool, start vcs.Snapshot) ([]vcs.Change, int, error) {
+	names, err := vcs.FilesFrom(ctx, top, start.Head)
+	if err != nil {
+		return nil, 0, err
+	}
+	for p := range start.Files { // one that is as the commit again
+		if !strings.HasSuffix(p, "/") {
+			names = append(names, p)
+		}
+	}
+	slices.Sort(names)
+	names = slices.DeleteFunc(slices.Compact(names), func(p string) bool {
+		_, dirty := start.Files[p]
+		return mine[p] || ctx.Err() == nil && dirty && !start.Moved(p)
+	})
+	if len(names) > 0 {
+		theirs := l.othersFiles(top, start.Done)
+		names = slices.DeleteFunc(names, func(p string) bool { return theirs[p] })
+	}
+	total := len(names)
+	if total == 0 || ctx.Err() != nil {
+		return nil, 0, ctx.Err()
+	}
+	names = names[:min(total, maxMoreFiles)]
+	set, err := vcs.ChangesAgainst(ctx, top, start.Head, names...)
+	if err != nil {
+		return nil, 0, err
+	}
+	known := map[string]vcs.Change{}
+	for _, c := range set.Files {
+		known[c.Path] = c
+	}
+	out := make([]vcs.Change, len(names))
+	for i, p := range names {
+		if c, ok := known[p]; ok {
+			out[i] = c
+		} else {
+			out[i] = vcs.Change{Path: p, Status: vcs.Modified} // what it was is not in the commit
+		}
+	}
+	return out, total, nil
+}
+
+// othersFiles are the files, from top, that other sessions' tools changed
+// since a time. One whose edits were not kept counts when its session was
+// still at work then.
+func (l *sessionList) othersFiles(top string, since time.Time) map[string]bool {
+	out := map[string]bool{}
+	for _, o := range l.others {
+		if o.last.Before(since) {
+			continue
+		}
+		for _, f := range o.files {
+			rel, ok := workspace.Within(top, realPath(f))
+			if !ok || out[filepath.ToSlash(rel)] {
+				continue
+			}
+			edits, err := l.store.Baselines(afterName(nameIn(l.root, f)))
+			edits = slices.DeleteFunc(edits, func(e localhist.Entry) bool { return e.Baseline != o.id })
+			if err != nil || len(edits) == 0 || !edits[len(edits)-1].Time.Before(since) {
+				out[filepath.ToSlash(rel)] = true
+			}
+		}
+	}
+	return out
+}
+
+// own lists the files the session's tools changed (mine). start is known
+// when ok.
+func (l *sessionList) own(ctx context.Context, now vcs.ChangeSet, top string, mine map[string]bool, start vcs.Snapshot, ok bool) (vcs.ChangeSet, workState, error) {
+	set := now
+	set.Files = nil
+	paths, loose := slices.Sorted(maps.Keys(mine)), map[string]bool{} // from the top
+	if ok {
+		set.Base = start.Head
 	}
 	if len(paths) == 0 {
 		return set, workNone, nil
@@ -100,8 +215,7 @@ func (l *sessionList) changes(ctx context.Context, now vcs.ChangeSet) (vcs.Chang
 			set.Files = append(set.Files, c)
 		}
 	}
-	start, _, ok := sessionStart(l.store, l.id)
-	if !ok || realPath(start.Top) != top || !vcs.HasRevision(ctx, filepath.Join(top, "x"), start.Head) {
+	if !ok {
 		if len(set.Files) == 0 {
 			return set, workLost, nil
 		}
@@ -169,11 +283,12 @@ func stateOfWork(files []vcs.Change, committed, loose map[string]bool, known boo
 // what it was then is not known; set then keeps what git says.
 func (l *sessionList) fromBefore(ctx context.Context, set *vcs.ChangeSet, start, p string, committed map[string]bool) (sure bool, err error) {
 	path := nameIn(l.root, filepath.Join(set.Top, filepath.FromSlash(p)))
-	base, unsure, err := sessionBase(ctx, l.store, l.root, path, l.id, start, l.firstTool)
+	was, err := sessionBase(ctx, l.store, l.root, path, l.id, start, l.firstTool)
+	base := was.base
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	if err != nil || !baseKnown(unsure) {
+	if err != nil || !baseKnown(was.unsure) {
 		return false, nil //nolint:nilerr // git's word stands
 	}
 	disk, err := readIn(l.root, path)

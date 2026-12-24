@@ -254,7 +254,15 @@ func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Eff
 			}
 			return struct{}{}, nil
 		},
-		func(*State, struct{}, error) {})
+		func(s *State, _ struct{}, _ error) {
+			if len(after) == 0 {
+				return
+			}
+			s.reloadBases(func(dv *diffView) bool { // what is known of its text now
+				of, _, ok := sessionOf(dv.rev)
+				return ok && of == id && slices.Contains(after, onDisk(s.rootAbs(), dv.path))
+			}, fx)
+		})
 }
 
 // maxKeptChanges is the most changed files one look of the tree watch

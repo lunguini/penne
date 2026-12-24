@@ -173,6 +173,9 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		rejectTip += "; what is committed stays committed"
 		rejectAllTip += "; what is committed stays committed"
 	}
+	if s.changedOutside(dv) {
+		text, tip = accepts+" · Also changed outside the session's edits", "A formatter, a command or you changed the file too: Reject asks first"
+	}
 	if dv.unsure != "" {
 		text, tip = accepts+" · Some changes may not be the session's", dv.unsureWhy()
 		rejectTip, rejectAllTip = tip, tip
@@ -221,7 +224,7 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 	case idReviewAccept, idReviewAcceptAll:
 		s.acceptChanges(dv, target == idReviewAcceptAll)
 	case idReviewReject:
-		s.rejectChanges(dv, false, fx)
+		s.confirmReject(dv, fx)
 	case idReviewRejectAll:
 		s.confirmRejectAll(dv, fx)
 	case idReviewComment:
@@ -293,6 +296,49 @@ func (s *State) forgetAcceptedOf(session string) {
 	}
 }
 
+// changedOutside reports a review whose text is not the session's edits
+// alone, as far as Penne knows: others changed the file on disk, or the
+// open buffer has edits it has not looked at on disk yet.
+func (s *State) changedOutside(dv *diffView) bool {
+	f := dv.from
+	return dv.later || f != nil && f.doc.Version() != dv.kept && (f.doc.Dirty() || !f.ver.Same(dv.diskVer))
+}
+
+// confirmReject takes the picked changes out, asking first when they may
+// not be the session's.
+func (s *State) confirmReject(dv *diffView, fx flatte.Effects[State]) {
+	n, shown := 0, dv.opsVersion
+	for _, h := range dv.hunks() {
+		if dv.hunkPicked(h) {
+			n++
+		}
+	}
+	if n == 0 || dv.unsure != "" || !s.changedOutside(dv) {
+		s.rejectChanges(dv, false, fx)
+		return
+	}
+	msg := "The file also changed outside the session's edits, so this may take out someone else's. Local History keeps the text it has now."
+	if dv.committed {
+		msg += rejectedCommitted
+	}
+	flatte.Alert(fx, "review.reject", flatte.AlertDialog{
+		Title:   "Reject " + strconv.Itoa(n) + " " + pluralWord(n, "change", "changes") + " to " + baseName(dv.path) + "?",
+		Message: msg,
+		Buttons: []string{"Reject", "Cancel"},
+	}, func(s *State, button int, err error) {
+		switch {
+		case err != nil || button != 0:
+		case s.diffs[diffKey(dv.path, dv.rev)] != dv || !dv.computed || dv.opsVersion != shown:
+			s.notice = baseName(dv.path) + " changed meanwhile: choose again"
+		default:
+			s.rejectChanges(dv, false, fx)
+		}
+	})
+}
+
+// rejectedCommitted ends a question about rejecting committed work.
+const rejectedCommitted = " What is committed stays: commit the file again to undo it there too."
+
 // confirmRejectAll asks before putting the whole file back.
 func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 	if dv.unsure != "" {
@@ -303,8 +349,11 @@ func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 	if dv.base.New {
 		msg = "The session made it: the file is deleted. Local History keeps its text."
 	}
+	if dv.base.New && s.changedOutside(dv) {
+		msg = "The session made it, and it also changed outside the session's edits: the file is deleted. Local History keeps its text."
+	}
 	if dv.committed {
-		msg += " What is committed stays: commit the file again to undo it there too."
+		msg += rejectedCommitted
 	}
 	flatte.Alert(fx, "review.rejectAll", flatte.AlertDialog{
 		Title:   "Reject every change to " + baseName(dv.path) + "?",
@@ -349,13 +398,16 @@ var errChangedSinceDiff = errors.New("it changed on disk since the diff was read
 // session's work alone, and kept as that (keepEdit). The diff follows by
 // itself.
 func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flatte.Effects[State]) {
-	if f := dv.from; !remove {
+	if f, outside := dv.from, s.changedOutside(dv); !remove {
 		clean, changed, before := f != nil && !f.doc.Dirty(), false, ""
 		if s.setWorkBuffer(dv, lines, func(f *openFile, was buffer.Text) {
 			changed = true
 			s.keepText(f.path, was, f.newFinal, keptReject, fx)
 			before = fileContent(was, f.newFinal)
 		}, fx) {
+			if changed && !outside {
+				dv.kept = f.doc.Version() // what is left is the session's alone too
+			}
 			if changed {
 				s.keepRejected(dv, before, fileContent(f.doc.Text(), f.newFinal), fx)
 			}

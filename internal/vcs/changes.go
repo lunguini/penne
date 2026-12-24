@@ -104,6 +104,28 @@ func DifferBetween(ctx context.Context, dir, from, to string, paths ...string) (
 	return files, nil
 }
 
+// FilesFrom names, in order, the files of the working tree that holds dir
+// that differ from base, untracked ones too, for much less than their
+// counts cost (ChangesAgainst). A repository nested in it, not a submodule,
+// is not the tree's, and a submodule counts by the commit it is on.
+func FilesFrom(ctx context.Context, dir, base string) ([]string, error) {
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, ErrNoRepo
+	}
+	tracked, err := gitRaw(ctx, top, "diff", "--no-ext-diff", "--ignore-submodules=dirty", "--name-only", "-z", "--no-renames", base, "--")
+	if err != nil {
+		return nil, err
+	}
+	others, err := gitRaw(ctx, top, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	files := slices.DeleteFunc(append(fields(tracked), fields(others)...), func(p string) bool { return strings.HasSuffix(p, "/") })
+	slices.Sort(files)
+	return slices.Compact(files), nil
+}
+
 // listChanges fills cs.Files: the working tree's files that differ from
 // cs.Base, and the untracked ones; of paths alone, when given.
 func listChanges(ctx context.Context, top string, cs ChangeSet, paths ...string) (ChangeSet, error) {

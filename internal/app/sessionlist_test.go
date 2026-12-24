@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -40,10 +42,16 @@ func (a *liveAgent) page() (*changeList, string) {
 	cl := openReviewPage(a.t, a.d, a.root)
 	out := changesSummary(cl)
 	for i, r := range cl.rows {
+		if r.more {
+			continue
+		}
 		out += "\n" + string(rune(r.Status)) + " " + r.Path + " +" + strconv.Itoa(r.Added) + " -" + strconv.Itoa(r.Deleted)
 		if rv := cl.reviewOf(i); rv != nil && rv.unsure != "" {
 			out += " unsure"
 		}
+	}
+	if cl.moreTotal > 0 {
+		out += "\n" + cl.moreTitle()
 	}
 	return cl, out
 }
@@ -91,7 +99,7 @@ func TestSessionListAcrossCommits(t *testing.T) {
 			a.edit("a.txt", listEdit)
 			a.write("b.txt", "the user's\n")
 			a.git("commit", "-qam", "both")
-		}, want: "1 file changed by this session (committed)\nM a.txt +1 -1"},
+		}, want: "1 file changed by this session (committed)\nM a.txt +1 -1\n1 more file changed since the session began"},
 		"a commit takes in the user's edits": {run: func(a *liveAgent) {
 			a.edit("a.txt", listEdit)
 			a.write("a.txt", mixed)
@@ -118,7 +126,7 @@ func TestSessionListAcrossCommits(t *testing.T) {
 			a.edit("b.txt", listEdit)
 			a.ran("commit", "-qam", "work")
 			a.git("merge", "-q", "-m", "merge", "theirs")
-		}, want: "1 file changed by this session (committed)\nM b.txt +1 -1"},
+		}, want: "1 file changed by this session (committed)\nM b.txt +1 -1\n1 more file changed since the session began"},
 		"a pull before its edit": {run: func(a *liveAgent) {
 			a.git("merge", "-q", "theirs")
 			a.edit("a.txt", strings.Replace(listEdit, "ten", "THEIRS", 1))
@@ -132,12 +140,12 @@ func TestSessionListAcrossCommits(t *testing.T) {
 			a.edit("b.txt", listEdit)
 			a.ran("commit", "-qam", "work")
 			a.git("rebase", "-q", "theirs")
-		}, want: "1 file changed by this session (committed)\nM b.txt +1 -1"},
+		}, want: "1 file changed by this session (committed)\nM b.txt +1 -1\n1 more file changed since the session began"},
 		"a switch to a branch without it": {run: func(a *liveAgent) {
 			a.edit("b.txt", listEdit)
 			a.ran("commit", "-qam", "work")
 			a.git("switch", "-q", "theirs")
-		}, want: "No changes by this session"},
+		}, want: "No changes by this session's edits\n1 file changed since the session began"},
 		"a switch to a branch with its file otherwise": {run: func(a *liveAgent) {
 			a.edit("a.txt", listEdit)
 			a.ran("commit", "-qam", "work")
@@ -146,7 +154,7 @@ func TestSessionListAcrossCommits(t *testing.T) {
 		"a switch that takes it along": {run: func(a *liveAgent) {
 			a.edit("b.txt", listEdit)
 			a.git("switch", "-q", "theirs")
-		}, want: "1 file changed by this session (uncommitted)\nM b.txt +1 -1"},
+		}, want: "1 file changed by this session (uncommitted)\nM b.txt +1 -1\n1 more file changed since the session began"},
 		"a reset": {run: func(a *liveAgent) {
 			a.edit("a.txt", listEdit)
 			a.ran("commit", "-qam", "work")
@@ -195,7 +203,7 @@ func TestSessionListAcrossCommits(t *testing.T) {
 			if got != c.want {
 				t.Fatalf("the list:\n%s\nwant:\n%s", got, c.want)
 			}
-			for i, r := range cl.rows { // the diff counts the same, and rejects only what is known
+			for i, r := range cl.rows[:cl.own()] { // the diff counts the same, and rejects only what is known
 				a.d.State().openChange(cl, i, a.fx)
 				dv := waitReview(t, a.d, r.path)
 				rv := cl.reviews[r.path]
@@ -390,7 +398,8 @@ func TestReviewBarKeepsItsCounts(t *testing.T) {
 }
 
 // reviewCommittedSnapshot is the design snapshot's page of a session that
-// committed its work, one file of it changed by another hand too.
+// committed its work, one file of it changed by another hand too, and other
+// files changed meanwhile.
 func reviewCommittedSnapshot(t *testing.T) *State {
 	t.Helper()
 	a := follow(t, listRepo(t, nil))
@@ -401,6 +410,253 @@ func reviewCommittedSnapshot(t *testing.T) *State {
 	a.edit("notes.txt", "made\n")
 	a.ran("add", ".")
 	a.ran("commit", "-qm", "work")
-	a.page()
+	a.shell("echo more >> c.txt; echo made > gen.txt")
+	cl, _ := a.page()
+	a.d.State().toggleMore(cl, a.fx)
+	waitFor(t, a.d, "the other files read", func(*State) bool { return !cl.symbolsReading && len(cl.reviews) == 5 })
 	return a.d.State()
+}
+
+// shell has the session's shell run a script in the checkout.
+func (a *liveAgent) shell(script string) {
+	a.t.Helper()
+	in := map[string]any{"command": script}
+	a.reportRun("PreToolUse", in)
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir = a.root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		a.t.Fatalf("%s: %v %s", script, err, out)
+	}
+	a.reportRun("PostToolUse", in)
+}
+
+func morePaths(cl *changeList) []string {
+	var out []string
+	for _, r := range cl.rows[cl.own():] {
+		out = append(out, string(rune(r.Status))+" "+r.Path)
+	}
+	return out
+}
+
+// Files changed since the session began by anything but its file tools are
+// listed apart, whether or not they are committed; those that were already
+// changed then and have not moved, that git ignores, or that another
+// session changed, are not.
+func TestSessionListOfOtherFiles(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t, map[string]string{
+		"a.txt": listBase, "b.txt": listBase, "c.txt": listBase, "d.txt": listBase, "gone.txt": "x\n", "back.txt": "x\n", ".gitignore": "out/\n",
+	}, map[string]string{"c.txt": listEdit, "d.txt": listEdit, "back.txt": "mine\n", "notes.txt": "my note\n"})
+	a := follow(t, root)
+	b := &liveAgent{t: t, d: a.d, fx: a.fx, root: a.root, id: "b"}
+	a.start()
+	b.start()
+	a.edit("a.txt", listEdit)
+	b.edit("theirs.txt", "b's\n")
+	a.shell("sed -i.bak s/ten/TEN/ b.txt d.txt && rm b.txt.bak d.txt.bak gone.txt && mkdir out && echo x > out/x && echo x > made.txt && git checkout -q back.txt && git init -q nested && echo x > nested/x")
+	a.ran("add", "b.txt")
+	a.ran("commit", "-qm", "work")
+	cl, got := a.page()
+	if got != "1 file changed by this session (uncommitted)\nM a.txt +1 -1\n5 more files changed since the session began" {
+		t.Fatalf("the list:\n%s", got)
+	}
+	want := []string{"M b.txt", "M back.txt", "M d.txt", "D gone.txt", "A made.txt"}
+	if got := morePaths(cl); !slices.Equal(got, want) {
+		t.Fatalf("others: %v, want %v", got, want)
+	}
+	s := a.d.State()
+	if got := s.reviewLeft(cl); got != "1 change left" {
+		t.Fatalf("left %q", got)
+	}
+	if len(cl.reviews) != 1 {
+		t.Fatalf("read before they are asked for: %v", cl.reviews)
+	}
+
+	// The keyboard opens the fold, which counts them, and closes it.
+	a.d.Send(key(flatte.KeyEnd))
+	a.d.Send(key(flatte.KeyRight))
+	waitFor(t, a.d, "their changes read", func(*State) bool { return cl.moreOpen && !cl.symbolsReading && len(cl.reviews) == 6 })
+	if got := s.reviewLeft(cl); got != "6 changes left" { // back.txt has none that git can show
+		t.Fatalf("left %q", got)
+	}
+	wantIn(t, a.d, "made.txt", "5 more files changed since the session began")
+	for i, r := range cl.rows {
+		if !r.more {
+			continue
+		}
+		s.openChange(cl, i, a.fx)
+		dv := waitReview(t, a.d, r.path)
+		if dv.unsure != unsureMore && dv.unsure != unsureDirty || dv.added != r.Added || dv.removed != r.Deleted || dv.rev != cl.reviewRev() {
+			t.Fatalf("%s: unsure %q, +%d -%d, listed %+v", r.path, dv.unsure, dv.added, dv.removed, r)
+		}
+		was, _ := os.ReadFile(filepath.Join(a.root, r.Path))
+		if len(dv.hunks()) > 0 && a.rejectAll() {
+			t.Fatalf("%s: offered to reject it", r.path)
+		}
+		if now, _ := os.ReadFile(filepath.Join(a.root, r.Path)); !bytes.Equal(now, was) {
+			t.Fatalf("%s changed", r.path)
+		}
+	}
+	a.page()
+	clickTarget(t, a.d, idChangesMore)
+	if cl.moreOpen || s.reviewLeft(cl) != "1 change left" {
+		t.Fatalf("closed: open %v, %s", cl.moreOpen, s.reviewLeft(cl))
+	}
+}
+
+// Next Unreviewed Change comes to the other files last, says so, and lists
+// them; until then the heading neither counts nor hides them.
+func TestReviewWalkEndsWithOtherFiles(t *testing.T) {
+	t.Parallel()
+	a := follow(t, listRepo(t, nil))
+	a.start()
+	a.edit("c.txt", listEdit)
+	a.shell("echo more >> a.txt; echo more >> b.txt")
+	cl, _ := a.page()
+	s := a.d.State()
+	a.d.Send(nextKey)
+	waitReview(t, a.d, "c.txt")
+	s.acceptChanges(s.shownDiff(), true)
+	if got := s.reviewLeft(cl); got != "All its edits reviewed" || cl.moreOpen {
+		t.Fatalf("heading %q, open %v", got, cl.moreOpen)
+	}
+	a.d.Send(nextKey)
+	waitReview(t, a.d, "a.txt")
+	if !cl.moreOpen || !strings.HasPrefix(s.notice, "Next: files that changed since the session began") {
+		t.Fatalf("open %v, notice %q", cl.moreOpen, s.notice)
+	}
+	waitFor(t, a.d, "them read", func(*State) bool { return !cl.symbolsReading && len(cl.reviews) == 3 })
+	if got := s.reviewLeft(cl); got != "2 changes left" {
+		t.Fatalf("left %q", got)
+	}
+	a.d.Send(acceptKey)
+	waitReview(t, a.d, "b.txt")
+	a.d.Send(acceptKey)
+	if s.notice != "Every change is reviewed" || s.reviewLeft(cl) != "All reviewed" {
+		t.Fatalf("notice %q, %s", s.notice, s.reviewLeft(cl))
+	}
+}
+
+// Only what Penne saw begin has other files to tell; a session that used no
+// file tool has them too; many are cut, and said to be.
+func TestSessionListOfOtherFilesLimits(t *testing.T) {
+	t.Parallel()
+	a := follow(t, listRepo(t, nil))
+	a.report("UserPromptSubmit")
+	waitFor(t, a.d, "the snapshot", func(s *State) bool { _, ok, _ := s.localStore().Baseline("a", seenName); return ok })
+	a.edit("a.txt", listEdit)
+	a.shell("echo more >> b.txt")
+	if cl, got := a.page(); cl.moreTotal != 0 {
+		t.Fatalf("not seen beginning:\n%s", got)
+	}
+
+	a = follow(t, listRepo(t, nil))
+	a.start()
+	a.shell("i=0; while [ $i -lt 230 ]; do echo $i > n$i; i=$((i+1)); done")
+	a.d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "a\x00" + a.root})
+	waitFor(t, a.d, "the list", func(s *State) bool { cl := s.shownChanges(); return cl != nil && cl.loaded })
+	cl := a.d.State().shownChanges()
+	if cl.moreTotal != 230 || len(cl.rows) != maxMoreFiles || cl.moreTitle() != "230 files changed since the session began, first 200 listed" {
+		t.Fatalf("%d, %d rows, %q", cl.moreTotal, len(cl.rows), cl.moreTitle())
+	}
+	wantIn(t, a.d, "No changes by this session's edits", "230 files changed since the session began")
+}
+
+// A submodule on another commit is listed, and says it cannot be compared.
+func TestSessionListOfASubmodule(t *testing.T) {
+	t.Parallel()
+	sub, root := listRepo(t, nil), listRepo(t, nil)
+	gitIn(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub")
+	gitIn(t, root, "commit", "-qm", "sub")
+	a := follow(t, root)
+	a.start()
+	a.shell("echo dirty >> sub/a.txt")
+	if cl, got := a.page(); cl.moreTotal != 0 {
+		t.Fatalf("edited inside:\n%s", got)
+	}
+	a.shell("cd sub && git -c user.name=t -c user.email=t@t commit -qam x")
+	a.page()
+	cl := a.d.State().shownChanges()
+	if got := morePaths(cl); !slices.Equal(got, []string{"M sub"}) {
+		t.Fatalf("others: %v", got)
+	}
+	s := a.d.State()
+	s.openChange(cl, 0, a.fx)
+	waitFor(t, a.d, "its diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && !dv.loading })
+	if err := s.shownDiff().err; err == nil || !strings.Contains(err.Error(), "sub is not a regular file in") {
+		t.Fatalf("its diff: %v", err)
+	}
+}
+
+// A file that also changed outside the session's edits says so, and Reject
+// asks before it takes anything out; with the session's texts alone it does
+// not.
+func TestReviewRejectAsksOverOthersEdits(t *testing.T) {
+	t.Parallel()
+	const says = "Also changed outside the session's edits"
+	pick := func(a *liveAgent) *diffView {
+		t.Helper()
+		clickText(t, a.d, "TWO", 0, 0, flatte.MouseLeft, 1)
+		clickText(t, a.d, "Reject", 0, 0, flatte.MouseLeft, 1)
+		return a.d.State().shownDiff()
+	}
+	a := follow(t, listRepo(t, nil))
+	a.start()
+	a.edit("a.txt", listEdit)
+	a.write("a.txt", strings.Replace(listEdit, "nine", "MINE", 1)) // a formatter, or the user
+	openReview(t, a.d, a.root)
+	wantIn(t, a.d, says)
+	pick(a)
+	alert := quitAlert(t, a.d)
+	if alert == nil || alert.Title != "Reject 1 change to a.txt?" || !strings.Contains(alert.Message, "Local History keeps") {
+		t.Fatalf("asked %+v", alert)
+	}
+	a.d.Answer(flatte.DialogResult{Button: 1})
+	if got := readFile(t, a.root, "a.txt"); !strings.Contains(got, "TWO") {
+		t.Fatalf("rejected on Cancel: %q", got)
+	}
+	clickText(t, a.d, "Reject", 0, 0, flatte.MouseLeft, 1)
+	a.d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, a.d, "the change rejected", func(*State) bool { return readFile(t, a.root, "a.txt") == strings.Replace(listBase, "nine", "MINE", 1) })
+
+	// The session's texts alone, from disk and from an open buffer, twice.
+	for _, open := range []bool{false, true} {
+		a := follow(t, listRepo(t, nil))
+		a.start()
+		a.edit("a.txt", strings.Replace(listEdit, "ten", "TEN", 1))
+		if open {
+			selectPath(t, a.d, "a.txt")
+			a.d.Send(key(flatte.KeyEnter))
+			a.d.Settle()
+		}
+		openReview(t, a.d, a.root)
+		if strings.Contains(frameText(a.d.Frame()), says) {
+			t.Fatalf("open %v:\n%s", open, frameText(a.d.Frame()))
+		}
+		pick(a)
+		if quitAlert(t, a.d) != nil {
+			t.Fatalf("open %v: asked about the session's own text", open)
+		}
+		waitFor(t, a.d, "one left", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.computed && len(dv.hunks()) == 1 })
+		clickText(t, a.d, "TEN", 0, 0, flatte.MouseLeft, 1)
+		clickText(t, a.d, "Reject", 0, 0, flatte.MouseLeft, 1)
+		if quitAlert(t, a.d) != nil {
+			t.Fatalf("open %v: asked after a rejection of Penne's own", open)
+		}
+		waitFor(t, a.d, "all taken out", func(*State) bool { return readFile(t, a.root, "a.txt") == listBase })
+	}
+
+	// The open review follows: another hand's edit, seen by the disk's look;
+	// then a further edit of the session's is told apart from it.
+	b := follow(t, listRepo(t, nil))
+	b.start()
+	b.edit("a.txt", listEdit)
+	dv := openReview(t, b.d, b.root)
+	b.edit("a.txt", strings.Replace(listEdit, "ten", "TEN", 1))
+	tick(b.d)
+	waitFor(t, b.d, "the session's next edit", func(*State) bool { return dv.computed && len(dv.hunks()) == 2 && !dv.later })
+	b.write("a.txt", strings.Replace(listEdit, "nine", "MINE", 1))
+	tick(b.d)
+	waitFor(t, b.d, "the other hand's", func(s *State) bool { return s.shownDiff().later })
+	wantIn(t, b.d, says)
 }

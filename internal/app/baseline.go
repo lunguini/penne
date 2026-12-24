@@ -173,56 +173,93 @@ const (
 	unsureFile   = "The file also changed outside the session's edits"
 	unsureCommit = "Git brought in text that this session's edits did not write"
 	unsureOther  = "Another session changed the file too"
+	// Of a file no file tool of the session changed (sessionChanges.more).
+	unsureMore  = "The file changed since the session began, but not by its file tools"
+	unsureDirty = "The file had uncommitted changes when the session began, and changed since, but not by its file tools"
 )
 
 // baseKnown reports a review whose base is the file before the session,
 // whatever else is not known.
-func baseKnown(unsure string) bool { return unsure != unsureStart && unsure != unsureFile }
+func baseKnown(unsure string) bool {
+	return !slices.Contains([]string{unsureStart, unsureFile, unsureMore, unsureDirty}, unsure)
+}
+
+// diffSide is a diff's left side as read, and what is known of the changes
+// since in an agent review.
+type diffSide struct {
+	base   vcs.Base
+	unsure string // diffView.unsure
+	later  bool   // diffView.later
+}
 
 // sessionBase is path as it was before the session (id, whose first tool
 // call was at firstTool) changed it. unsure says why the changes since may
 // not be the session's; when that is because the base is not known, it is
 // the file at fallback (baseKnown). It runs off the loop.
-func sessionBase(ctx context.Context, store *localhist.Store, root, path, id, fallback string, firstTool time.Time) (base vcs.Base, unsure string, err error) {
+func sessionBase(ctx context.Context, store *localhist.Store, root, path, id, fallback string, firstTool time.Time) (side diffSide, err error) {
 	file, err := filepath.Abs(onDisk(root, path))
 	if err != nil {
-		return vcs.Base{}, "", err
+		return diffSide{}, err
 	}
-	base, unsure = keptBase(ctx, store, root, file, id, firstTool)
-	if !baseKnown(unsure) {
-		base, err = vcs.Show(ctx, file, fallback)
+	side = keptBase(ctx, store, root, file, id, firstTool)
+	if !baseKnown(side.unsure) {
+		side.base, err = vcs.Show(ctx, file, fallback)
 	}
-	return base, unsure, err
+	return side, err
 }
 
-func keptBase(ctx context.Context, store *localhist.Store, root, file, id string, firstTool time.Time) (vcs.Base, string) {
+// moreBase is the base of path, a file no file tool of session id changed:
+// the one at fallback. It runs off the loop.
+func moreBase(ctx context.Context, store *localhist.Store, root, path, id, fallback string, firstTool time.Time) (side diffSide, err error) {
+	start, seen, ok := sessionStart(store, id)
+	switch rel, in := start.Rel(onDisk(root, path)); {
+	case !ok || !seen || !start.Done.Before(firstTool):
+		side.unsure = unsureStart
+	case in && start.Dirty(rel):
+		side.unsure = unsureDirty
+	default:
+		side.unsure = unsureMore
+	}
+	side.base, err = vcs.Show(ctx, onDisk(root, path), fallback)
+	return side, err
+}
+
+// toolChanged reports the file named path among files, those a session's
+// tools changed. It runs off the loop.
+func toolChanged(root, path string, files []string) bool {
+	file := onDisk(root, path)
+	return slices.Contains(files, file) || slices.ContainsFunc(files, func(f string) bool { return nameIn(root, f) == path })
+}
+
+func keptBase(ctx context.Context, store *localhist.Store, root, file, id string, firstTool time.Time) diffSide {
 	if store == nil {
-		return vcs.Base{}, unsureStart
+		return diffSide{unsure: unsureStart}
 	}
 	start, seen, ok := sessionStart(store, id)
 	if !ok || !seen || !start.Done.Before(firstTool) {
-		return vcs.Base{}, unsureStart // read too late: a tool may have run already
+		return diffSide{unsure: unsureStart} // read too late: a tool may have run already
 	}
 	e, ok, err := store.Baseline(id, nameIn(root, file))
 	if err != nil || !ok {
-		return vcs.Base{}, unsureFile
+		return diffSide{unsure: unsureFile}
 	}
 	data, err := store.Content(e)
 	if err != nil {
-		return vcs.Base{}, unsureFile
+		return diffSide{unsure: unsureFile}
 	}
 	if had, err := start.Had(ctx, file, data, e.Gone); err != nil || !had {
-		return vcs.Base{}, unsureFile
+		return diffSide{unsure: unsureFile}
 	}
-	unsure := othersText(ctx, store, nameIn(root, file), file, id, start.Head, e)
-	if e.Gone {
-		return vcs.Base{New: true}, unsure
+	side := diffSide{base: vcs.Base{New: true}}
+	if !e.Gone {
+		f, err := workspace.Parse(file, data)
+		if err != nil {
+			return diffSide{unsure: unsureFile}
+		}
+		side.base = vcs.Base{Lines: f.Lines, Endings: f.Endings}
 	}
-	f, err := workspace.Parse(file, data)
-	if err != nil {
-		return vcs.Base{}, unsureFile
-	}
-	return vcs.Base{Lines: f.Lines, Endings: f.Endings}, unsure
+	side.unsure, side.later = othersText(ctx, store, nameIn(root, file), file, id, start.Head, e)
+	return side
 }
 
 // textKey names a file's content ("": there is no file).
@@ -243,13 +280,14 @@ func entryKey(e localhist.Entry) string {
 
 // sessionTexts are the texts (textKey) of the file name that hold nothing
 // but what was there before session id (first) and its own edits, each made
-// on such a text; others: another session edited the file since.
-func sessionTexts(store *localhist.Store, name, id string, first localhist.Entry) (own map[string]bool, others bool) {
+// on such a text; edits: some of its edits were kept; others: another
+// session edited the file since.
+func sessionTexts(store *localhist.Store, name, id string, first localhist.Entry) (own map[string]bool, edits, others bool) {
 	own = map[string]bool{entryKey(first): true}
 	before, err := store.Baselines(beforeName(name))
 	after, err2 := store.Baselines(afterName(name))
 	if err != nil || err2 != nil {
-		return own, false
+		return own, false, false
 	}
 	known := false // the edit under way began on a text of own
 	for len(before)+len(after) > 0 {
@@ -268,31 +306,34 @@ func sessionTexts(store *localhist.Store, name, id string, first localhist.Entry
 		case !left:
 			known = own[entryKey(e)]
 		default:
+			edits = true
 			if known {
 				own[entryKey(e)] = true
 			}
 			known = false
 		}
 	}
-	return own, others
+	return own, edits, others
 }
 
 // othersText says why the file may hold text that is not session id's
 // ("": nothing says so): the file on disk is none of the session's texts,
 // and another session edited it, or git put it there, or HEAD has a text
-// since the commit at start that is none of them. Edits not committed that
-// follow the session's are not told apart (Reject All warns of them).
-func othersText(ctx context.Context, store *localhist.Store, name, file, id, start string, first localhist.Entry) string {
-	own, others := sessionTexts(store, name, id, first)
+// since the commit at start that is none of them. later is a text that is
+// none of the session's although git did not bring it: a formatter, a
+// command or the user changed the file outside the session's edits, which
+// no commit has yet, so Reject asks first.
+func othersText(ctx context.Context, store *localhist.Store, name, file, id, start string, first localhist.Entry) (unsure string, later bool) {
+	own, edits, others := sessionTexts(store, name, id, first)
 	data, err := readKept(file)
 	gone := errors.Is(err, fs.ErrNotExist)
 	disk := textKey(data, gone)
 	read := err == nil || gone
 	switch {
 	case read && own[disk]:
-		return ""
+		return "", false
 	case others:
-		return unsureOther
+		return unsureOther, false
 	}
 	key := func(rev string) (string, bool) {
 		blob, ok, err := vcs.Blob(ctx, file, rev)
@@ -300,15 +341,15 @@ func othersText(ctx context.Context, store *localhist.Store, name, file, id, sta
 	}
 	head, ok := key("HEAD")
 	if !ok || read && head == disk {
-		return unsureCommit
+		return unsureCommit, false
 	}
 	if own[head] {
-		return ""
+		return "", edits
 	}
 	if was, ok := key(start); !ok || was != head {
-		return unsureCommit
+		return unsureCommit, false
 	}
-	return ""
+	return "", edits
 }
 
 // sessionCommitted reports a review (at rev) of a file whose commit holds

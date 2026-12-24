@@ -250,6 +250,10 @@ func TestChangesAgainstABranch(t *testing.T) {
 	if got, err := DifferBetween(ctx, repo, "other", "HEAD"); err != nil || len(got) != 1 || !got["b.txt"] {
 		t.Fatalf("between the two: %v %v", got, err)
 	}
+	write(t, filepath.Join(repo, "new.txt"), "new\n")
+	if got, err := FilesFrom(ctx, repo, "other"); err != nil || !slices.Equal(got, []string{"a.txt", "b.txt", "new.txt"}) {
+		t.Fatalf("names: %v %v", got, err)
+	}
 	if _, err := ChangesAgainst(ctx, repo, "no-such-branch"); err == nil {
 		t.Fatal("a missing revision listed changes")
 	}
