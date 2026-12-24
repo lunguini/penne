@@ -59,6 +59,8 @@ const (
 	mDuplicate            = "edit.duplicate"
 	mDeleteLine           = "edit.deleteLine"
 	mJoinLines            = "edit.joinLines"
+	mStartLine            = "edit.startLine"
+	mStartLineBefore      = "edit.startLineBefore"
 	mMoveLineUp           = "edit.moveLineUp"
 	mMoveLineDown         = "edit.moveLineDown"
 	mSelectAllOccurrences = "edit.selectAllOccurrences"
@@ -255,6 +257,9 @@ var commands = []command{
 	{id: mDuplicate, label: "Duplicate Line or Selection", keys: []string{"alt+shift+down"}, scope: inEditor},
 	{id: mDeleteLine, label: "Delete Line", keys: []string{"cmd+shift+k", "alt+shift+k"}, scope: inEditor},
 	{id: mJoinLines, label: "Join Lines", keys: []string{"ctrl+shift+j", "alt+shift+j"}, scope: inEditor},
+	// VS Code's ⌘↩ and ⇧⌘↩, and IntelliJ's ⇧↩.
+	{id: mStartLine, label: "Start New Line", keys: []string{"cmd+enter", "shift+enter"}, scope: inEditor},
+	{id: mStartLineBefore, label: "Start New Line Before", keys: []string{"cmd+shift+enter", "ctrl+alt+enter"}, scope: inEditor},
 	{id: mMoveLineUp, label: "Move Line Up", keys: []string{"alt+up"}, scope: inEditor},
 	{id: mMoveLineDown, label: "Move Line Down", keys: []string{"alt+down"}, scope: inEditor},
 	{id: mSelectAllOccurrences, label: "Select All Occurrences", scope: inEditor},
@@ -484,6 +489,8 @@ var presets = []preset{
 		mGoToBookmark9:        {"ctrl+9"},
 		mDuplicate:            {"cmd+d", "ctrl+d"},
 		mDeleteLine:           {"cmd+backspace", "alt+shift+k"},
+		mStartLine:            {"shift+enter", "cmd+shift+enter"}, // ⇧⌘↩ completes the statement there, then starts the line
+		mStartLineBefore:      {"alt+cmd+enter", "ctrl+alt+enter"},
 		mMoveLineUp:           {"alt+shift+up"},
 		mMoveLineDown:         {"alt+shift+down"},
 		mSelectAllOccurrences: {"ctrl+cmd+g", "alt+shift+g"},
@@ -558,6 +565,8 @@ var presets = []preset{
 		mQuickFix:          {"cmd+.", "alt+enter"},
 		mNextProblem:       {"f8"},
 		mPrevProblem:       {"shift+f8"},
+		mStartLine:         {"cmd+enter", "ctrl+enter"},
+		mStartLineBefore:   {"cmd+shift+enter", "ctrl+shift+enter"},
 		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
 	}},
@@ -854,7 +863,7 @@ func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where sc
 		return true
 	}
 	id := s.lookup(k, where)
-	if id == "" {
+	if id == "" || s.leavesKey(id) {
 		return false
 	}
 	s.menu(id, fx)
@@ -869,6 +878,12 @@ func (s *State) lookup(k flatte.KeyEvent, where scope) string {
 		}
 	}
 	return ""
+}
+
+// leavesKey reports a command whose chords mean something else where it
+// cannot run: ⇧↩ and ⌘↩ belong to a field or a page there.
+func (s *State) leavesKey(id string) bool {
+	return (id == mStartLine || id == mStartLineBefore) && !s.canEditMenu(id)
 }
 
 // chordEq is whether a and b are the same chord: the key, the letter in

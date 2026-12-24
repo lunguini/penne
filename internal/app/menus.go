@@ -94,6 +94,9 @@ func Menus(s *State) []flatte.Menu {
 	edit := func(id string) flatte.MenuItem {
 		it := item(id)
 		it.Disabled = !s.canEditMenu(id)
+		if s.leavesKey(id) {
+			it.Keys = nil // a menu bar takes an item's chord even when it is off
+		}
 		return it
 	}
 	files := item(mToggleFiles)
@@ -206,7 +209,7 @@ func Menus(s *State) []flatte.Menu {
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
 			sep, bookmarkToggle,
 			sep, edit(mLineComment), edit(mBlockComment), edit(mReformat), edit(mOptimizeImports), sep,
-			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mMoveLineUp), edit(mMoveLineDown),
+			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mStartLine), edit(mStartLineBefore), edit(mMoveLineUp), edit(mMoveLineDown),
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
@@ -328,6 +331,9 @@ func (s *State) canEditMenu(id string) bool {
 		return ok
 	case mBookmarkToggle, mBookmarkMnemonic, mSurround:
 		return true
+	case mStartLine, mStartLineBefore:
+		_, field := s.textInput()
+		return field == nil
 	case mGoToDefinition, mFindUsages:
 		return true
 	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
@@ -382,6 +388,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.deleteLine(fx)
 	case mJoinLines:
 		s.joinLines(fx)
+	case mStartLine, mStartLineBefore:
+		s.startLine(id == mStartLineBefore, fx)
 	case mMoveLineUp:
 		s.moveLine(true, fx)
 	case mMoveLineDown:
@@ -520,7 +528,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 		s.editMenu(id, fx)
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll,
-		mDuplicate, mDeleteLine, mJoinLines, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
+		mDuplicate, mDeleteLine, mJoinLines, mStartLine, mStartLineBefore, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,
 		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:

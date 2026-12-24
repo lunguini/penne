@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -43,6 +45,53 @@ func (s *State) joinLines(fx flatte.Effects[State]) {
 // joinsSingleQuotes are the languages whose apostrophe quotes a string
 // (not a character, as C's and Rust's does).
 var joinsSingleQuotes = map[string]bool{"javascript": true, "typescript": true, "tsx": true, "python": true, "ruby": true, "bash": true, "php": true}
+
+// startLine is Start New Line (before: Start New Line Before): an empty
+// line under each caret's (over it), indented as Enter at its end would,
+// the line itself left whole.
+func (s *State) startLine(before bool, fx flatte.Effects[State]) {
+	d := s.currentFile().doc
+	sels, primary := d.Sels()
+	var at []editor.Sel // one caret a line: two on one line start one
+	main := 0
+	for i, sel := range sels {
+		line := sel.Cursor.Line
+		if len(at) == 0 || at[len(at)-1].Cursor.Line != line {
+			at = append(at, editor.Sel{Anchor: sel.Cursor, Cursor: sel.Cursor})
+		}
+		if i == primary {
+			main = len(at) - 1
+		}
+	}
+	if len(at) != len(sels) {
+		d.SetSels(at, main)
+	}
+	ends := make([]editor.Sel, len(at))
+	for i, sel := range at {
+		line := sel.Cursor.Line
+		if before && line > 0 && startsWithCloser(d.Line(line)) {
+			line-- // the last line of the block it closes
+		}
+		end := buffer.Pos{Line: line, Col: len(d.Line(line))}
+		ends[i] = editor.Sel{Anchor: end, Cursor: end}
+	}
+	own := s.breaks(d, ends)
+	for i, sel := range at {
+		if line := sel.Cursor.Line; before && ends[i].Cursor.Line == line {
+			start := buffer.Pos{Line: line}
+			text := d.Line(line)
+			own[i] = editor.Replacement{From: start, To: start, Text: editor.Indent(text, len(text)) + "\n", Back: 1}
+		}
+	}
+	s.afterEdit(d.ReplaceEach(own, nil), fx)
+	s.ensureVisible()
+}
+
+// startsWithCloser reports a line that closes a block.
+func startsWithCloser(line string) bool {
+	line = strings.TrimLeft(line, " 	")
+	return line != "" && strings.IndexByte(")]}", line[0]) >= 0
+}
 
 func (s *State) moveLine(up bool, fx flatte.Effects[State]) {
 	f := s.currentFile()
