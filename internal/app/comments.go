@@ -87,7 +87,7 @@ func newCommentID() string {
 // until it is kept) a new one: typing nothing, or what it says already, is no
 // draft. It leaves comments as they are.
 func draftIn(comments []restore.Comment, c restore.Comment, text string) []restore.Comment {
-	if strings.TrimSpace(text) == "" {
+	if text = agent.PlainCode(text); strings.TrimSpace(text) == "" {
 		text = ""
 	}
 	i := slices.IndexFunc(comments, func(k restore.Comment) bool { return k.ID == c.ID })
@@ -247,13 +247,21 @@ func (s *State) placeComments(dv *diffView) {
 
 // holdNoted keeps session on the list while there are comments on it, or one
 // is being written: one seen elsewhere first is this workspace's from then
-// on, which keeps it.
+// on, which keeps it, and one taken off the list whose review is still open
+// is there again.
 func (s *State) holdNoted(session string) {
-	if sess := s.agents.sessions[session]; sess != nil {
-		all, _ := s.commentCount(session)
-		if sess.Noted = all > 0 || s.messageOf(session) != nil || s.commentBox.open && s.commentBox.c.Session == session; sess.Noted {
-			sess.Root = s.rootAbs()
-		}
+	all, _ := s.commentCount(session)
+	noted := all > 0 || s.messageOf(session) != nil || s.commentBox.open && s.commentBox.c.Session == session
+	sess := s.agents.sessions[session]
+	if sess == nil && noted {
+		sess = &agent.Session{ID: session, State: agent.Done, Last: s.deps.now()}
+		s.agents.sessions[session] = sess
+	}
+	if sess == nil {
+		return
+	}
+	if sess.Noted = noted; noted {
+		sess.Root = s.rootAbs()
 	}
 }
 

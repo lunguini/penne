@@ -405,3 +405,20 @@ func TestQuoteTitle(t *testing.T) {
 		}
 	}
 }
+
+// The review of a session taken off the list stays open: a comment written
+// there brings the session back, which keeps it.
+func TestCommentOnAForgottenSession(t *testing.T) {
+	t.Parallel()
+	d, _, _ := reviewing(t)
+	s := d.State()
+	s.agents.sessions["a"].State = agent.Done
+	d.Send(flatte.MenuEvent{ID: actForget + actSep + "a"})
+	if s.agents.sessions["a"] != nil {
+		t.Fatal("not forgotten")
+	}
+	noteOn(t, d, "EIGHT", "one more thing")
+	if w := s.snapshot(); len(w.Comments) != 1 || len(w.Sessions) != 1 {
+		t.Fatalf("not kept: %+v, %+v", w.Comments, w.Sessions)
+	}
+}
