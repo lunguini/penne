@@ -190,6 +190,24 @@ func TestReviewOfFilesNotListed(t *testing.T) {
 	}
 }
 
+// Lines accepted in a file that was made executable too: that is in no diff.
+func TestReviewSaysAModeChanged(t *testing.T) {
+	t.Parallel()
+	d, root, _ := allAccepted(t)
+	if err := os.Chmod(filepath.Join(root, "a.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cl := openReviewPage(t, d, root)
+	if !cl.rows[0].Mode {
+		t.Skip("no permissions here")
+	}
+	wantLeft(t, d, cl, "1 file not compared")
+	wantIn(t, d, "mode changed")
+	if got := walkSays(d); got != "Every change is reviewed, except 1 file Penne cannot compare" {
+		t.Fatalf("the walk says %q", got)
+	}
+}
+
 // A file that starts to differ with no report from the session.
 func TestReviewHearsOfANewFile(t *testing.T) {
 	t.Parallel()

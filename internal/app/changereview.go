@@ -420,7 +420,7 @@ func (s *State) notReviewed(cl *changeList, moreToo bool) (n notReviewed) {
 			n.uncompared++
 		case r == nil || s.behind(cl, i, r):
 			n.unread++
-		case r.uncompared():
+		case r.uncompared() || row.Mode: // no diff shows its permissions
 			n.uncompared++
 		case s.unseenUnder(cl.agent, row.path, r.under):
 			n.under++
@@ -520,6 +520,9 @@ func (s *State) reviewState(cl *changeList, i int) []layout.Node {
 		state = append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: unsureWhy(r.unsure), Access: layout.Access{Label: "Some changes may not be the session's"}}, Text: "unsure whose", Style: subtle})
 	}
 	t, ok := s.leftIn(cl, i)
+	if cl.rows[i].Mode && t.left() == 0 {
+		return append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: "Its permissions, or what it is, changed: the diff does not show that"}, Text: "mode changed", Style: subtle})
+	}
 	if !ok {
 		return state
 	}
