@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/lunguini/flatte"
 
@@ -76,19 +76,25 @@ func fileContent(text buffer.Text, newFinal bool) string {
 
 // keepText keeps text as path's version, off the loop.
 func (s *State) keepText(path string, text buffer.Text, newFinal bool, label string, fx flatte.Effects[State]) {
+	s.keepTextFor(path, text, newFinal, func() string { return label }, fx)
+}
+
+// keepTextFor is keepText with a label asked for off the loop.
+func (s *State) keepTextFor(path string, text buffer.Text, newFinal bool, label func() string, fx flatte.Effects[State]) {
 	store := s.localStore()
 	if store == nil || isPage(path) {
 		return
 	}
 	flatte.Go(fx, "localhist.keep",
 		func(context.Context) (bool, error) {
-			return keep(store, path, []byte(fileContent(text, newFinal)), label)
+			return keep(store, path, []byte(fileContent(text, newFinal)), label())
 		},
 		func(*State, bool, error) {})
 }
 
-// keepDisk keeps the file at path as it is on disk now, off the loop.
-func (s *State) keepDisk(path, label string, fx flatte.Effects[State]) {
+// keepDisk keeps the file at path as it is on disk now, off the loop, where
+// label is asked for too.
+func (s *State) keepDisk(path string, label func() string, fx flatte.Effects[State]) {
 	store, disk := s.localStore(), onDisk(s.root, path)
 	if store == nil {
 		return
@@ -99,7 +105,7 @@ func (s *State) keepDisk(path, label string, fx flatte.Effects[State]) {
 			if err != nil {
 				return false, err
 			}
-			return keep(store, path, data, label)
+			return keep(store, path, data, label())
 		},
 		func(*State, bool, error) {})
 }
@@ -228,7 +234,7 @@ func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Eff
 	root, title, prior, at := s.root, sess.Title(), e.Prior, e.At
 	id, changed := sess.ID, slices.Clone(sess.Files)
 	flatte.Go(fx, "localhist.agent",
-		func(context.Context) (struct{}, error) {
+		func(context.Context) (map[string]bool, error) {
 			if e.Name == "PreToolUse" {
 				keepFirst(store, root, id, e, changed)
 			}
@@ -239,10 +245,12 @@ func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Eff
 			for _, path := range e.Absent {
 				keepEdit(store, at, id, nameIn(root, path), false, nil, true)
 			}
+			names := map[string]bool{} // the files' names here, however the agent reached them
 			for _, path := range after {
 				if !filepath.IsAbs(path) {
 					continue
 				}
+				names[nameIn(root, path)] = true
 				switch data, err := readKept(path); {
 				case err == nil:
 					_, _ = store.RecordAt(at, nameIn(root, path), data, "Agent: "+title)
@@ -251,15 +259,15 @@ func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Eff
 					keepEdit(store, at, id, nameIn(root, path), true, nil, true)
 				}
 			}
-			return struct{}{}, nil
+			return names, nil
 		},
-		func(s *State, _ struct{}, _ error) {
-			if len(after) == 0 {
+		func(s *State, names map[string]bool, _ error) {
+			if len(names) == 0 || s.root != root {
 				return
 			}
 			s.reloadBases(func(dv *diffView) bool { // what is known of its text now
 				of, _, ok := sessionOf(dv.rev)
-				return ok && of == id && slices.Contains(after, onDisk(s.rootAbs(), dv.path))
+				return ok && of == id && names[dv.path]
 			}, fx)
 		})
 }
@@ -276,7 +284,10 @@ func (s *State) keepChangedFiles(paths []string, fx flatte.Effects[State]) {
 	if store == nil || len(paths) == 0 {
 		return
 	}
-	type change struct{ path, disk, label string }
+	type change struct {
+		path, disk string
+		label      func() string
+	}
 	var changes []change
 	for _, p := range paths {
 		if _, open := s.files[p]; !open && len(changes) < maxKeptChanges {
@@ -290,7 +301,7 @@ func (s *State) keepChangedFiles(paths []string, fx flatte.Effects[State]) {
 		func(context.Context) (struct{}, error) {
 			for _, c := range changes {
 				if data, err := readKept(c.disk); err == nil {
-					_, _ = keep(store, c.path, data, c.label)
+					_, _ = keep(store, c.path, data, c.label())
 				}
 			}
 			return struct{}{}, nil
@@ -298,20 +309,26 @@ func (s *State) keepChangedFiles(paths []string, fx flatte.Effects[State]) {
 		func(*State, struct{}, error) {})
 }
 
-// outsideLabel is why a change on disk to path is kept: the agent session
-// whose tools last changed it, when one did.
-func (s *State) outsideLabel(path string) string {
-	abs := filepath.Clean(onDisk(s.rootAbs(), path))
-	var by *string
-	var last time.Time
-	for _, sess := range s.agents.sessions {
-		if sess.Last.After(last) && slices.ContainsFunc(sess.Files, func(f string) bool { return filepath.Clean(f) == abs }) {
-			title := sess.Title()
-			by, last = &title, sess.Last
+// outsideLabel is what says, off the loop, why a change on disk to path is
+// kept: the agent session whose tools last changed it, when one did.
+func (s *State) outsideLabel(path string) func() string {
+	type by struct {
+		title string
+		files []string
+	}
+	var sessions []by // the latest to report first
+	for _, sess := range slices.SortedFunc(maps.Values(s.agents.sessions), func(a, b *agent.Session) int { return b.Last.Compare(a.Last) }) {
+		if len(sess.Files) > 0 {
+			sessions = append(sessions, by{sess.Title(), sess.Files}) // it only grows: what is there stays
 		}
 	}
-	if by != nil {
-		return "Agent: " + *by
+	root := s.root
+	return func() string {
+		for _, sess := range sessions {
+			if toolChanged(root, path, sess.files) {
+				return "Agent: " + sess.title
+			}
+		}
+		return keptOutside
 	}
-	return keptOutside
 }

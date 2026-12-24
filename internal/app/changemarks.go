@@ -27,7 +27,7 @@ import (
 // line on changed ones, a dash where lines were deleted. HEAD's text is
 // read, and compared, off the loop: for a file that comes to show, after a
 // save, a reload from disk or a move of HEAD. While typing, the changes
-// move with each edit at once (changeMarks.edit) and a comparison after a
+// move with each edit at once (changeMarks.follow) and a comparison after a
 // pause settles them. A press on a marker opens its popover (changepeek.go).
 
 const (
@@ -74,6 +74,7 @@ type changeMarks struct {
 	text    buffer.Text
 	version uint64 // the document's version text is
 
+	due  bool  // the text changed since they were compared
 	wait pause // for the typing to stop
 }
 
@@ -89,50 +90,48 @@ func (m *changeMarks) within(from, to, n int) int {
 	return -1
 }
 
-// edit moves the changes with e, which made text of the text they are of:
-// those it touches become one, cut to the lines that do differ from HEAD's.
-func (m *changeMarks) edit(e editor.Edit, text buffer.Text) {
-	from, to, delta := e.From, e.To+1, e.Delta() // the old lines replaced: [from, to)
-	first := sort.Search(len(m.changes), func(i int) bool { return m.changes[i].b1 >= from })
-	last := first
-	for last < len(m.changes) && m.changes[last].b0 <= to {
-		last++
+// follow moves the changes with what became of the text they are of, which
+// is now text at version; a comparison is due then.
+func (m *changeMarks) follow(c editor.TextChange, text buffer.Text, version uint64) {
+	if !m.known || m.why != "" || m.version != c.Version {
+		return // followChanges looks for itself
 	}
-	// HEAD's line for a line outside every change: shifted by the changes
-	// before it.
-	shift := func(i int) int { // before change i
-		if i == 0 {
-			return 0
+	if len(c.Hunks) > 0 {
+		m.edit(c.Hunks, text)
+		m.due = true
+	}
+	m.text, m.version = text, version
+}
+
+// edit moves the changes with hs, which made text of the text they are of:
+// those that meet become one, cut to the lines that do differ from HEAD's.
+func (m *changeMarks) edit(hs editor.Hunks, text buffer.Text) {
+	was := make(editor.Hunks, len(m.changes))
+	for i, c := range m.changes {
+		was[i] = editor.Hunk{A0: c.a0, A1: c.a1, B0: c.b0, B1: c.b1}
+	}
+	out := make([]lineChange, 0, len(was)+len(hs))
+	for _, h := range was.Then(hs) {
+		c := lineChange{h.A0, h.A1, h.B0, h.B1}
+		if n := len(out); n > 0 && out[n-1].a1 == c.a0 && out[n-1].b1 == c.b0 {
+			c.a0, c.b0 = out[n-1].a0, out[n-1].b0
+			out = out[:n-1]
 		}
-		return m.changes[i-1].a1 - m.changes[i-1].b1
-	}
-	c := lineChange{a0: from + shift(first), a1: to + shift(last), b0: from, b1: to}
-	if first < last {
-		if f := m.changes[first]; f.b0 < from {
-			c.a0, c.b0 = f.a0, f.b0
-		}
-		if l := m.changes[last-1]; l.b1 > to {
-			c.a1, c.b1 = l.a1, l.b1
-		}
-	}
-	c.b1 += delta
-	c.a0, c.a1 = min(max(c.a0, 0), len(m.base)), min(max(c.a1, 0), len(m.base))
-	for c.a0 < c.a1 && c.b0 < c.b1 && m.base[c.a0] == text.Line(c.b0) {
-		c.a0, c.b0 = c.a0+1, c.b0+1
-	}
-	for c.a0 < c.a1 && c.b0 < c.b1 && m.base[c.a1-1] == text.Line(c.b1-1) {
-		c.a1, c.b1 = c.a1-1, c.b1-1
-	}
-	out := make([]lineChange, 0, len(m.changes)+1)
-	out = append(out, m.changes[:first]...)
-	if c.a0 < c.a1 || c.b0 < c.b1 {
 		out = append(out, c)
 	}
-	for _, l := range m.changes[last:] {
-		l.b0, l.b1 = l.b0+delta, l.b1+delta
-		out = append(out, l)
+	kept := out[:0]
+	for _, c := range out {
+		for c.a0 < c.a1 && c.b0 < c.b1 && m.base[c.a0] == text.Line(c.b0) {
+			c.a0, c.b0 = c.a0+1, c.b0+1
+		}
+		for c.a0 < c.a1 && c.b0 < c.b1 && m.base[c.a1-1] == text.Line(c.b1-1) {
+			c.a1, c.b1 = c.a1-1, c.b1-1
+		}
+		if c.a0 < c.a1 || c.b0 < c.b1 {
+			kept = append(kept, c)
+		}
 	}
-	m.changes = out
+	m.changes = kept
 }
 
 // lineChangesOf compares text with base as a diff tab does.
@@ -182,16 +181,17 @@ func (s *State) followChanges(f *openFile, fx flatte.Effects[State]) {
 	if !m.asked {
 		s.readChanges(f, fx)
 	}
-	version := f.doc.Version()
-	if !m.known || m.why != "" || m.version == version {
+	if !m.known || m.why != "" {
 		return
 	}
-	text := f.doc.Text()
-	if e, ok := editor.EditBetween(m.text, text); ok {
-		m.edit(e, text)
+	if version := f.doc.Version(); m.version != version { // read for a text from before the last changes
+		text := f.doc.Text()
+		m.follow(editor.TextChange{Version: m.version, Hunks: editor.HunksBetween(m.text, text)}, text, version)
+	}
+	if m.due {
+		m.due = false
 		m.wait.start(fx, "changes.wait", changePause, "", func(s *State) { s.compareChanges(f, fx) })
 	}
-	m.text, m.version = text, version
 }
 
 // readChanges reads HEAD's text of f and compares the buffer with it.

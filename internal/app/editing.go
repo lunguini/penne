@@ -30,6 +30,7 @@ type openFile struct {
 	origin vcs.Origin  // set for a file that is not the workspace's own
 	asked  place       // the position it was last opened at
 	marks  changeMarks // its changes since HEAD, marked in the gutter (changemarks.go)
+	hits   servedHunks // the text the search results in it follow (textfollow.go)
 
 	// closeAfterSave: "Save" was chosen when closing its tab in the pane
 	// of this view ID (0: none); the tab closes once the save lands, if
@@ -125,7 +126,7 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 	if err != nil {
 		return loaded{}, err
 	}
-	l := loaded{file: f, text: buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings), lang: lang, origin: originIn(ctx, root, path)}
+	l := loaded{file: f, text: textOf(f), lang: lang, origin: originIn(ctx, root, path)}
 	if l.large = largeText(l.text); !l.large {
 		l.colors = colorsFor(path, l.text, lang)
 	}
@@ -385,39 +386,6 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// afterEdit keeps highlight spans aligned with the edited lines (the
-// edited lines lose their color until the new highlight lands) and asks for
-// a fresh highlight off the loop.
-func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
-	s.afterFileEdit(s.currentFile().openFile, e, fx)
-}
-
-func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[State]) {
-	if e.Lines == 0 { // nothing changed
-		return
-	}
-	if s.showsFile(f) {
-		s.find.noteEdit(e)
-	}
-	if f.colors != nil {
-		f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
-	}
-	f.tokens.edit(e)      // what the server said moves with the lines
-	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
-	f.inlays.edit(e, f.doc.Text())
-	f.blame.edit(e, f.doc.Text())
-	s.syncChanges(fx)
-	s.shiftNavigation(f.path, e)
-	s.shiftBookmarks(f.path, e)
-	s.shiftUsages(f.path, e)
-	f.editedStructure(e)
-	spliceLive(f, e)
-	f.saveErr = nil
-	s.keepTab(f.path) // an edited preview stays
-	s.colorize(f, fx)
-	s.noteEditForAutoSave(fx)
-}
-
 // editHistory is Undo and Redo in the current file. A step that is one of
 // a change across files is taken in all of them, after asking.
 func (s *State) editHistory(redo bool, fx flatte.Effects[State]) {
@@ -511,9 +479,9 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
 	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
-	savePath, store := s.deps.savePath, s.localStore()
+	savePath, store := s.penneWrites(s.deps.savePath), s.localStore()
 	if s.waitedFor(path) {
-		savePath = workspace.SaveInPlace // its caller may look for the same file
+		savePath = s.penneWrites(workspace.SaveInPlace) // its caller may look for the same file
 	}
 	flatte.Go(fx, "file.save",
 		func(context.Context) (workspace.Saved, error) {

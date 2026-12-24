@@ -18,7 +18,6 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
-	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -298,8 +297,8 @@ func (s *State) acceptedOf(key string) map[string]bool {
 	return acc
 }
 
-// forgetReviewOf drops the accepted marks and comments of sessions no longer known,
-// and of session (its review is over; "": none).
+// forgetReviewOf drops the accepted marks of sessions no longer known, and of
+// session (its review is over; "": none).
 func (s *State) forgetReviewOf(session string) {
 	for key := range s.agents.accepted {
 		id, _, _ := strings.Cut(key, "\x00")
@@ -307,9 +306,6 @@ func (s *State) forgetReviewOf(session string) {
 			delete(s.agents.accepted, key)
 		}
 	}
-	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool {
-		return c.Session == session || s.agents.sessions[c.Session] == nil
-	})
 }
 
 // changedOutside reports a review whose text is not the session's edits
@@ -512,10 +508,11 @@ func (s *State) keepRejected(dv *diffView, was, left string, fx flatte.Effects[S
 	if store == nil || id == "" {
 		return
 	}
+	at := now() // both at once, before the save that may follow (penneWrites)
 	flatte.Go(fx, "review.keep",
 		func(context.Context) (struct{}, error) {
-			keepEdit(store, now(), id, name, false, []byte(was), false)
-			keepEdit(store, now(), id, name, true, []byte(left), false)
+			keepEdit(store, at, id, name, false, []byte(was), false)
+			keepEdit(store, at, id, name, true, []byte(left), false)
 			return struct{}{}, nil
 		},
 		func(*State, struct{}, error) {})
@@ -566,13 +563,18 @@ func (s *State) confirmCleanup(cl *changeList, fx flatte.Effects[State]) {
 				s.cleanupFailed(top, err)
 				return
 			}
+			unsent, drop := s.writtenIn(cl.agent, top)
+			message := cleanupMessage(cl.set.Branch, l)
+			if unsent > 0 {
+				message += "\n\n" + unsentGo(unsent)
+			}
 			flatte.Alert(fx, "changes.cleanup", flatte.AlertDialog{
 				Title:   "Remove the worktree " + s.tildePath(top) + "?",
-				Message: cleanupMessage(cl.set.Branch, l),
+				Message: message,
 				Buttons: []string{"Remove Worktree", "Cancel"},
 			}, func(s *State, button int, err error) {
 				if err == nil && button == 0 {
-					s.cleanupWorktree(cl, l, fx)
+					s.cleanupWorktree(cl, l, drop, fx)
 				}
 			})
 		})
@@ -616,8 +618,9 @@ func (s *State) cleanupFailed(top string, err error) {
 }
 
 // cleanupWorktree removes cl's worktree off the loop, losing no more than
-// the user was told (known), then closes its list.
-func (s *State) cleanupWorktree(cl *changeList, known vcs.Losses, fx flatte.Effects[State]) {
+// the user was told (known, and the comments drop deletes), then closes its
+// list.
+func (s *State) cleanupWorktree(cl *changeList, known vcs.Losses, drop func(*State), fx flatte.Effects[State]) {
 	top, branch, tab := cl.set.Top, cl.set.Branch, changesTab(cl.key())
 	flatte.Go(fx, "changes.cleanup",
 		func(ctx context.Context) (struct{}, error) {
@@ -630,6 +633,7 @@ func (s *State) cleanupWorktree(cl *changeList, known vcs.Losses, fx flatte.Effe
 			}
 			s.notice = "Removed the worktree " + s.tildePath(top)
 			s.forgetReviewOf(cl.agent)
+			drop(s)
 			if branch != "" {
 				s.notice += "; branch " + branch + " kept"
 			}

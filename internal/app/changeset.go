@@ -213,7 +213,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		done(s, nil)
 		return
 	}
-	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit, large: large, allowed: s.readOnlyAllowed(steps)}
+	write := changeWrite{name: name, root: s.root, save: s.penneWrites(s.deps.savePath), place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit, large: large, allowed: s.readOnlyAllowed(steps)}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)

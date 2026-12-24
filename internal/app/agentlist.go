@@ -88,8 +88,9 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		return true
 	}
 	if id, ok := strings.CutPrefix(m.Target, agentForgetPrefix); ok {
-		delete(a.sessions, id)
-		s.followTouches()
+		if sess := a.sessions[id]; sess != nil {
+			s.forgetSession(sess, fx)
+		}
 		return true
 	}
 	id, ok := strings.CutPrefix(m.Target, agentPrefix)
@@ -134,22 +135,28 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 			return
 		}
 	case sess.State == agent.Done:
-		s.notice = "“" + sessionTitle(sess) + "” has ended"
+		s.notice = quoteTitle(sess) + " has ended"
 		if resumable(sess.ID) {
 			s.notice += ": Resume (▶) continues it in a new terminal"
 		}
 		return
-	case sess.Zmx != "" && s.zmxProgram() != "":
+	case s.canAttach(sess):
 		if tm = s.attachSession(sess, fx); tm == nil {
 			return
 		}
 	default:
-		s.notice = "“" + sessionTitle(sess) + "” runs in a terminal outside Penne; Penne shows its state here"
+		s.notice = quoteTitle(sess) + " runs in a terminal outside Penne; Penne shows its state here"
 		return
 	}
 	s.terms.open = true
 	s.showTerminal(tm)
 	s.pointAt(tm, fx)
+}
+
+// canAttach reports whether Penne can open a terminal on the zmx session
+// sess runs in.
+func (s *State) canAttach(sess *agent.Session) bool {
+	return sess.Zmx != "" && s.zmxProgram() != ""
 }
 
 // attachSession opens a terminal on the zmx session sess runs in (nil when
@@ -417,7 +424,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 			chip.Tooltip = "Show terminal " + n
 		}
 		head = append(head, chip)
-	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
+	case !ended && s.canAttach(sess):
 		markID.W, markID.Tooltip = layout.Points(16), "Attach the zmx session "+sess.Zmx+" in a terminal"
 		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: ">_", Style: subtle}) // a terminal, as kit spells IconTerminal
 	}
@@ -458,7 +465,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	switch {
 	case hidden:
 		tip += "  (its terminal is hidden: click to show it)"
-	case tm == nil && sess.Zmx != "" && !ended:
+	case tm == nil && !ended && s.canAttach(sess):
 		tip += "  (in zmx session " + sess.Zmx + ": click to open it)"
 	case sess.Terminal == "" && !ended:
 		tip += "  (runs outside Penne)"
@@ -482,7 +489,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 }
 
 // sessionTitle is what sess is called in its row: its title, else its
-// folder's name.
+// folder's name. In a sentence it is quoteTitle.
 func sessionTitle(sess *agent.Session) string {
 	switch {
 	case sess.Title() != "":

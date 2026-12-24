@@ -92,19 +92,30 @@ func FolderID(root string) string {
 }
 
 // Load reads the workspace id (root is its folder) and remembers it as
-// what this instance last saw. ok is false when there is none yet.
+// what this instance last saw. ok is false when there is none yet; what the
+// user wrote in its reviews comes even then.
 func (c *Checkpoint) Load(dir, id, root string) (Workspace, bool, error) {
 	st, err := readStore(dir)
 	if err != nil {
 		return Workspace{}, false, err
 	}
+	ws, err := readWritten(dir)
+	if err != nil {
+		return Workspace{}, false, err
+	}
+	if moveWritten(&st, ws) {
+		_ = moveOver(dir) // it is all here; else the first save does it
+	}
 	part, ok := st.in(id, root)
+	mine := ws.Workspaces[id]
 	if c != nil {
 		c.mu.Lock()
-		c.base = part
+		c.base, c.written = part, mine
 		c.mu.Unlock()
 	}
-	return part.joined(root), ok, nil
+	w := part.joined(root)
+	putWritten(&w, mine)
+	return w, ok, nil
 }
 
 // in is workspace id's snapshot, an empty one at root when there is none.
@@ -126,31 +137,42 @@ func (c *Checkpoint) Save(dir, id, root string, w Workspace) error {
 		return err
 	}
 	return withLock(dir, func() error {
+		if c != nil {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+		}
 		st, err := readStore(dir)
 		if err != nil {
 			return err
 		}
+		// First, and whatever becomes of the rest.
+		mine := takeWritten(&w)
+		werr := c.saveWritten(dir, id, &st, mine)
+		if werr != nil { // what it moved out of st is written nowhere
+			if st, err = readStore(dir); err != nil {
+				return errors.Join(err, werr)
+			}
+		}
 		next := snapshotOf(root, w)
 		toWrite := next
 		if c != nil {
-			c.mu.Lock()
-			defer c.mu.Unlock()
 			had, _ := st.in(id, root)
 			toWrite, err = mergeSnapshot(c.base, had, next)
 			if err != nil {
-				return err
+				return errors.Join(err, werr)
 			}
 		}
+		toWrite.workspace.Comments = st.Workspaces[id].State.Comments // none, once they are moved
 		st.Workspaces[id] = storedOf(toWrite)
 		st.Last = id
 		st.Recent = touched(st.Recent, id)
 		if err := writeJSON(StoreFile(dir), st); err != nil {
-			return err
+			return errors.Join(err, werr)
 		}
 		if c != nil {
 			c.base = next
 		}
-		return nil
+		return werr
 	})
 }
 
@@ -214,11 +236,21 @@ func Rename(dir, id, name string) error {
 }
 
 // Remove forgets workspace id: its tabs, drafts and terminals' places. A
-// workspace file it was saved as stays.
+// workspace file it was saved as stays, and so do the comments of one that
+// can be opened again (Unsent).
 func Remove(dir, id string) error {
 	return change(dir, func(st *store) (bool, error) {
 		if _, ok := st.Workspaces[id]; !ok {
 			return false, nil
+		}
+		if !reopens(id) {
+			if err := changeWritten(dir, func(all map[string]written) bool {
+				had := !all[id].empty()
+				delete(all, id)
+				return had
+			}); err != nil {
+				return false, err
+			}
 		}
 		delete(st.Workspaces, id)
 		st.Recent = slices.DeleteFunc(st.Recent, func(r string) bool { return r == id })
@@ -233,12 +265,20 @@ func Remove(dir, id string) error {
 }
 
 // Move gives workspace from the ID to (Save Workspace As: a workspace
-// file's path), replacing what to had.
+// file's path), replacing what to had but its comments.
 func Move(dir, from, to string) error {
 	return change(dir, func(st *store) (bool, error) {
 		e, ok := st.Workspaces[from]
 		if !ok || from == to {
 			return false, nil
+		}
+		if err := changeWritten(dir, func(all map[string]written) bool {
+			mine := all[from]
+			delete(all, from)
+			all[to] = written{}.merge(all[to], mine)
+			return !mine.empty()
+		}); err != nil {
+			return false, err
 		}
 		delete(st.Workspaces, from)
 		st.Workspaces[to] = e

@@ -711,7 +711,7 @@ func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 				if sh := at.s.shell; sh != nil {
 					sh.key = sh.windowOf(at.s).id
 				}
-				reply.What = "Reviewing " + sessionLabel(at.sess)
+				reply.What = "Reviewing " + quoteTitle(at.sess)
 				c.Reply(reply)
 				return
 			}
@@ -731,14 +731,6 @@ func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 			reply.What = at.s.reviewBranch(l, at.fx)
 			c.Reply(reply)
 		})
-}
-
-// sessionLabel is a session's title on one line, or its agent.
-func sessionLabel(sess *agent.Session) string {
-	if t := agent.PlainText(sess.Title(), 60); t != "" {
-		return "“" + strings.ReplaceAll(t, "\n", " ") + "”"
-	}
-	return "the " + agent.AdapterOf(sess.Agent).Name + " session"
 }
 
 // reviewBranch opens the changes of the tree l is of, and says which.

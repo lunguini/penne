@@ -50,6 +50,12 @@ func (w workState) suffix() string {
 
 // nothing says why cl lists no file.
 func (cl *changeList) nothing() string {
+	if cl.work == workLost {
+		return "Whether it committed any is not known."
+	}
+	if cl.unlisted > 0 {
+		return "The files it changed are outside this folder, or git ignores them."
+	}
 	if cl.work == workUndone {
 		return "The files it changed are as they were before the session."
 	}
@@ -125,6 +131,35 @@ func (l *sessionList) changes(ctx context.Context, now vcs.ChangeSet) (out sessi
 		out.more, out.moreTotal, err = l.moreFiles(ctx, top, mine, start)
 	}
 	return out, err
+}
+
+// unlisted counts the session's files that set does not list although they
+// are not known to be as before it: git ignores them, they are in another
+// working tree, or they were changed before Penne saw the session. One that
+// is gone and has no text kept is not counted (a temporary file, say).
+func (l *sessionList) unlisted(set vcs.ChangeSet) int {
+	listed, seen, n := map[string]bool{}, map[string]bool{}, 0
+	for _, c := range set.Files {
+		listed[filepath.Join(realPath(set.Top), filepath.FromSlash(c.Path))] = true
+	}
+	for _, f := range l.files {
+		file := realPath(f)
+		if listed[file] || seen[file] {
+			continue
+		}
+		seen[file] = true
+		data, err := readKept(file)
+		gone := errors.Is(err, fs.ErrNotExist)
+		var was localhist.Entry
+		known := false
+		if l.store != nil {
+			was, known, _ = l.store.Baseline(l.id, nameIn(l.root, f))
+		}
+		if !known && !gone || known && (err != nil && !gone || textKey(data, gone) != entryKey(was)) {
+			n++
+		}
+	}
+	return n
 }
 
 // moreFiles lists sessionChanges.more: what differs from the commit the

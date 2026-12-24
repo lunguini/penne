@@ -53,9 +53,6 @@ type stagedEdit struct {
 	also   []string // other paths to the same file (links), with the same edit
 }
 
-// savePathFunc is workspace.SavePath, or what a test puts in its place.
-type savePathFunc = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error)
-
 // diskWriter is how edits on disk are saved.
 type diskWriter struct {
 	save  savePathFunc                                      // a file by itself

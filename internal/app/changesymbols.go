@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,6 +34,8 @@ type changeJob struct {
 	lang   string
 	base   func(context.Context) (diffSide, error) // the diff's left side (baseReader)
 	edited *buffer.Text                            // the open buffer's unsaved text, which the diff has on its right
+	from   *openFile                               // that buffer
+	ver    uint64                                  // and its version then
 	review bool                                    // read each change's mark and proof too
 	parse  bool                                    // compare what the two sides mean
 	noted  bool                                    // read its sides for the comments on it
@@ -70,7 +73,7 @@ func (s *State) changeJobs(cl *changeList) []changeJob {
 		if review {
 			if f := s.files[r.path]; f != nil && f.ready() && f.doc.Dirty() {
 				text := f.doc.Text()
-				job.edited = &text
+				job.edited, job.from, job.ver = &text, f, f.doc.Version()
 			}
 			if was := cl.reviews[r.path]; was != nil && cl.reviewsRev == rev {
 				job.was = &changeRead{symbols: cl.symbols[r.path], config: cl.configSymbols[r.path], review: was}
@@ -86,7 +89,8 @@ func (s *State) changeJobs(cl *changeList) []changeJob {
 
 // readChange reads a file's change; ok is false when ctx ended first.
 func readChange(ctx context.Context, root string, job changeJob, compare func(context.Context, string, []string, []string, []diff.Op) semdiff.Result) (read changeRead, ok bool) {
-	failed := changeRead{review: &fileReview{row: job.row, failed: true}}
+	stamp := workspace.StatFile(onDisk(root, job.row.path)) // before it is read: a write meanwhile shows
+	failed := changeRead{review: &fileReview{row: job.row, failed: true, stamp: stamp, from: job.from, ver: job.ver}}
 	side, err := job.base(ctx)
 	base := side.base
 	if ctx.Err() != nil {
@@ -97,15 +101,16 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 	}
 	var work []string
 	var endings workspace.Endings
-	gone := false
+	f, err := readIn(root, job.row.path)
+	gone := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !gone {
+		return failed, true
+	}
+	work, endings = f.Lines, f.Endings
+	var under []string
 	if job.edited != nil {
 		work, endings = job.edited.LinesRange(nil, 0, job.edited.Lines()), textEndings(*job.edited)
-	} else {
-		f, err := readIn(root, job.row.path)
-		if gone = errors.Is(err, fs.ErrNotExist); err != nil && !gone {
-			return failed, true
-		}
-		work, endings = f.Lines, f.Endings
+		under, gone = underKeys(ctx, base.Lines, work, f.Lines, endings, f.Endings, gone), false
 	}
 	if job.noted {
 		read.texts = [2]*anchor.Text{anchor.Read(base.Lines), anchor.Read(work)}
@@ -118,7 +123,8 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 		return read, false
 	}
 	if job.review {
-		read.review = &fileReview{row: job.row, unsure: side.unsure, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work)}
+		read.review = &fileReview{row: job.row, unsure: side.unsure, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work),
+			stamp: stamp, from: job.from, ver: job.ver, under: under}
 		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
 		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse {
 			read.symbols, read.config, read.review.proofs = was.symbols, was.config, was.review.proofs
@@ -153,6 +159,22 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 	return read, true
 }
 
+// underKeys are the changes (hunkKey) since base of the text on disk under
+// an open buffer's unsaved text work, nil when that has the same. A review
+// shows the buffer's: a change only the disk has is not in it. "" is one
+// that is not of lines.
+func underKeys(ctx context.Context, base, work, disk []string, workEnds, diskEnds workspace.Endings, gone bool) []string {
+	ends := !gone && endingChange(workEnds, diskEnds) != ""
+	if !gone && !ends && slices.Equal(work, disk) {
+		return nil
+	}
+	keys := hunkKeys(base, disk, diff.Tidy(base, diff.LinesContext(ctx, base, disk)))
+	if ends {
+		keys = append(keys, "")
+	}
+	return keys
+}
+
 // loadChangeSymbols reads, off the loop, the paths each listed file changes
 // (in a review, its changes' marks and proofs too). A read that is out
 // finishes: a listing that lands meanwhile (every agent tool use starts
@@ -160,11 +182,20 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 // never show them. When one lands after the list changed, what it read of
 // the rows that are still the same is kept, and the list read again.
 func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
+	s.loadChangeSymbolsOf(cl, nil, fx)
+}
+
+// loadChangeSymbolsOf is loadChangeSymbols of the files only alone (nil:
+// all).
+func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx flatte.Effects[State]) {
 	if cl.symbolsReading {
 		cl.readAgain = cl.agent != ""
 		return
 	}
 	jobs := s.changeJobs(cl)
+	if only != nil {
+		jobs = slices.DeleteFunc(jobs, func(j changeJob) bool { return !only[j.row.path] })
+	}
 	root, key, rev, rows := s.root, cl.key(), cl.reviewRev(), cl.rows
 	semCompare := s.deps.semCompare
 	cl.symbolsReading, cl.readAgain = true, false
@@ -193,7 +224,7 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 				for path, r := range read {
 					s.placeListed(cl.agent, path, r.texts)
 				}
-				s.keepChangeReads(cl, read, rows, rev)
+				s.keepChangeReads(cl, read, rows, rev, only)
 				s.listComments(cl.agent)
 			}
 			if stale || cl.readAgain {
@@ -202,8 +233,9 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 		})
 }
 
-// keepChangeReads takes what was read of cl's files, listed as rows then.
-func (s *State) keepChangeReads(cl *changeList, read map[string]changeRead, rows []changeRow, rev string) {
+// keepChangeReads takes what was read of cl's files (only: of those alone),
+// listed as rows then.
+func (s *State) keepChangeReads(cl *changeList, read map[string]changeRead, rows []changeRow, rev string, only map[string]bool) {
 	listed := make(map[changeRow]bool, len(rows))
 	for _, r := range rows {
 		listed[r] = true
@@ -211,7 +243,7 @@ func (s *State) keepChangeReads(cl *changeList, read map[string]changeRead, rows
 	symbols, config, reviews := map[string][]semdiff.Symbol{}, map[string][]configChange{}, map[string]*fileReview{}
 	for _, r := range cl.rows {
 		got := read[r.path]
-		if !listed[r] { // changed since: what was known, until it is read again
+		if !listed[r] || only != nil && !only[r.path] { // changed since, or not read: what was known
 			got = changeRead{symbols: cl.symbols[r.path], config: cl.configSymbols[r.path]}
 			if cl.reviewsRev == rev {
 				got.review = cl.reviews[r.path]

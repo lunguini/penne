@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -91,7 +92,10 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 			if err != nil || s.root != root {
 				return
 			}
-			s.gitStates = s.treeStates(st.files)
+			was := s.gitStates
+			if s.gitStates = s.treeStates(st.files); was != nil && !maps.Equal(was, s.gitStates) {
+				s.relistReviews(fx)
+			}
 			s.sections = s.sectionInfos(st.files, st.branches)
 			s.pollWork(fx)
 		})

@@ -80,7 +80,10 @@ type diskChange struct {
 	blocked bool
 	moved   bool         // and the path leads to another file than the one opened
 	text    *buffer.Text // what it reads, for the language servers (nil: gone, or not read)
-	failed  bool         // following it did not work: ask
+	hunks   editor.Hunks // from text to the document's at version, when diffed (toDoc)
+	version uint64
+	diffed  bool
+	failed  bool // following it did not work: ask
 }
 
 // stale reports a tab that shows a version older than the disk's with no
@@ -99,18 +102,20 @@ func (f *openFile) serverText() (text buffer.Text, disk *buffer.Text) {
 // docLine is where line i of the file on disk is in f's text: elsewhere
 // only when f is stale.
 func (f *openFile) docLine(i int) int {
-	text, disk := f.serverText()
-	if disk == nil {
+	if _, disk := f.serverText(); disk == nil {
 		return i
 	}
-	e, ok := editor.EditBetween(text, f.doc.Text())
-	if !ok {
-		return i
+	at, _ := f.disk.toDoc(f).At(i)
+	return min(at, f.doc.Lines()-1)
+}
+
+// toDoc is what turns the disk's text into f's: the diff made as it was
+// read, or, for a text edited since, the block that differs.
+func (c *diskChange) toDoc(f *openFile) editor.Hunks {
+	if c.diffed && c.version == f.doc.Version() {
+		return c.hunks
 	}
-	if at, ok := e.Moved(i); ok {
-		return at
-	}
-	return max(min(i, e.From+e.Lines-1), e.From)
+	return editor.HunksBetween(*c.text, f.doc.Text())
 }
 
 // holdStale drops what was said about a file's text as the disk goes on
@@ -194,8 +199,11 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 		path     string
 		was, now workspace.Version
 		err      error
-		known    *diskChange // what was found on disk before
-		text     *buffer.Text
+		known    diskChange  // what was found on disk before
+		doc      buffer.Text // the document's, without edits (dirty: with)
+		version  uint64
+		dirty    bool
+		found    diskChange // what is there now
 	}
 	type checkResult struct {
 		looks       []look
@@ -205,7 +213,11 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 	var looks []look
 	for _, f := range files {
 		if f.ready() && !f.saving && f.ver.Known() {
-			looks = append(looks, look{f: f, path: f.path, was: f.ver, known: f.disk})
+			l := look{f: f, path: f.path, was: f.ver, doc: f.doc.Text(), version: f.doc.Version(), dirty: f.doc.Dirty()}
+			if f.disk != nil {
+				l.known = *f.disk
+			}
+			looks = append(looks, l)
 		}
 	}
 	st := &s.settings
@@ -233,11 +245,18 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 				if l.now, l.err = workspace.Current(paths[i], l.was); l.err != nil || l.now.Gone || l.now.Same(l.was) {
 					continue
 				}
-				if l.known != nil && l.known.text != nil && l.known.ver.Same(l.now) {
-					l.text = l.known.text
+				if l.known.text != nil && l.known.ver.Same(l.now) {
+					l.found = diskChange{text: l.known.text, hunks: l.known.hunks, version: l.known.version, diffed: l.known.diffed}
 				} else if file, err := readIn(root, l.path); err == nil {
-					text := buffer.NewFile(file.Lines, file.CRLF, file.FinalNewline, file.AlternateEndings)
-					l.now, l.text = file.Version, &text
+					text := textOf(file)
+					l.now, l.found.text = file.Version, &text
+				}
+				if text := l.found.text; text != nil && !l.dirty && (!l.found.diffed || l.found.version != l.version) {
+					ops := diff.LinesContext(ctx, text.LinesRange(nil, 0, text.Lines()), l.doc.LinesRange(nil, 0, l.doc.Lines()))
+					if ctx.Err() != nil {
+						return checkResult{}, ctx.Err()
+					}
+					l.found.hunks, l.found.version, l.found.diffed = lineHunks(ops), l.version, true
 				}
 			}
 			out := checkResult{looks: looks}
@@ -275,7 +294,8 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 				return
 			}
 			for _, l := range out.looks {
-				f := l.f
+				f, found := l.f, l.found
+				found.ver = l.now
 				if l.err != nil || f.path != l.path || s.files[l.path] != f || f.saving || f.ver != l.was {
 					continue // closed, saved or chosen meanwhile
 				}
@@ -290,15 +310,16 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 				case reloadClean && !f.doc.Dirty():
 					s.useDisk(f, nil, fx)
 				case s.followsDisk(f, l.now):
-					s.useDisk(f, &diskChange{ver: l.now, text: l.text}, fx)
+					s.useDisk(f, &found, fx)
 				case f.disk == nil:
-					f.disk = &diskChange{ver: l.now, text: l.text}
+					f.disk = &found
 					if v := s.viewForFile(f); f.stale() && f.asked.onDisk && v != nil && v.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 {
 						s.jumps[f.path] = f.asked // opened at a line of the version just found
 						s.jump(f)
 					}
 				default:
-					f.disk.ver, f.disk.text = l.now, l.text
+					found.blocked, found.moved, found.failed = f.disk.blocked, f.disk.moved, f.disk.failed
+					*f.disk = found
 				}
 			}
 		})
@@ -415,7 +436,7 @@ func (s *State) diskClick(target string, fx flatte.Effects[State]) bool {
 }
 
 // useDisk puts the disk's version in f's buffer, as one edit undo takes
-// back; carets and scroll positions stay on their lines. followed is the
+// back; all that is tied to its lines follows (followText). followed is the
 // change it shows unasked (followsDisk; nil: the user chose it): then the
 // status bar says so, and when it cannot the choice is the user's.
 func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[State]) {
@@ -423,7 +444,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 	lang, _ := s.languageFor(path)
 	type reload struct {
 		loaded
-		ops []diff.Op
+		hunks editor.Hunks
 	}
 	flatte.Latest(fx, "file.reload:"+path,
 		func(ctx context.Context) (reload, error) {
@@ -431,7 +452,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 			if err != nil {
 				return reload{}, err
 			}
-			return reload{l, diff.LinesContext(ctx, before.LinesRange(nil, 0, before.Lines()), l.text.LinesRange(nil, 0, l.text.Lines()))}, ctx.Err()
+			return reload{l, lineHunks(diff.LinesContext(ctx, before.LinesRange(nil, 0, before.Lines()), l.text.LinesRange(nil, 0, l.text.Lines())))}, ctx.Err()
 		},
 		func(s *State, l reload, err error) {
 			switch {
@@ -452,26 +473,16 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 				s.notice = baseName(path) + " was edited meanwhile: choose again"
 				return
 			}
-			s.keepText(path, l.text, false, s.outsideLabel(path), fx)
+			s.keepTextFor(path, l.text, false, s.outsideLabel(path), fx)
 			view := s.viewForFile(f)
 			back := f.asked.line > 0 && view.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 // still where it was opened
-			keepPlaces := s.placesIn(f)
-			f.doc.ReplaceText(l.text)
+			f.doc.ReplaceTextBy(l.text, l.hunks)
 			f.doc.MarkSaved(f.doc.Version())
 			f.ver, f.target, f.disk, f.saveErr, f.newFinal = l.file.Version, l.file.Target, nil, nil, false
-			keepPlaces(l.ops)
-			if e, ok := editor.EditBetween(before, f.doc.Text()); ok {
-				if s.showsFile(f) {
-					s.find.noteEdit(e)
-				}
-				if f.colors != nil {
-					f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
-				}
+			if c, ok := f.doc.TakeChange(); ok {
+				s.followText(f, c)
 			}
 			s.reblameFile(f, fx) // what git says of the text it had is void
-			if s.showsFile(f) {
-				s.clampScroll()
-			}
 			if back {
 				s.jumps[path] = f.asked
 				s.jump(f)
@@ -502,73 +513,6 @@ func (s *State) noteFollowed(path string) {
 		s.notice = fmt.Sprintf("Updated %d files from disk", n)
 	}
 	s.followedNote = s.notice
-}
-
-// placesIn takes the carets and scroll positions every window's panes have
-// in f before its text is replaced; what it returns puts them back on their
-// lines, given the edit script to the new text.
-func (s *State) placesIn(f *openFile) func([]diff.Op) {
-	type caret struct {
-		view    *editor.View
-		sels    []editor.Sel
-		primary int
-	}
-	var carets []caret
-	var lines []*int
-	for _, w := range s.windowsNow() {
-		g := w.s.fileOf(f.fileDoc)
-		if g == nil {
-			continue
-		}
-		for i := range w.s.panes {
-			p := &w.s.panes[i]
-			if !f.doc.HasView(p.viewID) {
-				continue
-			}
-			view := f.doc.View(p.viewID)
-			sels, primary := view.Sels()
-			carets = append(carets, caret{view, sels, primary})
-			if p.posOf == g.path {
-				lines = append(lines, &p.scroll)
-			}
-			for j := range p.tabs {
-				if t := &p.tabs[j]; t.path == g.path && t.pos != nil {
-					lines = append(lines, &t.pos.scroll)
-				}
-			}
-		}
-	}
-	return func(ops []diff.Op) {
-		for _, c := range carets {
-			for i := range c.sels {
-				c.sels[i].Anchor.Line = movedLine(ops, c.sels[i].Anchor.Line)
-				c.sels[i].Cursor.Line = movedLine(ops, c.sels[i].Cursor.Line)
-			}
-			c.view.SetSels(c.sels, c.primary)
-		}
-		for _, line := range lines {
-			*line = movedLine(ops, *line)
-		}
-	}
-}
-
-// movedLine is where ops, the script from an old text to a new one, leave
-// the old one's line i: one rewritten, as far into the new lines; one that
-// is gone, where it was.
-func movedLine(ops []diff.Op, i int) int {
-	for k, op := range ops {
-		if i < op.A0 || i >= op.A1 {
-			continue
-		}
-		if op.Kind == diff.Equal {
-			return op.B0 + i - op.A0
-		}
-		if k+1 < len(ops) && ops[k+1].Kind == diff.Insert {
-			return min(op.B0+i-op.A0, ops[k+1].B1-1)
-		}
-		return op.B0
-	}
-	return i
 }
 
 // diskBase is the file on disk as a diff's left side.

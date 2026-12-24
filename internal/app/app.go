@@ -249,7 +249,6 @@ type State struct {
 	railDrag       railDrag                // a side bar button held
 	wide           bool                    // the frame is wide enough for the sessions pane
 	commentBox     commentBox              // the comment being written (commentbox.go)
-	commentDraft   restore.Comment         // one closed without keeping it
 	send           sendSheet               // a review's comments on their way to an agent (commentsend.go)
 	waiting        waitingPanel            // who waits for the user (waiting.go)
 	frameW, frameH int                     // the frame, in cells (columns and lines)
@@ -547,6 +546,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
 	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
+	s.syncHits()         // and the search results where a file changed on disk has them
 	_, s.keyed = ev.(flatte.KeyEvent)
 	defer s.noteDocs()      // the very last: the documents as this window followed them (shareddocs.go)
 	defer s.noteFocus()     // where the keyboard ended up, and came from (toolfocus.go)
@@ -752,10 +752,10 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	}
 	if r, ok := rects[idEditorBody]; ok {
 		s.useBody(r)
-		s.clampScroll()
 	} else if r, ok := rects[idTermBody]; ok {
 		s.useBody(r)
 	}
+	s.clampPanes()
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
 	s.measureOutline()

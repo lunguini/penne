@@ -83,10 +83,62 @@ func newCommentID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// keptComments are the comments on sessions, to keep with the workspace.
+// draftIn is comments with text typed for c, one of them or (Draft alone,
+// until it is kept) a new one: typing nothing, or what it says already, is no
+// draft. It leaves comments as they are.
+func draftIn(comments []restore.Comment, c restore.Comment, text string) []restore.Comment {
+	if text = agent.PlainCode(text); strings.TrimSpace(text) == "" {
+		text = ""
+	}
+	i := slices.IndexFunc(comments, func(k restore.Comment) bool { return k.ID == c.ID })
+	switch {
+	case i < 0 && text == "":
+		return comments
+	case i < 0: // new, or deleted in the meantime
+		c.Body, c.Draft, c.Sent, c.SentGone = "", text, false, false
+		return append(slices.Clip(comments), c)
+	case text == "" && comments[i].Body == "":
+		return slices.Delete(slices.Clone(comments), i, i+1)
+	case text == comments[i].Body:
+		text = ""
+	}
+	out := slices.Clone(comments)
+	out[i].Draft = text
+	return out
+}
+
+// commentText is what there is of a comment to show.
+func commentText(c *restore.Comment) string { return cmp.Or(c.Body, c.Draft) }
+
+// draftOn is the draft for lines about of a file ("": the whole review) in
+// session's review, where the text has them now ("": none).
+func (s *State) draftOn(session, path string, about chosenLines) string {
+	line, n := about.span()
+	found := ""
+	for i := range s.agents.comments {
+		c := &s.agents.comments[i]
+		if c.Body != "" || c.Session != session || c.Path != path || c.Old != about.old || c.Now.State == anchor.Gone {
+			continue
+		}
+		if path == "" || c.Now.Line == line && c.Now.N == n {
+			return c.ID
+		}
+		if c.Now.Line >= line && c.Now.Line+c.Now.N <= line+n { // the change around them grew
+			found = c.ID
+		}
+	}
+	return found
+}
+
+// keptComments are the comments on sessions, to keep with the workspace,
+// the one being written among them as far as it is typed.
 func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 	var out []restore.Comment
-	for _, c := range s.agents.comments {
+	comments := s.agents.comments
+	if b := &s.commentBox; b.open {
+		comments = draftIn(comments, b.c, b.text.Value())
+	}
+	for _, c := range comments {
 		if slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == c.Session }) {
 			out = append(out, c)
 		}
@@ -94,18 +146,31 @@ func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 	return out
 }
 
-// restoreComments adds the comments kept with the workspace.
-func (s *State) restoreComments(kept []restore.Comment) {
-	for _, c := range kept {
-		if s.comment(c.ID) == nil {
+// restoreComments adds the comments kept with the workspace, and the
+// messages. One this window had from an earlier visit may have been changed
+// in another since.
+func (s *State) restoreComments(w restore.Workspace) {
+	for _, c := range w.Comments {
+		if had := s.comment(c.ID); had != nil {
+			*had = c
+		} else {
 			s.agents.comments = append(s.agents.comments, c)
 		}
+		s.holdNoted(c.Session)
+	}
+	for _, m := range w.Messages {
+		s.agents.messages = append(slices.DeleteFunc(s.agents.messages, func(k restore.Message) bool { return k.ID == m.ID }), m)
+		s.holdNoted(m.Session)
 	}
 }
 
 // commentState says what there is to know of a comment besides its words.
 func commentState(c *restore.Comment) string {
 	switch {
+	case c.Body == "":
+		return "draft"
+	case c.Draft != "":
+		return "edit not saved"
 	case c.Path == "" || c.Now.State == anchor.Here:
 		if c.Sent {
 			return "sent"
@@ -171,7 +236,7 @@ func (s *State) placeComments(dv *diffView) {
 			continue
 		}
 		c.Now, c.At = dv.side(c.Old).Find(c.At)
-		dv.remarks = append(dv.remarks, remark{id: c.ID, old: c.Old, at: c.Now, state: commentState(c), text: c.Body})
+		dv.remarks = append(dv.remarks, remark{id: c.ID, old: c.Old, at: c.Now, state: commentState(c), text: commentText(c)})
 	}
 	if had || len(dv.remarks) > 0 {
 		slices.SortStableFunc(dv.remarks, func(a, b remark) int { return cmp.Compare(a.at.Line, b.at.Line) })
@@ -180,8 +245,29 @@ func (s *State) placeComments(dv *diffView) {
 	}
 }
 
+// holdNoted keeps session on the list while there are comments on it, or one
+// is being written: one seen elsewhere first is this workspace's from then
+// on, which keeps it, and one taken off the list whose review is still open
+// is there again.
+func (s *State) holdNoted(session string) {
+	all, _ := s.commentCount(session)
+	noted := all > 0 || s.messageOf(session) != nil || s.commentBox.open && s.commentBox.c.Session == session
+	sess := s.agents.sessions[session]
+	if sess == nil && noted {
+		sess = &agent.Session{ID: session, State: agent.Done, Last: s.deps.now()}
+		s.agents.sessions[session] = sess
+	}
+	if sess == nil {
+		return
+	}
+	if sess.Noted = noted; noted {
+		sess.Root = s.rootAbs()
+	}
+}
+
 // commentsChanged has everything that shows session's comments follow them.
 func (s *State) commentsChanged(session string) {
+	s.holdNoted(session)
 	for _, dv := range s.diffs {
 		if dv.review == session && dv.computed {
 			s.keepDiffPlace(dv, s.diffViewSpecs(dv)[0].sideBySide, func() { s.placeComments(dv) })
@@ -296,12 +382,12 @@ func (s *State) listComments(session string) {
 }
 
 // commentCount is how many comments session has, and how many of them are
-// not sent.
+// to send: neither sent nor a draft.
 func (s *State) commentCount(session string) (all, unsent int) {
 	for _, c := range s.agents.comments {
 		if session != "" && c.Session == session {
 			all++
-			if !c.Sent {
+			if !c.Sent && c.Body != "" {
 				unsent++
 			}
 		}
@@ -317,8 +403,8 @@ func (s *State) commentRow(id string, cl *changeList, c *restore.Comment, select
 	} else if rel, ok := within(cl.set.Top, c.Path); ok && filepath.IsAbs(c.Path) {
 		name = rel
 	}
-	first, _, _ := strings.Cut(c.Body, "\n")
-	row := kit.ListRow{ID: id, Title: commentPlace(c, name), Detail: first, Selected: selected, Active: focused, Tooltip: c.Body}
+	first, _, _ := strings.Cut(commentText(c), "\n")
+	row := kit.ListRow{ID: id, Title: commentPlace(c, name), Detail: first, Selected: selected, Active: focused, Tooltip: commentText(c)}
 	if state := commentState(c); state != "" {
 		row.Trailing = []layout.Node{layout.Label{Text: state, Style: subtle}}
 	}
@@ -329,10 +415,14 @@ func (s *State) commentRow(id string, cl *changeList, c *restore.Comment, select
 // sent yet, else to where they are listed. nil: there are none.
 func (s *State) sendButton(v paneView, cl *changeList, like layout.Button) layout.Node {
 	all, unsent := s.commentCount(cl.agent)
-	if all == 0 {
+	if all == 0 && s.messageOf(cl.agent) == nil {
 		return nil
 	}
 	like.ID, like.Label = v.id(idChangesSend), strconv.Itoa(all)+pluralWord(all, " comment", " comments")
+	if unsent == 0 && s.messageOf(cl.agent) != nil {
+		like.Label = "Send Message…"
+		return like
+	}
 	if unsent == 0 {
 		like.Tooltip = "Show the comments"
 		return like
@@ -588,13 +678,96 @@ func (s *State) removeComment(id string) {
 	if c == nil {
 		return
 	}
-	session := c.Session
 	s.notice = "Comment deleted"
-	if c.Sent {
+	switch {
+	case c.Body == "":
+		s.notice = "Draft deleted"
+	case c.Sent:
 		s.notice = "Comment resolved"
 	}
-	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool { return c.ID == id })
-	s.commentsChanged(session)
+	s.dropComments(func(c restore.Comment) bool { return c.ID == id })
+}
+
+// dropComments deletes the comments gone reports, wherever they show.
+func (s *State) dropComments(gone func(restore.Comment) bool) {
+	var on []string
+	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool {
+		if !gone(c) {
+			return false
+		}
+		if !slices.Contains(on, c.Session) {
+			on = append(on, c.Session)
+		}
+		return true
+	})
+	for _, session := range on {
+		s.commentsChanged(session)
+	}
+}
+
+// writtenIn is what the user wrote on session: all of it, or (top) what goes
+// with the working tree there, which is all when it worked in no other. It
+// is how many of it are not sent, and what deletes it.
+func (s *State) writtenIn(session, top string) (unsent int, drop func(*State)) {
+	all := true
+	if sess := s.agents.sessions[session]; sess != nil && top != "" {
+		all = !slices.ContainsFunc(sess.Places, func(p agent.Place) bool { return realPath(p.Top) != realPath(top) })
+	}
+	var comments []restore.Comment
+	for _, c := range s.agents.comments {
+		if _, in := within(top, onDisk(s.rootAbs(), c.Path)); c.Session == session && (all || c.Path != "" && in) {
+			comments = append(comments, c)
+		}
+	}
+	var messages []restore.Message
+	for _, m := range s.agents.messages {
+		if all && m.Session == session {
+			messages = append(messages, m)
+		}
+	}
+	return restore.CountUnsent(comments, messages), func(s *State) {
+		s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return slices.Contains(messages, m) })
+		s.dropComments(func(c restore.Comment) bool {
+			return slices.ContainsFunc(comments, func(k restore.Comment) bool { return k.ID == c.ID })
+		})
+	}
+}
+
+// forgetSession takes an ended session off the list, with what the user
+// wrote on it.
+func (s *State) forgetSession(sess *agent.Session, fx flatte.Effects[State]) {
+	unsent, drop := s.writtenIn(sess.ID, "")
+	s.confirmUnsent("Remove "+quoteTitle(sess)+" from the list?", "Remove", unsent, func(s *State) {
+		delete(s.agents.sessions, sess.ID)
+		drop(s)
+		s.forgetReviewOf(sess.ID)
+		s.followTouches()
+	}, fx)
+}
+
+// confirmUnsent does what takes n comments not sent with it, asking first
+// (title) when there are any.
+func (s *State) confirmUnsent(title, button string, n int, do func(*State), fx flatte.Effects[State]) {
+	if n == 0 {
+		do(s)
+		return
+	}
+	flatte.Alert(fx, "comments.unsent", flatte.AlertDialog{
+		Title:   title,
+		Message: unsentGo(n),
+		Buttons: []string{button, "Cancel"},
+	}, func(s *State, choice int, err error) {
+		switch {
+		case err != nil: // no dialogs on this host: never drop them silently
+			s.notice = strings.TrimSuffix(unsentGo(n), ".") + ": send or delete " + pluralWord(n, "it", "them") + " first"
+		case choice == 0:
+			do(s)
+		}
+	})
+}
+
+func unsentGo(n int) string {
+	return strconv.Itoa(n) + pluralWord(n, " comment not sent goes with it.", " comments not sent go with it.")
 }
 
 // reviewSession is the session whose review is shown ("": none).

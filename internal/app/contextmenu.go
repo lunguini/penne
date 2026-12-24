@@ -507,7 +507,7 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 		items = append(items, action(actGoTo, id, "Show Terminal"))
 	case tm != nil:
 		items = append(items, action(actGoTo, id, "Go to Terminal"), action(actTermHide, strconv.Itoa(tm.id), "Hide Terminal"))
-	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
+	case !ended && s.canAttach(sess):
 		items = append(items, action(actGoTo, id, "Open in Terminal"))
 	}
 	if ended && resumable(id) {
@@ -680,8 +680,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		case actResume:
 			s.resumeSession(sess, fx)
 		case actForget:
-			delete(s.agents.sessions, arg)
-			s.forgetReviewOf(arg)
+			s.forgetSession(sess, fx)
 		default:
 			s.renameSession(sess)
 		}

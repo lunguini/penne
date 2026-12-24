@@ -43,12 +43,18 @@ func (f FileStamp) File() bool { return f.Exists && !f.Dir && f.Err == "" }
 // prev has and files lost, sorted, with the new stamps. It is cancellable
 // between files.
 func WatchFiles(ctx context.Context, files map[string]string, prev map[string]FileStamp) (changed []string, now map[string]FileStamp, err error) {
+	return WatchFilesBy(ctx, StatFile, files, prev)
+}
+
+// WatchFilesBy is WatchFiles with stat for the stamps: one kept by several
+// looks at once is taken once.
+func WatchFilesBy(ctx context.Context, stat func(path string) FileStamp, files map[string]string, prev map[string]FileStamp) (changed []string, now map[string]FileStamp, err error) {
 	now = make(map[string]FileStamp, len(files))
 	for key, path := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		stamp := StatFile(path)
+		stamp := stat(path)
 		now[key] = stamp
 		if old, ok := prev[key]; !ok || old != stamp {
 			changed = append(changed, key)

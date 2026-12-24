@@ -36,7 +36,7 @@ const (
 
 // liveDoc is a file's Markdown as a live editor shows it: the decoration
 // parsed from the text at version parsed, kept aligned with the text at
-// version by Splice until the next parse lands. pending: a parse runs.
+// version by followLive until the next parse lands. pending: a parse runs.
 type liveDoc struct {
 	version, parsed uint64
 	doc             *livemd.Doc
@@ -269,12 +269,12 @@ func (s *State) parseSmall(f *openFile) {
 	s.parseLive(f, flatte.Effects[State]{}, false)
 }
 
-// spliceLive keeps f's decoration aligned with an edit until its parse.
-func spliceLive(f *openFile, e editor.Edit) {
+// followLive keeps f's decoration aligned with its text until its parse.
+func followLive(f *openFile, c editor.TextChange) {
 	if f.live == nil || f.live.doc == nil {
 		return
 	}
-	f.live.doc.Splice(e.From, e.To, e.Lines)
+	f.live.doc.Follow(c.Hunks)
 	f.live.version = f.doc.Version()
 }
 

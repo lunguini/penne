@@ -26,6 +26,10 @@ import (
 	"github.com/lunguini/penne/internal/zmx"
 )
 
+// savePathFunc saves a file's text whole, unless it is no longer the version
+// and target it was (workspace.SavePath).
+type savePathFunc = func(path, text string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error)
+
 // deps are the external services and paths this app instance uses.
 type deps struct {
 	stateDir           func() (string, error)
@@ -54,7 +58,7 @@ type deps struct {
 	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
-	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
+	savePath           savePathFunc
 	placePrepared      func(*workspace.Pending) (workspace.Saved, error) // savePath for each file of a change across files
 	moveToTrash        func(string, string) error
 	hasTrash           bool                                     // moveToTrash can be undone (elsewhere it deletes)
