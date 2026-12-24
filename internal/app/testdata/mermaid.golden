@@ -21,6 +21,6 @@
                                 │                                                                                        │
                                 │                                                                                        │
                                 │                                                                                        │
- Ln 1, Col 1   Markdown                                                                  ^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane
+ Ln 1, Col 1   Markdown                                                                        ^P go to file   ^S save   M-d changes   F6 language   Esc: files
 [cursor 40,3]
 [title a.md — 001]

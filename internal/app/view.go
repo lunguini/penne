@@ -281,16 +281,40 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		return s.windowStatus(caret, news, s.installActions(failed), frameW)
 	}
 	left := statusRuns(append([][]layout.Run{caret}, news...))
-	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
+	hints := []string{s.termChord(mGoToFile) + " go to file", s.termChord(mSave) + " save", s.termChord(mShowChanges) + " changes"}
 	if f := s.currentFile(); f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + f.modeLabel(), Style: subtle})
 		if s.focused() != PaneTerminal {
-			right = s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   " + s.termChord(mLanguage) + " language   Tab: switch pane"
+			hints = append(hints, s.termChord(mLanguage)+" language")
 		}
 	}
+	if leave := s.leaveHint(); leave != "" {
+		hints = append(hints, leave)
+	}
+	right := strings.Join(hints, "   ")
 	kids := append([]layout.Node{layout.Label{Runs: left, Truncate: true}}, s.installActions(failed)...)
 	kids = append(kids, layout.NewSpacer(), layout.Label{Text: right, Style: subtle, Truncate: true})
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
+}
+
+// leaveHint is the key that takes the keyboard to another pane from where it
+// is, in a terminal ("": none to name). In the editor Tab types one.
+func (s *State) leaveHint() string {
+	switch s.focused() {
+	case PaneEditor:
+		switch {
+		case s.currentFile().path == "":
+			return "Tab: switch pane"
+		case s.findShown() && s.find.focused || !s.visible(PaneTree):
+			return ""
+		}
+		return "Esc: files"
+	case PaneTerminal:
+		return s.termChord(mTerminalFocus) + ": editor"
+	case PaneTree, PaneSessions, PaneOutline, PaneProblems:
+		return "Tab: switch pane"
+	}
+	return ""
 }
 
 // idStatusCaret is the window's status bar segment under the left side.

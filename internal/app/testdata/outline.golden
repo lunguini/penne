@@ -21,6 +21,6 @@
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
- Ln 6, Col 32   Go                               ^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane
+ Ln 6, Col 32   Go                                     ^P go to file   ^S save   M-d changes   F6 language   Esc: files
 [cursor 63,8]
 [title cmd/demo/main.go — project]
