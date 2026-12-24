@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -781,18 +780,11 @@ func (s *State) treeRowSays(l layout.Row, row flatui.TreeRow, folder bool) layou
 	says := []string{"file"}
 	if folder {
 		says[0] = "folder"
-		switch {
-		case row.Expandable && row.Expanded:
-			says = append(says, "open")
-		case row.Expandable:
-			says = append(says, "closed")
-		default:
+		if !row.Expandable {
 			says = append(says, "empty")
 		}
 	}
-	if row.Depth > 0 {
-		says = append(says, "level "+strconv.Itoa(row.Depth+1))
-	}
+	l.Access.Level, l.Access.Expandable, l.Access.Expanded = row.Depth+1, row.Expandable, row.Expanded
 	if s.ignored[row.ID] {
 		says = append(says, "ignored")
 	}

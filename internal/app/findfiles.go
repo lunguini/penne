@@ -350,8 +350,10 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	// The query's options sit inside its field and Replace All inside the
 	// replace field, at their ends, as in VS Code.
 	around := layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1}
-	if g && s.paneRoom(toolSearch) < 14*s.design().Size.Control { // the results need the room more
-		around.PanePadding, around.Gap = false, 0
+	low := g && s.paneRoom(toolSearch) < 14*s.design().Size.Control
+	below := 1 // the room under the status
+	if low {   // the results need the room more
+		around.PanePadding, around.Gap, below = false, 0, 0
 	}
 	controls := layout.Col{NodeBase: around, Children: []layout.Node{
 		layout.Fit{ // under the field where they leave no room to type in it
@@ -378,7 +380,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		if sr.done.err != nil {
 			style = layout.TextStyle{Color: layout.ColorDanger}
 		}
-		status = inset(layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: text, Style: style, Wrap: true})
+		status = inset(layout.Label{NodeBase: layout.NodeBase{PadBottom: below}, Text: text, Style: style, Wrap: true})
 	}
 	shown := sr.shown()
 	first, end, per := sr.lines.window(len(shown), sr.scroll.at)
@@ -393,7 +395,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		sectionTitle("Find in Files", focused),
 		controls,
 		hrule(g),
-		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: []layout.Node{status, view}},
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: !low}, Children: []layout.Node{status, view}},
 	}}
 }
 

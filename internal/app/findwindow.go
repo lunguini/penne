@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -38,7 +39,7 @@ const (
 	idFindWinKeep   = "findwin.keep"
 	idFindWinNames  = "findwin.name:" // a Find Files row, by index
 	previewContext  = 4               // lines around a hit its preview shows
-	findWinRows     = 10              // result rows shown at once
+	findWinMost     = 10              // result rows shown at once
 	findWinWidth    = 110             // columns, at most
 	findWinPoints   = 860             // width in a window, at most
 	namePreviewMax  = 2*previewContext + 1
@@ -277,10 +278,10 @@ func (s *State) findWinKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.moveFindPick(1, fx)
 		return
 	case k.Key == flatte.KeyPageUp:
-		s.moveFindPick(-findWinRows, fx)
+		s.moveFindPick(-s.findWinRows(), fx)
 		return
 	case k.Key == flatte.KeyPageDown:
-		s.moveFindPick(findWinRows, fx)
+		s.moveFindPick(s.findWinRows(), fx)
 		return
 	case k.Key == flatte.KeyTab:
 		if !fw.files {
@@ -324,7 +325,7 @@ func (s *State) moveFindPick(n int, fx flatte.Effects[State]) {
 		fw.move(n, len(fw.names))
 		at = fw.cursor
 	}
-	fw.reveal(at, findWinRows)
+	fw.reveal(at, s.findWinRows())
 	s.followFindPreview(fx)
 }
 
@@ -398,7 +399,7 @@ func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if fw.files {
 			count = len(fw.names)
 		}
-		fw.wheel(m, count, findWinRows)
+		fw.wheel(m, count, s.findWinRows())
 		return
 	case flatte.MouseLeft:
 	default:
@@ -525,7 +526,7 @@ func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	}
 	rows, empty := s.findWinResults(g)
 	return kit.Popover{ID: idFindWin, Anchor: idFindWinAnchor, Width: findWinSize(frameW, g), Header: head, Children: fields,
-		Rows: rows, ListRows: findWinRows, Empty: empty, Preview: s.findWinPreview(p)}.Layout()
+		Rows: rows, ListRows: s.findWinRows(), Empty: empty, Preview: s.findWinPreview(p)}.Layout()
 }
 
 // findWinSize is the window's width: findWinWidth columns, less in a
@@ -534,8 +535,18 @@ func findWinSize(frameW int, g bool) layout.Size {
 	return panelWidth(frameW, g, findWinWidth, findWinPoints)
 }
 
+// findWinRows is how many results show: less than findWinMost where a low
+// window has no room for them over the preview.
+func (s *State) findWinRows() int {
+	if s.line <= 0 {
+		return findWinMost
+	}
+	preview := math.Ceil(namePreviewMax * s.line / s.design().Size.Control)
+	return min(findWinMost, s.popoverRows(findWinMost, 5+int(preview)))
+}
+
 // findWinResults is the rows shown (the Popover holds the list
-// findWinRows tall, so the preview stays put) and what an empty list says.
+// findWinRows() tall, so the preview stays put) and what an empty list says.
 func (s *State) findWinResults(g bool) ([]kit.ListRow, string) {
 	fw := &s.findWin
 	sr := &fw.search
@@ -544,7 +555,7 @@ func (s *State) findWinResults(g bool) ([]kit.ListRow, string) {
 		count = len(fw.names)
 	}
 	var rows []kit.ListRow
-	for i := fw.top; i < min(fw.top+findWinRows, count); i++ {
+	for i := fw.top; i < min(fw.top+s.findWinRows(), count); i++ {
 		if fw.files {
 			rows = append(rows, s.findNameRow(i, g))
 		} else {

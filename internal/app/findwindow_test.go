@@ -172,17 +172,17 @@ func TestFindWindowWheelScrollsItsList(t *testing.T) {
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mFindFiles})
 	fw := &s.findWin
-	for i := range 3 * findWinRows {
+	for i := range 3 * findWinMost {
 		fw.names = append(fw.names, search.File{Rel: fmt.Sprintf("file%02d.go", i)})
 	}
 	wheelOver(t, d, idFindWinNames+"0", flatte.MouseWheelDown)
 	if fw.top != wheelLines || fw.cursor != 0 {
 		t.Fatalf("after the wheel: top %d, pick %d", fw.top, fw.cursor)
 	}
-	for range 3 * findWinRows {
+	for range 3 * findWinMost {
 		wheelOver(t, d, idFindWinNames+strconv.Itoa(fw.top), flatte.MouseWheelDown)
 	}
-	if fw.top != 2*findWinRows {
+	if fw.top != 2*findWinMost {
 		t.Fatalf("top %d past the last page", fw.top)
 	}
 	d.Send(key(flatte.KeyDown))

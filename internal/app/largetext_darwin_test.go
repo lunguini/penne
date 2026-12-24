@@ -89,7 +89,7 @@ func realMetrics(wl flatte.LayoutEvent, th theme.Theme) layout.Metrics {
 		return w, h
 	}
 	return layout.Metrics{
-		Column: windowMetrics.Column, Line: wl.Line, Step: th.Space[1], DefaultPadding: true, Sizes: th.Size, Faces: wl.Faces,
+		Column: windowMetrics.Column, Line: wl.Line, Step: th.Space[1], DefaultPadding: true, Sizes: th.Size.Fit(pitch(layout.TextStyle{})), Faces: wl.Faces,
 		Insets:        layout.Insets{Vertical: th.Space[0], Horizontal: th.Size.ControlInset, Panel: th.Space[2]},
 		ControlHeight: th.Size.Control,
 		MeasureProse:  wl.MeasureProse,
@@ -111,12 +111,8 @@ func settledScene(s *State, wl flatte.LayoutEvent, m layout.Metrics, cols, rows 
 
 // cutText is what sc shows cut: text with no room for its height or its
 // width, and controls squeezed out or past the window's edge.
-//
-// Not in it, as they are Flatte's own sizes that do not follow the text: a
-// list row (theme.Sizes.Row), a kit.Chip and a popover's bare field, a line
-// of code tall.
 func cutText(sc layout.Scene, m layout.Metrics, w, h float64, covered bool) (out []string) {
-	tall := func(th, room float64) bool { return th > room+0.5 && room != m.Sizes.Row }
+	tall := func(th, room float64) bool { return th > room+0.5 }
 	say := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	shown := func(r, clip layout.PointRect) bool { // not scrolled out of view
 		return r.X < clip.X+clip.W && r.X+r.W > clip.X && r.Y < clip.Y+clip.H && r.Y+r.H > clip.Y
@@ -145,7 +141,7 @@ func cutText(sc layout.Scene, m layout.Metrics, w, h float64, covered bool) (out
 				runs = []layout.Run{{Text: op.Text, Style: op.Style}}
 			}
 			tw, th := m.MeasureRuns(runs, room)
-			if chip := op.Style.Role == layout.TextMeta && op.Rect.H == m.Line; tall(th, op.Rect.H) && !chip {
+			if tall(th, op.Rect.H) {
 				say("%q (%s) is %.0fpt tall in %.0fpt", op.Text, op.ID, th, op.Rect.H)
 			}
 			switch {

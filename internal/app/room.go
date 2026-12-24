@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"slices"
 
 	"github.com/lunguini/flatte/flatui/layout"
@@ -11,12 +12,15 @@ import (
 // show fewer rows and panes that scroll whole, before anything is cut. The
 // sizes come from the frame and the design, never from a frame drawn before.
 
-// design is the theme the frame is drawn in.
+// design is the theme the frame is drawn in, its sizes fitted to its text as
+// the window fits them.
 func (s *State) design() theme.Theme {
-	if th := s.settings.themeFor(s.settings.shownAppearance()); th != nil {
-		return *th
+	th := theme.Default()
+	if own := s.settings.themeFor(s.settings.shownAppearance()); own != nil {
+		th = *own
 	}
-	return theme.Default()
+	th.Size = th.Size.Fit(math.Ceil(th.Type.Body.Line))
+	return th
 }
 
 // barLines is a pane's bar of text (it grows, and is cut when it must be)

@@ -217,6 +217,13 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		if g {
 			code.OffsetY = v.pane.frac
 		}
+		code.Focused = v.focused()
+		if from, to, ok := v.file.doc.Selection(); ok {
+			ax, ay, a := v.cellOf(from)
+			if bx, by, b := v.cellOf(to); a && b { // all of it in view
+				code.SelStart, code.SelEnd = layout.Caret{X: ax, Y: ay}, layout.Caret{X: bx, Y: by}
+			}
+		}
 		if x, y, ok := v.caretCell(); ok && v.focused() {
 			code.Caret = &layout.Caret{X: x, Y: y}
 			if g {

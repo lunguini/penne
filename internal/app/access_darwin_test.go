@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -36,14 +37,18 @@ func TestFilesRowsSayWhatTheyAre(t *testing.T) {
 	s.gitStates = map[string]vcs.FileState{"cmd": vcs.FileModified, "cmd/demo": vcs.FileModified, "cmd/demo/main.go": vcs.FileModified, "README.md": vcs.FileUntracked}
 	nodes := accessTreeOf(t, s)
 	for id, want := range map[string]string{
-		"cmd":              "cmd: folder, open, has changes",
-		"cmd/demo":         "demo: folder, open, level 2, has changes",
-		"cmd/demo/main.go": "main.go: file, level 3, modified",
-		"docs":             "docs: folder, closed",
-		"README.md":        "README.md: file, new",
+		"cmd":              "cmd: folder, has changes 1 open",
+		"cmd/demo":         "demo: folder, has changes 2 open",
+		"cmd/demo/main.go": "main.go: file, modified 3 leaf",
+		"docs":             "docs: folder 1 closed",
+		"README.md":        "README.md: file, new 1 leaf",
 	} {
 		n := accessNamed(t, nodes, treeRowPrefix+id)
-		if got := n.Label + ": " + n.Value; got != want || n.Role != layout.AccessRow {
+		state := "leaf"
+		if n.Expandable {
+			state = map[bool]string{true: "open", false: "closed"}[n.Expanded]
+		}
+		if got := fmt.Sprintf("%s: %s %d %s", n.Label, n.Value, n.Level, state); got != want || n.Role != layout.AccessRow {
 			t.Errorf("%s says %q (role %d), want %q", id, got, n.Role, want)
 		}
 	}
