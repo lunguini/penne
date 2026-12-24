@@ -1,8 +1,10 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -280,5 +282,146 @@ func TestUpdateIsOffWithItsReason(t *testing.T) {
 			t.Errorf("%s: the reason is not on screen:\n%s", branch, text)
 		}
 		d.Send(key(flatte.KeyEscape))
+	}
+}
+
+// hookRepo has a staged change and a pre-commit hook that prints and fails.
+func hookRepo(t *testing.T, script string) string {
+	t.Helper()
+	root := commitRepo(t, map[string]string{"ip.go": "package ip\n\nfunc A() {}\n"}, map[string]string{"ip.go": "package ip\n\nfunc A() { b() }\n"})
+	gitIn(t, root, "add", "ip.go")
+	hook := filepath.Join(root, ".git", "hooks", "pre-commit")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+const failingHook = `i=1
+while [ $i -le 30 ]; do echo "check $i passed"; i=$((i+1)); done
+echo
+printf '\033[31mip.go:3:14: undefined: b\033[0m\n'
+printf '\tsee ip.go:1\n'
+echo "FAIL lint"
+exit 1
+`
+
+// commitFailedSnapshot is the Commit pane after a hook refused the commit,
+// its output open beside it.
+func commitFailedSnapshot(t *testing.T) *State {
+	t.Helper()
+	d := openWorkspace(t, hookRepo(t, failingHook), 120)
+	d.Resize(120, 40)
+	openCommitPane(t, d)
+	s := d.State()
+	typeText(d, "Call b")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModCtrl})
+	d.Settle()
+	waitFor(t, d, "the failure", func(s *State) bool { return s.commit.busy == "" && s.commit.failed != nil })
+	clickTarget(t, d, idCommitOutput)
+	return s
+}
+
+func TestFailingHookShowsItsEndAndAllOfItOpens(t *testing.T) {
+	t.Parallel()
+	for _, size := range []struct{ w, h int }{{160, 50}, {90, 24}} {
+		root := hookRepo(t, failingHook)
+		d := launch(t, root)
+		d.Resize(size.w, size.h)
+		openCommitPane(t, d)
+		s := d.State()
+		typeText(d, "Call b")
+		d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModCtrl})
+		d.Settle()
+		waitFor(t, d, "the failure", func(s *State) bool { return s.commit.busy == "" && s.commit.failed != nil })
+		check := func(what string) {
+			t.Helper()
+			text := frameText(d.Frame())
+			wants := []string{"Commit failed", "Output", "FAIL lint", "Staged", "Call b", "[ Commit ]", "Amend"}
+			if size.w > 100 {
+				wants = append(wants, "Show Output", "ip.go:3:14")
+			}
+			for _, want := range wants {
+				if !strings.Contains(text, want) {
+					t.Fatalf("%s at %dx%d: no %q:\n%s", what, size.w, size.h, want, text)
+				}
+			}
+			if strings.Contains(text, "check 1 passed") || len(s.failedShown()) > failedLines || strings.Contains(text, "\x1b[31m") {
+				t.Fatalf("%s: more than the end:\n%s", what, text)
+			}
+		}
+		check("after the commit")
+		typeText(d, " again") // a letter typed leaves it
+		if s.commit.failed == nil {
+			t.Fatal("typing took the output away")
+		}
+		if got := gitOut(t, root, "log", "--format=%s"); got != "init" {
+			t.Fatalf("log = %q", got)
+		}
+
+		clickTarget(t, d, idCommitOutput)
+		if s.shownOutput() == nil {
+			t.Fatalf("no output tab:\n%s", frameText(d.Frame()))
+		}
+		if text := frameText(d.Frame()); !strings.Contains(text, "Commit Output") || !strings.Contains(text, "check 1 passed") {
+			t.Fatalf("the tab at %dx%d lacks the start:\n%s", size.w, size.h, text)
+		}
+		d.Send(key(flatte.KeyEnd))
+		if text := frameText(d.Frame()); !strings.Contains(text, "FAIL lint") {
+			t.Fatalf("no end after End:\n%s", text)
+		}
+		// ↑ ↓ move by lines, ↩ opens the line's place.
+		p := s.shownOutput()
+		at := slices.IndexFunc(p.lines, func(l string) bool { return strings.HasPrefix(l, "ip.go:3:14") })
+		d.Send(key(flatte.KeyHome))
+		for range at {
+			d.Send(key(flatte.KeyDown))
+		}
+		if p.list.Cursor() != at || p.pos > at {
+			t.Fatalf("cursor %d from line %d, want %d", p.list.Cursor(), p.pos, at)
+		}
+		d.Send(key(flatte.KeyEnter))
+		d.Settle()
+		waitFor(t, d, "the place", func(s *State) bool {
+			f := s.currentFile()
+			return f.path == "ip.go" && f.ready() && f.doc.Cursor().Line == 2
+		})
+
+		// The command opens the tab again, where a press on a place opens it.
+		d.Send(flatte.MenuEvent{ID: mCommitOutput})
+		d.Settle()
+		d.Send(key(flatte.KeyEnd))
+		p = s.shownOutput()
+		line := slices.IndexFunc(p.lines, func(l string) bool { return strings.Contains(l, "see ip.go:1") })
+		if !strings.HasPrefix(p.lines[line], " ") {
+			t.Fatalf("the tab did not go to a stop: %q", p.lines[line])
+		}
+		clickTarget(t, d, outputLinkPrefix+strconv.Itoa(line)+":0")
+		d.Settle()
+		waitFor(t, d, "the pressed place", func(s *State) bool {
+			f := s.currentFile()
+			return f.path == "ip.go" && f.ready() && f.doc.Cursor().Line == 0
+		})
+
+		// The next commit takes it away.
+		if err := os.Remove(filepath.Join(root, ".git", "hooks", "pre-commit")); err != nil {
+			t.Fatal(err)
+		}
+		d.Send(flatte.MenuEvent{ID: mCommit})
+		d.Settle()
+		clickTarget(t, d, idCommitButton)
+		waitFor(t, d, "the commit", func(s *State) bool {
+			return s.commit.busy == "" && s.commit.failed == nil && s.notice == "Committed: Call b again"
+		})
+		if text := frameText(d.Frame()); strings.Contains(text, "Commit failed") {
+			t.Fatalf("still shown:\n%s", text)
+		}
+		d.Send(flatte.MenuEvent{ID: mCommitOutput})
+		if s.notice != "No commit has failed" {
+			t.Fatalf("notice %q", s.notice)
+		}
 	}
 }

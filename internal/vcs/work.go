@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -175,9 +176,25 @@ func Commit(ctx context.Context, dir, message string, amend bool) error {
 	if amend {
 		args = append(args, "--amend")
 	}
-	_, err = runBranchGitIn(ctx, 0, top, []byte(message), args...)
-	return err
+	out, err := runBranchGitIn(ctx, 0, top, []byte(message), args...)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	// A hook's output is on git's standard error; what git itself refuses
+	// (nothing to commit) it may print on the other.
+	said := err.Error()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && len(bytes.TrimSpace(out)) > 0 {
+		said = HideSecrets(strings.TrimSpace(string(out)))
+	}
+	return &CommitError{Output: said}
 }
+
+// CommitError is a commit git did not make: Output is all it and its hooks
+// printed.
+type CommitError struct{ Output string }
+
+func (e *CommitError) Error() string { return "Commit failed: " + Why(e.Output) }
 
 // Messages are the last n commit messages on HEAD, newest first (none
 // before the first commit).

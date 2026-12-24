@@ -198,6 +198,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = v.changesPage(v.shownChanges(), g, p)
 	case v.shownHistory() != nil:
 		content = s.historyPageAt(v, v.shownHistory(), g)
+	case v.shownOutput() != nil:
+		content = s.outputPageAt(v, v.shownOutput())
 	case v.shownMerge() != nil:
 		content = s.mergeBodyAt(v, v.shownMerge(), p)
 	case f.loading:

@@ -47,12 +47,16 @@ const (
 
 // commitState is the Commit pane.
 type commitState struct {
-	work         vcs.WorkTree
-	loaded       bool
-	reading      bool   // a read of the work tree is out (the status tick lets it land)
-	noRepo       bool   // the workspace is in no repository
-	busy         string // what git is doing for the pane ("": nothing)
-	err          string // what the last of it said, when it failed
+	work    vcs.WorkTree
+	loaded  bool
+	reading bool   // a read of the work tree is out (the status tick lets it land)
+	noRepo  bool   // the workspace is in no repository
+	busy    string // what git is doing for the pane ("": nothing)
+	err     string // what the last of it said, when it failed
+	// failed is what the last commit printed when git did not make it, in
+	// the repository at failedTop: it stays until the next one starts.
+	failed       []string
+	failedTop    string
 	rows         []commitRow
 	list         flatui.List
 	folded       map[vcs.Area]bool
@@ -325,7 +329,11 @@ func (s *State) commitRunAt(top, label string, work func(ctx context.Context, to
 			if s.root != root {
 				return
 			}
-			if err != nil {
+			var failed *vcs.CommitError
+			switch {
+			case errors.As(err, &failed):
+				s.commitFailed(top, failed.Output)
+			case err != nil:
 				c.err = err.Error()
 			}
 			s.loadWork(fx)
@@ -605,6 +613,9 @@ func (s *State) commitTracked(paths []string, saved bool, msg string, push bool,
 		label = "Amending…"
 	}
 	subject, _, _ := strings.Cut(msg, "\n")
+	if !s.gitBusy() {
+		c.failed = nil // the next commit starts
+	}
 	s.commitRun(label, func(ctx context.Context, top string) error {
 		if saved {
 			work, err := vcs.Work(ctx, top)
@@ -809,6 +820,8 @@ func (s *State) commitMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		s.confirmBranchAbort(fx)
 	case idCommitStash:
 		s.stashChanges(fx)
+	case idCommitOutput:
+		s.openOutput(fx)
 	default:
 		n, ok := strings.CutPrefix(m.Target, commitRowPrefix)
 		if !ok {

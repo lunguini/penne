@@ -178,6 +178,7 @@ const (
 	mSelectionHistory     = "git.historySelection"
 	mResolve              = "git.resolve"
 	mStash                = "git.stash"
+	mCommitOutput         = "git.commitOutput"
 	mQuit                 = "app.quit"
 	mReportIssue          = "help.reportIssue"
 	mPane1                = "view.pane1"
@@ -404,6 +405,7 @@ var commands = []command{
 	{id: mLocalSelectionHistory, label: "Show Local History for Selection"},
 	{id: mResolve, label: "Resolve Conflicts…"},
 	{id: mStash, label: "Stash Changes"},
+	{id: mCommitOutput, label: "Show Commit Output"},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
 	{id: mNewAgentWith, label: "New Agent Session With…"},

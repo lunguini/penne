@@ -722,6 +722,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.showLocalHistory(id == mLocalSelectionHistory, fx)
 	case mResolve:
 		s.resolveConflicts(fx)
+	case mCommitOutput:
+		if s.notice = s.whyNot(id); s.notice == "" {
+			s.openOutput(fx)
+		}
 	case mStash:
 		s.stashChanges(fx)
 	case mPush:

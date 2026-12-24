@@ -24,7 +24,9 @@ func (s *State) gitItems() []flatte.MenuItem {
 	branches := item(mBranches)
 	resolve := item(mResolve)
 	resolve.Disabled = none || s.branches.info.Operation == "" && !slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted })
-	items := []flatte.MenuItem{commit, item(mStash), resolve, {Separator: true}, item(mPush), item(mPull), item(mFetch), {Separator: true}}
+	output := item(mCommitOutput)
+	output.Disabled = s.commit.failed == nil
+	items := []flatte.MenuItem{commit, item(mStash), resolve, output, {Separator: true}, item(mPush), item(mPull), item(mFetch), {Separator: true}}
 	items = append(items, s.gitFileItems()...)
 	log := item(mGitLog)
 	log.Checked = s.gitLog.open

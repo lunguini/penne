@@ -145,6 +145,8 @@ func (s *State) whyNot(id string) string {
 		return "No location to go back to"
 	case id == mGoForward && !s.canEditMenu(id):
 		return "No location to go forward to"
+	case id == mCommitOutput && s.commit.failed == nil:
+		return "No commit has failed"
 	case s.focused() != PaneEditor:
 		return ""
 	}

@@ -100,6 +100,7 @@ func (s *State) dropFile(path string, fx flatte.Effects[State]) {
 		s.dropChanges(path, fx)
 		s.dropHistory(path)
 		s.dropMerge(path)
+		s.dropOutput(path)
 		return
 	}
 	if s.tabbed(path) {
@@ -387,6 +388,8 @@ func (s *State) tabIcon(t paneTab) layout.IconName {
 	switch {
 	case t.path == settingsTab:
 		return layout.IconGear
+	case t.path == outputTab:
+		return layout.IconTerminal
 	case strings.HasPrefix(t.path, historyPrefix+"\x01"), localDiffTab(t.path):
 		return layout.IconClock // Penne's kept versions, not version control's
 	case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix), strings.HasPrefix(t.path, historyPrefix), strings.HasPrefix(t.path, mergePrefix):
@@ -561,6 +564,9 @@ func (s *State) tabName(path string) string {
 func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	if path == settingsTab {
 		return "Settings"
+	}
+	if path == outputTab {
+		return "Commit Output"
 	}
 	if key, ok := diffOf(path); ok {
 		p, rev := splitDiffKey(key)

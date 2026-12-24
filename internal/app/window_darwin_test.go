@@ -984,6 +984,7 @@ func designSurfaces() []designSurface {
 			return d.State()
 		}},
 		{"commit", commitSnapshot},
+		{"commit-failed", commitFailedSnapshot},
 		{"agent-review", agentReviewSnapshot},
 		{"review-page", reviewPageSnapshot},
 		{"review-finds", reviewNeedlesSnapshot},
