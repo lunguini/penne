@@ -766,9 +766,9 @@ func branchActionIcon(kind string) layout.IconName {
 // branchRef is a choice's full ref, as the context menu's actions take it.
 func branchRef(choice branchChoice) string {
 	if choice.remote {
-		return "refs/remotes/" + choice.branch.Name
+		return refsRemote + choice.branch.Name
 	}
-	return "refs/heads/" + choice.branch.Name
+	return refsLocal + choice.branch.Name
 }
 
 func (s *State) branchNew(start string) {
@@ -826,9 +826,9 @@ func contextItems(items []branchMenuItem) []flatte.MenuItem {
 func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) {
 	switch kind {
 	case actBranchCheckout:
-		if ref, ok := strings.CutPrefix(arg, "refs/remotes/"); ok {
+		if ref, ok := strings.CutPrefix(arg, refsRemote); ok {
 			s.requestBranchCheckout(branchAction{kind: kind, name: ref, remote: true}, fx)
-		} else if name, ok := strings.CutPrefix(arg, "refs/heads/"); ok {
+		} else if name, ok := strings.CutPrefix(arg, refsLocal); ok {
 			s.requestBranchCheckout(branchAction{kind: kind, name: name}, fx)
 		}
 	case actBranchNew:

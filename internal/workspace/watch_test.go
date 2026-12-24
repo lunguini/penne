@@ -131,7 +131,7 @@ func TestWatchSnapshotChecksManyDirectoriesWithBoundedStatWork(t *testing.T) {
 	if len(snapshot.entries) != len(dirs)+1 || calls != 2*(len(dirs)+1) {
 		t.Fatalf("entries=%d stat calls=%d", len(snapshot.entries), calls)
 	}
-	if !WatchRootExists(snapshot) {
+	if WatchRootMissing(snapshot) {
 		t.Fatal("synthetic root was not found")
 	}
 }

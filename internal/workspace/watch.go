@@ -170,11 +170,6 @@ func WatchAfterScan(before, after DirSnapshot, started time.Time) DirSnapshot {
 	return after
 }
 
-// WatchRootExists reports whether the root currently names a directory.
-func WatchRootExists(snapshot DirSnapshot) bool {
-	return snapshot.rootStamp.Err == "" && snapshot.rootStamp.Exists && snapshot.rootStamp.Dir
-}
-
 // WatchRootMissing distinguishes a missing root from one stat could not read.
 func WatchRootMissing(snapshot DirSnapshot) bool {
 	return snapshot.rootStamp.Err == "" && (!snapshot.rootStamp.Exists || !snapshot.rootStamp.Dir)

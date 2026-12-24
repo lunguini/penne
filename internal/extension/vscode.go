@@ -28,7 +28,6 @@ type vscodePackage struct {
 	Publisher   string `json:"publisher"`
 	Description string `json:"description"`
 	Main        string `json:"main"`
-	Browser     string `json:"browser"`
 	Contributes struct {
 		Themes []struct {
 			ID, Label, Path string

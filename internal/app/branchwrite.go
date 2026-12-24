@@ -394,10 +394,7 @@ func (s *State) confirmBranchRebase(ref string, fx flatte.Effects[State]) {
 		return
 	}
 	current := s.branches.info.Branch
-	target, local := strings.CutPrefix(ref, "refs/heads/")
-	if !local {
-		target = strings.TrimPrefix(ref, "refs/remotes/")
-	}
+	target := shortRef(ref)
 	s.branchConfirm(fx, "branches.rebase", flatte.AlertDialog{
 		Title:   "Rebase " + current + " onto " + target + "?",
 		Message: "Rebasing can rewrite the current branch’s commit history.",

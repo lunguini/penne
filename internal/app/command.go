@@ -640,7 +640,7 @@ func lookReview(ctx context.Context, dir string, list func(context.Context, stri
 	// The later of the two when the local main branch is behind its remote.
 	if base, err := vcs.MergeBase(ctx, info.Top, "HEAD", info.Trunk...); err == nil && !strings.HasPrefix(base, info.Commit) {
 		l.base = base
-		l.trunk = strings.TrimPrefix(strings.TrimPrefix(info.Trunk[0], "refs/heads/"), "refs/remotes/")
+		l.trunk = shortRef(info.Trunk[0])
 	}
 	return l, nil
 }
