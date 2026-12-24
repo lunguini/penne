@@ -23,6 +23,7 @@ type diffRows struct {
 	dc       diffColors
 	w, gw    int
 	accepted [2]map[int]bool // an agent review's accepted lines, left and right (agentreview.go)
+	current  [2]lineRun      // the current change's lines (diffstep.go)
 }
 
 // note is a note row (at index at of the rows), underlined while hovered
@@ -152,6 +153,9 @@ func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 	picked := d.dv.picked(right, i) || d.dv.chose(right, i)
 	if !picked && d.accepted[side][i] {
 		return d.gutter(bg).Foreground(d.p.Success).Render("✓")
+	}
+	if !picked && d.current[side].has(i) { // stepped to, with other lines picked by hand
+		return d.gutter(bg).Foreground(d.p.Info).Render("▏")
 	}
 	if !picked {
 		return d.gutter(bg).Render(" ")

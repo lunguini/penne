@@ -50,7 +50,7 @@ func (dv *diffView) pickCount() int { return len(dv.pickA) + len(dv.pickB) }
 
 // clearPicks drops the picked lines: the comparison they were made on is
 // gone.
-func (dv *diffView) clearPicks() { dv.pickA, dv.pickB = nil, nil }
+func (dv *diffView) clearPicks() { dv.pickA, dv.pickB, dv.stepped = nil, nil, false }
 
 // unpicked is the working side with the picked changes taken back out:
 // the lines a Reject, a Revert or an Unstage of them leaves.
@@ -180,6 +180,8 @@ func (s *State) stageClick(dv *diffView, y float64, clicks int) bool {
 	case diff.Removed, diff.Added, diff.Changed:
 		dv.chosen, dv.remark = nil, ""
 		dv.pickRow(rows[i], clicks == 2 || dv.reviewing()) // a review picks whole changes
+		dv.stepped = false
+		dv.setCurrent(dv.hunkAt(dv.hunks(), rows[i]))
 		return true
 	}
 	return false
@@ -351,10 +353,9 @@ func (s *State) reloadStagingDiffs(top string, fx flatte.Effects[State]) {
 		if !dv.staging() || dv.loading || !inTree(onDisk(s.root, dv.path), top) {
 			continue
 		}
-		pos := dv.pos
 		s.loadDiff(dv.path, dv.rev, fx)
 		if fresh := s.diffs[key]; fresh != nil {
-			fresh.pos = pos
+			fresh.pos, fresh.at, fresh.atKey, fresh.stepped = dv.pos, dv.at, dv.atKey, dv.stepped
 		}
 	}
 }

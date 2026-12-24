@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
-
-	"github.com/lunguini/penne/internal/diff"
 )
 
 // Every command is one, every chord parses, and no chord is two commands'
@@ -219,17 +217,16 @@ func TestShortcutTakesAChordWhereItsScopeSays(t *testing.T) {
 	d := openWorkspace(t, root, 140)
 	dv := openForDiff(t, d, "a.txt")
 	s := d.State()
-	stops := diff.Changes(s.diffRows(dv))
 	s.focus.Select(int(PaneTree))
 	d.Send(key(flatte.KeyF7))
 	d.Settle()
-	if dv.pos != float64(max(stops[0]-diffContext, 0)) {
-		t.Fatalf("F7 from the files stepped to row %v", dv.pos)
+	if dv.at != 0 {
+		t.Fatalf("F7 from the files stepped to change %d", dv.at)
 	}
 	s.focus.Select(int(PaneEditor))
 	d.Send(key(flatte.KeyF7))
-	if dv.pos != float64(stops[1]-diffContext) {
-		t.Fatalf("F7 from the editor: row %v, want %d", dv.pos, stops[1]-diffContext)
+	if dv.at != 1 {
+		t.Fatalf("F7 from the editor: change %d", dv.at)
 	}
 	s.focus.Select(int(PaneTree))
 	d.Send(showChangesKey) // Show File (⇧⌘D again: the menu's)
