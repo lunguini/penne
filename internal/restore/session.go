@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lunguini/penne/internal/agent"
 )
 
 // Checkpoint tracks what this running instance last saw or saved. An idle
@@ -69,6 +71,7 @@ func mergeSnapshot(base, stored, next snapshot) (snapshot, error) {
 		workspace: mergeValue(baseWorkspace, storedWorkspace, nextWorkspace),
 	}
 	merged.workspace.Bookmarks = mergeBookmarks(base.workspace.Bookmarks, stored.workspace.Bookmarks, next.workspace.Bookmarks)
+	merged.workspace.keepRounds(storedWorkspace)
 	merged.drafts = maps.Clone(stored.drafts)
 	paths := maps.Clone(base.drafts)
 	if paths == nil {
@@ -95,6 +98,35 @@ func mergeSnapshot(base, stored, next snapshot) (snapshot, error) {
 		}
 	}
 	return merged, nil
+}
+
+// keepRounds takes the rounds that began later in stored, each with what was
+// seen when it did: a window that did not see one begin has older marks.
+func (w *Workspace) keepRounds(stored Workspace) {
+	for id, r := range stored.Rounds {
+		if ours, ok := w.Rounds[id]; ok && !r.At.After(ours.At) {
+			continue
+		}
+		if !slices.ContainsFunc(w.Sessions, func(s agent.Session) bool { return s.ID == id }) {
+			continue // forgotten here
+		}
+		rounds, looked := maps.Clone(w.Rounds), maps.Clone(w.Looked)
+		if rounds == nil {
+			rounds = map[string]Round{}
+		}
+		if looked == nil {
+			looked = map[string]string{}
+		}
+		rounds[id] = r
+		its := func(key, _ string) bool { return strings.HasPrefix(key, id+"\x00") }
+		maps.DeleteFunc(looked, its)
+		for key, seen := range stored.Looked {
+			if its(key, seen) {
+				looked[key] = seen
+			}
+		}
+		w.Rounds, w.Looked = rounds, looked
+	}
 }
 
 func mergeBookmarks(base, stored, next []Bookmark) []Bookmark {

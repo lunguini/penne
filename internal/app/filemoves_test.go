@@ -350,6 +350,7 @@ var pathsHeld = map[string]string{
 	"restore.Comment.Path":           "comments",
 	"restore.Mistake.Path":           "second opinions",
 	"app.agentState.asking":          "by a review's ID, no path",
+	"app.agentState.rounds":          "by a review's ID, no path",
 	"app.languageState.docs":         "language servers' documents",
 	"app.State.emptyDirs":            "Files",
 	"app.folder.path":                "Files",

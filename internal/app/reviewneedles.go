@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -379,7 +380,7 @@ func (s *State) needlesChanged(review string) {
 				f.asked = append(f.asked, *at)
 			}
 		}
-		cl.arrange()
+		s.arrange(cl)
 	}
 	for _, dv := range s.diffs {
 		if dv.review == review {
@@ -794,20 +795,29 @@ func (s *State) undoReviewed(fx flatte.Effects[State]) {
 	}
 }
 
-// keepPagePlace runs fn, which changes the rows above cl's files, and
-// scrolls so that files the user has scrolled to stay where they are.
+// keepPagePlace runs fn, which changes the rows of cl's page, and scrolls so
+// that the file at the top of the view, when the user has scrolled to the
+// files, stays where it is.
 func (s *State) keepPagePlace(cl *changeList, fn func()) {
-	first := func() int { return cl.lineOf(slices.IndexFunc(cl.items, changeItem.isFile)) }
+	first := slices.IndexFunc(cl.items, changeItem.isFile)
 	_, above, _ := s.briefSpan(idBrief)
-	if s.shownChanges() != cl || !slices.ContainsFunc(cl.items, changeItem.isFile) || cl.scroll.at <= above+float64(first()) {
+	if s.shownChanges() != cl || first < 0 || cl.scroll.at <= above+float64(cl.lineOf(first)) {
 		fn()
 		return
 	}
 	_, content := s.glideLines(idChangesView, idChangesContent)
-	per, was := max((content-above)/float64(max(cl.lineOf(len(cl.items)), 1)), 1), first()
+	per := max((content-above)/float64(max(cl.lineOf(len(cl.items)), 1)), 1)
+	at := first + sort.Search(len(cl.items)-first, func(i int) bool { return above+float64(cl.lineOf(first+i))*per >= cl.scroll.at })
+	for at = min(at, len(cl.items)-1); !cl.items[at].isFile(); at-- { // the first file is one
+	}
+	path, was, wasFirst := cl.items[at].path, cl.lineOf(at), cl.lineOf(first)
 	fn()
-	if slices.ContainsFunc(cl.items, changeItem.isFile) {
-		cl.scroll.at = max(cl.scroll.at+float64(first()-was)*per, 0)
+	now := slices.IndexFunc(cl.items, func(it changeItem) bool { return it.isFile() && it.path == path })
+	if now < 0 { // it went: the files as a whole stay
+		was, now = wasFirst, slices.IndexFunc(cl.items, changeItem.isFile)
+	}
+	if now >= 0 {
+		cl.scroll.at = max(cl.scroll.at+float64(cl.lineOf(now)-was)*per, 0)
 	}
 }
 

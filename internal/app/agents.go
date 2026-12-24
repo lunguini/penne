@@ -41,11 +41,12 @@ type agentState struct {
 	// accepted is the changes marked reviewed in each session's review of
 	// a file (session, NUL, diff path), by hunkKey (agentreview.go).
 	accepted map[string]map[string]bool
-	looks    map[string]*fileLook // what was seen of each file, by the same keys (reviewnew.go)
-	shownNew map[string]bool      // the new changes the walk went to, by those keys and theirs
-	marked   []reviewMark         // what Undo takes back in a review, the last at the end (reviewneedles.go)
-	comments []restore.Comment    // the user's on sessions' changes, in the order written (comments.go)
-	messages []restore.Message    // of comments, reworded and not sent (commentsend.go)
+	looks    map[string]*fileLook     // what was seen of each file, by the same keys (reviewnew.go)
+	shownNew map[string]bool          // the new changes the walk went to, by those keys and theirs
+	rounds   map[string]restore.Round // the later rounds of sessions' reviews, by session (reviewround.go)
+	marked   []reviewMark             // what Undo takes back in a review, the last at the end (reviewneedles.go)
+	comments []restore.Comment        // the user's on sessions' changes, in the order written (comments.go)
+	messages []restore.Message        // of comments, reworded and not sent (commentsend.go)
 	// What agents asked to check a review said (opinion.go), a count of its
 	// changes, and who is asked now or failed, by review.
 	opinions    []restore.Opinion
@@ -201,7 +202,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	if sess := s.agents.sessions[id]; sess != nil {
 		was, files, first = sess.Cwd, len(sess.Files), !sess.Reported
 	}
-	live := s.liveTerminals()
+	live, asked := s.liveTerminals(), s.lastAsk(id)
 	s.agents.sessions.Apply(e)
 	if s.agents.sessions[id] == nil {
 		s.forgetReviewOf(id) // ended with nothing to show
@@ -222,6 +223,8 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	if sess.Root == "" {
 		sess.Root = s.rootAbs()
 	}
+	s.followAsks(id, asked, fx)
+	s.followWork(id)
 	switch e.Name {
 	case "PostToolUse", "Stop", "SessionEnd":
 		s.refreshChanges(sess.Cwd, fx)

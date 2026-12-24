@@ -67,7 +67,7 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 	}
 	w.Branches = s.keptBranches()
 	w.Reviewed, w.Comments = s.keptReviews(w.Sessions), s.keptComments(w.Sessions)
-	w.Looked = s.keptLooks(w.Sessions)
+	w.Looked, w.Rounds = s.keptLooks(w.Sessions), s.keptRounds(w.Sessions)
 	w.Messages = s.keptMessages(w.Sessions)
 	w.Opinions = s.keptOpinions(w.Sessions)
 	s.snapshotProjects(&w)

@@ -386,7 +386,7 @@ func (s *State) listComments(session string) {
 		for _, c := range comments {
 			cl.noted = append(cl.noted, c.ID)
 		}
-		cl.arrange()
+		s.arrange(cl)
 	}
 }
 
