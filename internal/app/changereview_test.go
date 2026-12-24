@@ -16,6 +16,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/semdiff"
+	"github.com/lunguini/penne/internal/testfile"
 )
 
 // The review fixture: aa.go only formatted, b.go edited and formatted
@@ -564,7 +565,7 @@ func TestIsTestFile(t *testing.T) {
 		"a_test.go": true, "x/testdata/a.golden": true, "web/a.test.tsx": true, "test_a.py": true, "src/test/java/A.java": true, "ATest.java": true, "a_spec.rb": true,
 		"testing.go": false, "a.go": false, "contest.py": false, "latest.ts": false, "internal/test/a.go": false, "testdata": false,
 	} {
-		if got := isTestFile(path); got != want {
+		if got := testfile.IsTestFile(path); got != want {
 			t.Errorf("%s: %v", path, got)
 		}
 	}

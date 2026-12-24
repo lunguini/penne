@@ -10,6 +10,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/semdiff"
+	"github.com/lunguini/penne/internal/testfile"
 )
 
 // An agent session's list of changes is a review: what needs judgement
@@ -121,7 +122,7 @@ func (cl *changeList) arrange() {
 		switch review := cl.reviewOf(i); {
 		case grouped && review != nil && review.mechanical():
 			mechanical = append(mechanical, it)
-		case grouped && isTestFile(r.Path):
+		case grouped && testfile.IsTestFile(r.Path):
 			tests = append(tests, it)
 		default:
 			judge = append(judge, it)

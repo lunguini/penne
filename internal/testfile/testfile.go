@@ -1,4 +1,5 @@
-package app
+// Package testfile recognizes source files used as tests and test data.
+package testfile
 
 import (
 	"path"
@@ -6,9 +7,7 @@ import (
 	"strings"
 )
 
-// testNames are how languages name their test files, by extension: patterns
-// (path.Match) of the file's name.
-var testNames = map[string][]string{
+var names = map[string][]string{
 	".go":    {"*_test.go"},
 	".py":    {"test_*.py", "*_test.py", "conftest.py"},
 	".js":    {"*.test.js", "*.spec.js"},
@@ -30,19 +29,23 @@ var testNames = map[string][]string{
 	".cpp":   {"*_test.cpp", "*_unittest.cpp"},
 }
 
-// testFolders hold tests and what they read, whatever the files are called.
-var testFolders = []string{"testdata", "tests", "__tests__", "__snapshots__"}
+var folders = []string{"testdata", "tests", "__tests__", "__snapshots__"}
 
-// isTestFile reports whether the file at p (slash-separated) is a test, or
-// a test's data.
-func isTestFile(p string) bool {
+// IsTestFile reports whether the slash-separated path names a test or test data.
+func IsTestFile(p string) bool {
 	dir, name := path.Split(p)
-	folders := strings.Split(dir, "/")
-	if slices.ContainsFunc(folders, func(f string) bool { return slices.Contains(testFolders, f) }) || strings.Contains("/"+dir, "/src/test/") {
+	for _, folder := range strings.Split(dir, "/") {
+		if slices.Contains(folders, folder) {
+			return true
+		}
+	}
+	if strings.Contains("/"+dir, "/src/test/") {
 		return true
 	}
-	return slices.ContainsFunc(testNames[path.Ext(name)], func(pattern string) bool {
-		ok, _ := path.Match(pattern, name)
-		return ok
-	})
+	for _, pattern := range names[path.Ext(name)] {
+		if ok, _ := path.Match(pattern, name); ok {
+			return true
+		}
+	}
+	return false
 }
