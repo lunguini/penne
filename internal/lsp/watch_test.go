@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"sync"
 	"testing"
 
 	"go.lsp.dev/protocol"
@@ -147,34 +149,69 @@ func TestABurstOfFileChangesIsOneNotification(t *testing.T) {
 	testwait.Recv(t, service.Done(), "the service to stop")
 }
 
-// A request made after a file was told to have changed is answered once the
-// server has heard of it.
+// sent is a server's process that notes the methods written to it, in order.
+type sent struct {
+	Process
+	mu      sync.Mutex
+	methods []string
+}
+
+var methodSent = regexp.MustCompile(`"method":"([^"]+)"`)
+
+func (s *sent) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	for _, m := range methodSent.FindAllSubmatch(p, -1) {
+		s.methods = append(s.methods, string(m[1]))
+	}
+	s.mu.Unlock()
+	return s.Process.Write(p)
+}
+
+// A request made after a file was told to have changed is sent once the server
+// was told of it. (Sent, not handled: the fake server handles what it has read
+// all at once.)
 func TestRequestsWaitForTheFilesToldBefore(t *testing.T) {
 	t.Parallel()
 	fake := lsptest.New()
 	fake.Watch = []string{"**/*.go"}
 	fake.Hovers = true
-	var told []int
 	fake.Hover = func(context.Context, *protocol.HoverParams) (*protocol.Hover, error) {
-		told = append(told, len(fake.Messages("workspace/didChangeWatchedFiles")))
 		return &protocol.Hover{Contents: protocol.String("x")}, nil
 	}
 	root := t.TempDir()
-	service := NewService(Server{Command: "x"}, root, func(string, []string, string) (Process, error) { return fake.Start("", nil, "") })
+	wire := &sent{}
+	service := NewService(Server{Command: "x"}, root, func(string, []string, string) (Process, error) {
+		p, err := fake.Start("", nil, "")
+		wire.Process = p
+		return wire, err
+	})
 	events := make(chan Event, 64)
 	go service.Run(t.Context(), func(e Event) { events <- e })
 	waitEvent(t, events, EventReady)
 	fake.WaitFor(t, "registered", 1)
 	doc := string(uri.File(filepath.Join(root, "open.go")))
 	service.Sync(doc, "go", buffer.New([]string{"package a"}), 1)
-	for i := range 50 {
+	for range 50 {
 		service.FilesChanged([]FileChange{{filepath.Join(root, "a.go"), FileChanged}})
 		if _, err := service.Hover(t.Context(), PositionQuery{URI: doc, Version: 1}); err != nil {
 			t.Fatal(err)
 		}
-		if told[i] != i+1 {
-			t.Fatalf("request %d: the server had heard of %d changes", i+1, told[i])
+	}
+	wire.mu.Lock()
+	told, asked := 0, 0
+	for _, m := range wire.methods {
+		switch m {
+		case "workspace/didChangeWatchedFiles":
+			told++
+		case "textDocument/hover":
+			if asked++; told < asked {
+				t.Errorf("request %d: the server was told of %d changes", asked, told)
+			}
 		}
+	}
+	wire.mu.Unlock()
+	if asked != 50 {
+		t.Errorf("%d requests seen, want 50", asked)
 	}
 	service.FilesChanged([]FileChange{{filepath.Join(root, "a.txt"), FileChanged}}) // not asked for: nothing to wait for
 	if _, err := service.Hover(t.Context(), PositionQuery{URI: doc, Version: 1}); err != nil {
