@@ -207,6 +207,9 @@ type Editor struct {
 	FinalNewline           bool `json:"insertFinalNewline,omitempty"`
 	// AutoSave is AutoSaveDelay or AutoSaveFocus, or "" for off.
 	AutoSave string `json:"autoSave,omitempty"`
+	// DiskChanges is what a tab without unsaved edits does when its file
+	// changes on disk: "" asks, DiskChangesFollow shows the new version.
+	DiskChanges string `json:"diskChanges,omitempty"`
 	// Suggest is when suggestions open: "" as a word (or a source's
 	// trigger character) is typed, or SuggestAsked only when asked
 	// (Trigger Suggestion).

@@ -107,6 +107,7 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 		{"editor", keyIndentGuides, setPrefix + keyIndentGuides, func(c config.Settings) bool { return c.Editor.NoIndentGuides }},
 		{"editor", keyFormatOnSave, setPrefix + keyFormatOnSave, func(c config.Settings) bool { return c.Editor.FormatOnSave }},
 		{"editor", keyAutoSave, kit.OptionID(setPrefix+keyAutoSave, 2), func(c config.Settings) bool { return c.Editor.AutoSave == config.AutoSaveFocus }},
+		{"editor", keyDiskChanges, kit.OptionID(setPrefix+keyDiskChanges, 1), func(c config.Settings) bool { return c.Editor.DiskChanges == config.DiskChangesFollow }},
 		{"editor", keySuggest, kit.OptionID(setPrefix+keySuggest, 1), func(c config.Settings) bool { return c.Editor.Suggest == config.SuggestAsked }},
 		{"editor", keySuggestAccept, kit.OptionID(setPrefix+keySuggestAccept, 1), func(c config.Settings) bool { return c.Editor.SuggestAccept == config.SuggestAcceptTab }},
 		{"editor", keyPreviewRename, kit.OptionID(setPrefix+keyPreviewRename, 1), func(c config.Settings) bool { return c.Editor.PreviewRename == config.RenamePreviewAlways }},

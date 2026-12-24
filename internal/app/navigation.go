@@ -59,6 +59,7 @@ type navigationTarget struct {
 	text     string
 	bookmark string
 	label    string // what a place that is not a line of a file is called
+	onDisk   bool   // line is one of the file on disk (place.onDisk)
 }
 
 type navigationRow struct {
@@ -186,6 +187,9 @@ func (s *State) noServerFor(r placeRequest, at buffer.Pos, word string, fx flatt
 		return
 	}
 	s.notice = r.action + " needs an active language server"
+	if f := s.currentFile().openFile; f.stale() {
+		s.notice = baseName(f.path) + " changed on disk: choose its version first"
+	}
 }
 
 func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigationTarget, fx flatte.Effects[State]) {
@@ -291,7 +295,9 @@ func (s *State) navigationSources() map[string]buffer.Text {
 		if !filepath.IsAbs(absolute) {
 			absolute = filepath.Join(s.rootAbs(), filepath.FromSlash(absolute))
 		}
-		sources[filepath.Clean(absolute)] = f.doc.Text()
+		if text, disk := f.serverText(); !f.stale() || disk != nil {
+			sources[filepath.Clean(absolute)] = text
+		}
 	}
 	return sources
 }
@@ -364,7 +370,7 @@ func locateTargets(ctx context.Context, root string, locations []lsp.Location, s
 			if line != "" {
 				col = lsp.ByteColumn(line, loc.character)
 			}
-			out[i] = navigationTarget{path: loc.path, line: loc.line, col: col, text: line}
+			out[i] = navigationTarget{path: loc.path, line: loc.line, col: col, text: line, onDisk: true}
 		}
 	}
 	return out
@@ -640,7 +646,7 @@ func (s *State) openNavigationIndex(index int, fx flatte.Effects[State]) {
 
 func (s *State) openNavigationTarget(target navigationTarget, fx flatte.Effects[State]) {
 	s.closeNavigation()
-	s.openAt(place{path: target.path, line: target.line + 1, col: target.col + 1}, fx)
+	s.openAt(place{path: target.path, line: target.line + 1, col: target.col + 1, onDisk: target.onDisk}, fx)
 }
 
 // showRecentLocations lists where the caret was, the newest first: where

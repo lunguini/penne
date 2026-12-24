@@ -169,6 +169,8 @@ type State struct {
 	pane           int
 	lastEditorView int
 	lastEditorPath string
+	followed       map[string]bool    // the files the status bar says were updated from disk
+	followedNote   string             // as it says so (noteFollowed)
 	focusAt        focusSpot          // where the keyboard was after the last event
 	cameFrom       map[Pane]focusSpot // where it came to each area from (noteFocus)
 	splits         splitBox
@@ -547,6 +549,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
 	defer s.followTouches()                                     // Files marks the selected agent's files as they change
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
+	defer s.holdStale()                                         // but first, what was said of a text the disk has replaced
 	defer s.syncBlame(fx)                                       // blame is asked for the files that show it
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	defer s.syncLogTree()                                       // the Git Log's branches, and the sessions on them

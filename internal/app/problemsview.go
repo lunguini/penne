@@ -481,7 +481,7 @@ func (s *State) openProblem(row problemRow, focus bool, fx flatte.Effects[State]
 		}
 		p = ps[0]
 	}
-	s.openAt(place{path: p.path, line: p.line + 1, col: p.from + 1, utf16: p.utf16}, fx)
+	s.openAt(place{path: p.path, line: p.line + 1, col: p.from + 1, utf16: p.utf16, onDisk: p.utf16}, fx)
 	if focus {
 		s.focus.Select(int(PaneEditor))
 	} else {

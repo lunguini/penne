@@ -34,6 +34,7 @@ const (
 	InlayOff         = "off"
 	MarkdownFontCode = "code"
 
+	DiskChangesFollow = "follow"
 	BreadcrumbsBottom = "bottom"
 	BreadcrumbsOff    = "off"
 	StickyThree       = "3"
