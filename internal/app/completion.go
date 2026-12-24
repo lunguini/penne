@@ -739,8 +739,8 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 	word := 0
 	if f := s.currentFile(); f.ready() {
 		cur := f.doc.Cursor()
-		word = f.doc.Tabs().DisplayCol(v.lineText(cur.Line), v.toDisp(cur.Line, cur.Col)) -
-			f.doc.Tabs().DisplayCol(v.lineText(cur.Line), v.toDisp(cur.Line, c.start.Col))
+		word = v.displayCol(cur) -
+			v.displayCol(buffer.Pos{Line: cur.Line, Col: c.start.Col})
 	}
 	// The list's labels line up with the word: its border, the list's
 	// inset, a row's padding and the kind's mark go before it.

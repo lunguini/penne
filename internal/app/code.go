@@ -83,6 +83,22 @@ type underline struct {
 	severity lsp.Severity
 }
 
+// partSlack is how many columns past the pane's edge are drawn of a line
+// shown in part: the pane may be wider in this frame than in the last.
+const partSlack = 256
+
+// linePart is the part of line i to draw, bytes from to to, the first at
+// display column col: the columns in view of a long line, else all of it.
+func (v paneView) linePart(i int) (from, to, col int) {
+	d := v.file.doc
+	n := len(d.Line(i))
+	if n < editor.LongLine || v.softWrap() || !v.shownAsSource(i) {
+		return 0, n, 0
+	}
+	from = d.ByteAtCol(i, v.pane.left)
+	return from, d.ByteAtCol(i, v.pane.left+v.textCols()+partSlack), d.DisplayColAt(i, from)
+}
+
 // lineSelections maps each visible line to its lineSel. Selections are in
 // text order, so one pass covers them all.
 func (v paneView) lineSelections(first, end int, withCarets bool) map[int]lineSel {
@@ -91,9 +107,20 @@ func (v paneView) lineSelections(first, end int, withCarets bool) map[int]lineSe
 	if v.index == s.pane && s.find.open && s.find.key.path == v.file.path {
 		ms := s.find.matches
 		lo := sort.Search(len(ms), func(i int) bool { return ms[i].From.Line >= first })
-		for _, m := range ms[lo:] {
-			if m.From.Line >= end {
-				break
+		line, from, to := -1, 0, 0
+		for k := lo; k < len(ms) && ms[k].From.Line < end; k++ {
+			m := ms[k]
+			if m.From.Line != line {
+				line = m.From.Line
+				from, to, _ = v.linePart(line)
+			}
+			if m.To.Col < from { // a long line's matches out of view are not gone through
+				k += sort.Search(len(ms)-k, func(j int) bool { m := ms[k+j]; return m.From.Line > line || m.To.Col >= from }) - 1
+				continue
+			}
+			if m.From.Col > to {
+				k += sort.Search(len(ms)-k, func(j int) bool { return ms[k+j].From.Line > line }) - 1
+				continue
 			}
 			ls := out[m.From.Line]
 			ls.marks = append(ls.marks, [2]int{m.From.Col, m.To.Col})
@@ -225,11 +252,15 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 	out := make([]string, 0, len(lines))
 	var scales []float64
 	for _, i := range lines {
+		from, to, col := v.linePart(i)
+		n := len(f.doc.Line(i))
 		var spans []syntax.Span
-		if f.colors != nil {
-			spans = f.colors.Line(i)
+		if n <= largeLineChars { // past that, plain
+			if f.colors != nil {
+				spans = f.colors.Line(i)
+			}
+			spans = v.file.tokens.over(spans, i) // the server's kinds win where it has them
 		}
-		spans = v.file.tokens.over(spans, i) // the server's kinds win where it has them
 		gst, lst := pal.gutter, st
 		if i == cursorLine {
 			gst = pal.gutterCur
@@ -244,12 +275,17 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 		if blank := len(sel.guides) > 0 && strings.TrimSpace(f.doc.Line(i)) == "" && len(sel.ranges) == 0 && len(sel.carets) == 0 && !sel.eol; blank {
 			text = shiftCells(blankGuides(sel.guides, lst), f.left)
 		} else {
-			text = shiftCells(v.content(i, livemd.Display{}, 0, -1, 0, spans, sel, lst, &lp), f.left)
+			if !v.shownAsSource(i) {
+				to = -1 // all of the line as shown
+			}
+			text = shiftCells(v.content(i, livemd.Display{}, from, to, col, spans, sel, lst, &lp), f.left-col)
 		}
-		if _, folded := f.doc.FoldAt(i); folded {
-			text += muted.Render(" ⋯") // the fold's hidden lines
+		if to < 0 || to == n { // the line's end is drawn
+			if _, folded := f.doc.FoldAt(i); folded {
+				text += muted.Render(" ⋯") // the fold's hidden lines
+			}
+			text += v.lineBlameHint(i, p)
 		}
-		text += v.lineBlameHint(i, p)
 		if scale := v.lineScale(i); scale != 1 {
 			for len(scales) < len(out) {
 				scales = append(scales, 1)

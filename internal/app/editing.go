@@ -577,7 +577,7 @@ func (s *State) posAt(x, y int) buffer.Pos {
 	if g := s.gutterCols(f.doc.Lines()); x >= g {
 		dc = x - g + f.left
 	}
-	return buffer.Pos{Line: line, Col: v.toSrc(line, f.doc.Tabs().ColAt(v.lineText(line), dc))}
+	return buffer.Pos{Line: line, Col: v.atDisplayCol(line, dc)}
 }
 
 func (s *State) clickCodeAt(m flatte.MouseEvent, x, y int, fx flatte.Effects[State]) {

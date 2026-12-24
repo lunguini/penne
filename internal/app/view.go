@@ -268,7 +268,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	var caret []layout.Run
 	if f := s.currentFile(); f.ready() {
 		c := f.doc.Cursor()
-		caret = []layout.Run{{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle}}
+		caret = []layout.Run{{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.DisplayColAt(c.Line, c.Col)+1), Style: subtle}}
 		switch {
 		case f.saving || f.formatting:
 			news = append(news, []layout.Run{{Text: "Saving…", Style: subtle}})

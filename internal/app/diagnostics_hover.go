@@ -146,8 +146,7 @@ func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State])
 	anchorCol := p.Col
 	if x < s.gutterCols(f.doc.Lines()) {
 		v := s.paneView(s.pane)
-		display := f.doc.Tabs().ColAt(v.lineText(p.Line), s.activePane().left)
-		anchorCol = v.toSrc(p.Line, display)
+		anchorCol = v.atDisplayCol(p.Line, s.activePane().left)
 	}
 	s.diagnosticHover = diagnosticHoverState{
 		scope: scope, file: f, pane: s.pane, line: p.Line,

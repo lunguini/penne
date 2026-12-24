@@ -57,6 +57,9 @@ type docCore struct {
 	nextID     uint64 // version ids are never reused, so undo can restore one
 	saved      uint64
 	pending    *TextChange // since TakeChange
+
+	columns  map[int]*lineColumns // long lines' display columns (columns.go)
+	measured int
 }
 
 // Doc is an open document. The zero Doc is not ready; use New. View 0 is the
@@ -379,8 +382,8 @@ func (d *View) add(s Sel) {
 // at its display column, as the new primary. ok is false past the text.
 func (d *View) AddCursorVertical(n int) bool {
 	return d.AddCursorVerticalBy(n,
-		func(p buffer.Pos) int { return d.tabs.DisplayCol(d.text.Line(p.Line), p.Col) },
-		func(line, x int) buffer.Pos { return buffer.Pos{Line: line, Col: d.tabs.ColAt(d.text.Line(line), x)} })
+		func(p buffer.Pos) int { return d.DisplayColAt(p.Line, p.Col) },
+		func(line, x int) buffer.Pos { return buffer.Pos{Line: line, Col: d.ByteAtCol(line, x)} })
 }
 
 // AddCursorVerticalBy is AddCursorVertical in a view's columns, as
@@ -922,7 +925,7 @@ func (d *View) before(p buffer.Pos, n int) buffer.Pos {
 func (d *View) InsertSpacesToTab() Edit {
 	cs, _ := d.each(func(sel Sel) change {
 		from, to := sel.Range()
-		col, tw := d.tabs.DisplayCol(d.text.Line(from.Line), from.Col), d.tabs.Width()
+		col, tw := d.DisplayColAt(from.Line, from.Col), d.tabs.Width()
 		return change{from: from, to: to, s: strings.Repeat(" ", tw-col%tw)}
 	})
 	return d.apply(cs, groupType)
@@ -1165,7 +1168,7 @@ func (d *View) WordRight(extend bool) {
 // last line it goes to that line's start or end.
 func (d *View) Vertical(n int, extend bool) {
 	d.VerticalBy(n, extend,
-		func(p buffer.Pos) int { return d.tabs.DisplayCol(d.text.Line(p.Line), p.Col) },
+		func(p buffer.Pos) int { return d.DisplayColAt(p.Line, p.Col) },
 		func(p buffer.Pos, n, x int) buffer.Pos {
 			target := p.Line + n
 			switch {
@@ -1175,7 +1178,7 @@ func (d *View) Vertical(n int, extend bool) {
 				last := d.text.Lines() - 1
 				return buffer.Pos{Line: last, Col: len(d.text.Line(last))}
 			}
-			return buffer.Pos{Line: target, Col: d.tabs.ColAt(d.text.Line(target), x)}
+			return buffer.Pos{Line: target, Col: d.ByteAtCol(target, x)}
 		})
 }
 

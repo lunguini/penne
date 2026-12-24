@@ -398,6 +398,23 @@ func (v paneView) toSrc(i, disp int) int {
 	return disp
 }
 
+// displayCol is p's display column in its line as shown; atDisplayCol is the
+// place on line i nearest display column dc without passing it. A long line
+// of source is not read from its start (editor.Doc.DisplayColAt).
+func (v paneView) displayCol(p buffer.Pos) int {
+	if v.shownAsSource(p.Line) {
+		return v.file.doc.DisplayColAt(p.Line, p.Col)
+	}
+	return v.file.doc.Tabs().DisplayCol(v.lineText(p.Line), v.toDisp(p.Line, p.Col))
+}
+
+func (v paneView) atDisplayCol(i, dc int) int {
+	if v.shownAsSource(i) {
+		return v.file.doc.ByteAtCol(i, dc)
+	}
+	return v.toSrc(i, v.file.doc.Tabs().ColAt(v.lineText(i), dc))
+}
+
 // shownAsSource reports line i shown byte for byte as its source: not
 // live, and without inlay hints.
 func (v paneView) shownAsSource(i int) bool { return !v.live() && !v.hinted(i) }

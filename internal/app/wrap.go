@@ -250,7 +250,6 @@ func (s *State) lastRow() vrow { return s.paneView(s.pane).lastRow() }
 // columns and a prose line's points counted), the continuation rows'
 // indent included: the caret's goal moving up and down.
 func (v paneView) rowX(p buffer.Pos) int {
-	line := v.lineText(p.Line)
 	rows, indent := v.lineRows(p.Line)
 	b := v.toDisp(p.Line, p.Col)
 	k := editor.RowOf(rows, b)
@@ -258,7 +257,7 @@ func (v paneView) rowX(p buffer.Pos) int {
 		pts := v.rowPoints(b, rows[k].Start, v.measureLine(p.Line, v.display(p.Line)), k, indent)
 		return int(math.Round(pts / v.state.codeColumn() * goalUnit))
 	}
-	x := v.state.tabStops().DisplayCol(line, b) - rows[k].Col
+	x := v.displayCol(p) - rows[k].Col
 	if k > 0 {
 		x += indent
 	}
@@ -292,7 +291,7 @@ func (v paneView) rowCell(p buffer.Pos) int {
 	rows, indent := v.lineRows(p.Line)
 	b := v.toDisp(p.Line, p.Col)
 	k := editor.RowOf(rows, b)
-	x := v.state.tabStops().DisplayCol(v.lineText(p.Line), b) - rows[k].Col
+	x := v.displayCol(p) - rows[k].Col
 	if k > 0 {
 		x += indent
 	}
@@ -302,6 +301,9 @@ func (v paneView) rowCell(p buffer.Pos) int {
 // atRowCell is the place on row r at its column c past the gutter (a
 // click's), as rowCell counts them.
 func (v paneView) atRowCell(r vrow, c int) buffer.Pos {
+	if !v.softWrap() {
+		return buffer.Pos{Line: r.line, Col: v.atDisplayCol(r.line, c)}
+	}
 	rows, indent := v.lineRows(r.line)
 	k := min(r.sub, len(rows)-1)
 	if k > 0 {
@@ -455,7 +457,7 @@ func (v paneView) cellOf(p buffer.Pos) (x, y int, ok bool) {
 		if y < 0 || y >= max(v.rows, 1) {
 			return 0, 0, false
 		}
-		x = v.state.gutterCols(f.doc.Lines()) + f.doc.Tabs().DisplayCol(v.lineText(p.Line), v.toDisp(p.Line, p.Col)) - f.left
+		x = v.state.gutterCols(f.doc.Lines()) + v.displayCol(p) - f.left
 		cols := v.textCols()
 		if x < v.state.gutterCols(f.doc.Lines()) || cols > 0 && x >= v.state.gutterCols(f.doc.Lines())+cols {
 			return 0, 0, false
