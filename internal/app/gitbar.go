@@ -39,15 +39,13 @@ func (s *State) gitNews() [][]layout.Run {
 	case b.busy != nil:
 		return [][]layout.Run{{{Text: *b.busy, Style: subtle}}}
 	case b.err != "" && !b.open:
-		return [][]layout.Run{{{Text: "Git: " + firstLine(b.err), Style: layout.TextStyle{Color: layout.ColorDanger}}}}
+		said := vcs.Why(b.err)
+		if !strings.HasPrefix(said, vcs.RejectedPrefix) {
+			said = "Git: " + said
+		}
+		return [][]layout.Run{{{Text: said, Style: layout.TextStyle{Color: layout.ColorDanger}}}}
 	}
 	return nil
-}
-
-// firstLine is text up to its first line break.
-func firstLine(text string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	return line
 }
 
 // statusBranch is the status bar's branch, with how far it is ahead of

@@ -795,9 +795,9 @@ func (s *State) commitMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 	case idCommitHistory:
 		c.histOpen, c.hist = len(c.history) > 0, listScroll{}
 	case idCommitFetch:
-		s.branchWrite("Fetching…", vcs.Fetch, nil, false, fx)
+		s.gitFetch(fx)
 	case idCommitPull:
-		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
+		s.gitPull(fx)
 	case idCommitPush:
 		s.branchPush(fx)
 	case idCommitContinue:

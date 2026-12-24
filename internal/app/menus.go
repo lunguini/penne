@@ -10,7 +10,6 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
-	"github.com/lunguini/penne/internal/vcs"
 )
 
 const otherMenuTitle = "Other"
@@ -728,9 +727,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mPush:
 		s.branchPush(fx)
 	case mPull:
-		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
+		s.gitPull(fx)
 	case mFetch:
-		s.branchWrite("Fetching…", vcs.Fetch, nil, false, fx)
+		s.gitFetch(fx)
 	case mReviewBranch:
 		s.openRefPick("")
 	case mReviewPull:

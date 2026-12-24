@@ -278,7 +278,6 @@ func (s *State) openBranches(fx flatte.Effects[State]) {
 	s.branches.mode = ""
 	s.branches.query = flatui.TextField{}
 	s.branches.input = flatui.TextField{}
-	s.branches.err = ""
 	s.branches.cursor, s.branches.top = 0, 0
 	s.branches.sub = -1
 	s.loadBranches(fx)
@@ -437,9 +436,9 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == "branch.new":
 		s.branchNew("HEAD")
 	case m.Target == "branch.fetch":
-		s.branchWrite("Fetching…", vcs.Fetch, nil, false, fx)
+		s.gitFetch(fx)
 	case m.Target == "branch.pull":
-		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
+		s.gitPull(fx)
 	case m.Target == "branch.push":
 		s.branchPush(fx)
 	case m.Target == "branch.abort":
@@ -508,7 +507,7 @@ func (s *State) branchPanel(frameW int) layout.Node {
 		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize()}, Text: busy, Style: subtle})
 	}
 	if b.err != "" {
-		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize()}, Text: b.err, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true})
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), Tooltip: b.err}, Text: vcs.Why(b.err), Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true})
 	}
 	if b.info.Operation != "" {
 		op := "Abort " + operationName(b.info.Operation)
@@ -847,7 +846,7 @@ func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) 
 	case actBranchPush:
 		s.pushBranch(arg, fx)
 	case actBranchPull:
-		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
+		s.gitPull(fx)
 	case actBranchOwn:
 		s.closeBranches()
 		s.showOwnCommits(arg, fx)

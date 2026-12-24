@@ -1,0 +1,139 @@
+package app
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/testgit"
+)
+
+// remoteWorkspace is a repository whose main tracks a bare origin, and
+// another clone of origin, as a colleague has.
+func remoteWorkspace(t *testing.T) (root, theirs string) {
+	t.Helper()
+	root = commitRepo(t, map[string]string{"a.txt": "base\n"}, nil)
+	remote := filepath.Join(t.TempDir(), "origin.git")
+	testgit.Run(t, "", "init", "--bare", "-q", "-b", "main", remote)
+	gitIn(t, root, "remote", "add", "origin", remote)
+	gitIn(t, root, "push", "-q", "-u", "origin", "main")
+	theirs = filepath.Join(t.TempDir(), "theirs")
+	testgit.Run(t, "", "clone", "-q", remote, theirs)
+	return root, theirs
+}
+
+func commitEmpty(t *testing.T, dir, subject string) {
+	t.Helper()
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", subject)
+}
+
+// gitDoes runs a Git command of the menu and waits until it has ended and
+// the branches are read again.
+func gitDoes(t *testing.T, d *flatest.Driver[State], id string) {
+	t.Helper()
+	d.Send(flatte.MenuEvent{ID: id})
+	d.Settle()
+}
+
+func TestRejectedPushOffersPull(t *testing.T) {
+	t.Parallel()
+	root, theirs := remoteWorkspace(t)
+	commitEmpty(t, theirs, "theirs")
+	gitIn(t, theirs, "push", "-q", "origin", "main")
+	commitEmpty(t, root, "mine")
+	d := openWorkspace(t, root, 120)
+	s := d.State()
+
+	gitDoes(t, d, mPush)
+	dialog, ok := d.Dialog()
+	if !ok || dialog.Alert == nil || dialog.Alert.Title != "Push rejected" || dialog.Alert.Message != "origin/main has commits you do not have." || dialog.Alert.Buttons[0] != "Pull" {
+		t.Fatalf("dialog = %+v, %v (err %q)", dialog.Alert, ok, s.branches.err)
+	}
+	d.Answer(flatte.DialogResult{Button: 1}) // Cancel: the status bar goes on saying it
+	d.Settle()
+	const said = "Push rejected: origin/main has commits you do not have"
+	if text := frameText(d.Frame()); !strings.Contains(text, said) || strings.Contains(text, "Git: ") {
+		t.Fatalf("no %q:\n%s", said, text)
+	}
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	if !s.branches.open || !strings.Contains(frameText(d.Frame()), "Push rejected") {
+		t.Fatalf("the branches lost it:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEscape))
+
+	gitDoes(t, d, mPush)
+	d.Answer(flatte.DialogResult{Button: 0}) // Pull
+	d.Settle()
+	waitFor(t, d, "the pull", func(s *State) bool { return s.notice == "Pulled 1 commit from origin/main" })
+	if got := gitOut(t, root, "log", "--format=%s", "-3"); !strings.Contains(got, "theirs") || !strings.Contains(got, "mine") {
+		t.Fatalf("log = %q", got)
+	}
+	if !strings.Contains(frameText(d.Frame()), "Pulled 1 commit from origin/main") {
+		t.Fatalf("not said:\n%s", frameText(d.Frame()))
+	}
+
+	gitDoes(t, d, mPush)
+	waitFor(t, d, "the push", func(s *State) bool { return s.notice == "Pushed 2 commits to origin/main" })
+	gitDoes(t, d, mPush)
+	waitFor(t, d, "nothing to push", func(s *State) bool { return s.notice == "Already up to date" })
+}
+
+func TestFetchSaysWhatIsNew(t *testing.T) {
+	t.Parallel()
+	root, theirs := remoteWorkspace(t)
+	for _, subject := range []string{"one", "two", "three"} {
+		commitEmpty(t, theirs, subject)
+	}
+	gitIn(t, theirs, "push", "-q", "origin", "main")
+	d := openWorkspace(t, root, 90)
+	gitDoes(t, d, mFetch)
+	waitFor(t, d, "the fetch", func(s *State) bool { return s.notice == "Fetched: 3 new commits on origin/main" })
+	if !strings.Contains(frameText(d.Frame()), "Fetched: 3 new commits on origin/main") {
+		t.Fatalf("not said:\n%s", frameText(d.Frame()))
+	}
+	gitDoes(t, d, mFetch)
+	waitFor(t, d, "a fetch of nothing", func(s *State) bool { return s.notice == "Already up to date" })
+}
+
+func TestRejectedPushOfAnotherBranchOffersToCheckItOut(t *testing.T) {
+	t.Parallel()
+	root, theirs := remoteWorkspace(t)
+	gitIn(t, root, "switch", "-q", "-c", "topic")
+	commitEmpty(t, root, "topic")
+	gitIn(t, root, "push", "-q", "-u", "origin", "topic")
+	gitIn(t, theirs, "fetch", "-q")
+	gitIn(t, theirs, "switch", "-q", "topic")
+	commitEmpty(t, theirs, "theirs")
+	gitIn(t, theirs, "push", "-q", "origin", "topic")
+	commitEmpty(t, root, "mine")
+	gitIn(t, root, "switch", "-q", "main")
+	d := openWorkspace(t, root, 140)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	pick(t, d, branchRowID(t, s, "topic"), "Push")
+	dialog, ok := d.Dialog()
+	if !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Check Out" || !strings.Contains(dialog.Alert.Message, "origin/topic has commits you do not have") {
+		t.Fatalf("dialog = %+v, %v (err %q)", dialog.Alert, ok, s.branches.err)
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	d.Settle()
+	waitFor(t, d, "the checkout", func(s *State) bool { return s.branches.info.Branch == "topic" })
+}
+
+// A remote that cannot be reached says why, with no password.
+func TestFetchFailureShowsTheLineThatSaysWhy(t *testing.T) {
+	t.Parallel()
+	root, _ := remoteWorkspace(t)
+	gitIn(t, root, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	d := openWorkspace(t, root, 140)
+	gitDoes(t, d, mFetch)
+	waitFor(t, d, "the failure", func(s *State) bool { return s.branches.err != "" })
+	if text := frameText(d.Frame()); !strings.Contains(text, "Git: fatal: ") {
+		t.Fatalf("no fatal line:\n%s", text)
+	}
+}

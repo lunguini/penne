@@ -261,9 +261,7 @@ func (s *State) pushBranch(branch string, fx flatte.Effects[State]) {
 				return
 			}
 			push := func(s *State) {
-				s.branchWrite("Pushing…", func(ctx context.Context, dir string) error {
-					return vcs.Push(ctx, dir, target.remote, branch, target.branch, target.setUpstream)
-				}, nil, false, fx)
+				s.gitPush(branch, target.remote, target.branch, target.setUpstream, fx)
 			}
 			if !target.setUpstream {
 				push(s)
@@ -272,6 +270,100 @@ func (s *State) pushBranch(branch string, fx flatte.Effects[State]) {
 			s.branchConfirm(fx, "branches.push-confirm", flatte.AlertDialog{Title: "Set branch upstream", Message: "Push " + branch + " to " + target.remote + "/" + target.branch + " and set its upstream?", Buttons: []string{"Push", "Cancel"}}, push)
 		})
 }
+
+// gitPush pushes branch and says what went; one refused for what the remote
+// has offers to bring that in.
+func (s *State) gitPush(branch, remote, target string, setUpstream bool, fx flatte.Effects[State]) {
+	var sent vcs.Pushed
+	upstream := remote + "/" + target
+	s.branchWrite("Pushing…", func(ctx context.Context, dir string) (err error) {
+		sent, err = vcs.Push(ctx, dir, remote, branch, target, setUpstream)
+		return err
+	}, func(err error, fx flatte.Effects[State]) {
+		var rejected *vcs.RejectedError
+		switch {
+		case errors.As(err, &rejected):
+			s.pushRejected(branch, rejected, fx)
+		case err != nil:
+		case sent.Commits > 0:
+			s.notice = "Pushed " + commitCount(sent.Commits) + " to " + upstream
+		case sent.New:
+			s.notice = "Pushed " + branch + " to " + upstream
+		default:
+			s.notice = "Already up to date"
+		}
+	}, false, fx)
+}
+
+// pushRejected asks to bring in what a refused push lacks: by a pull of the
+// checked out branch, else by checking branch out first.
+func (s *State) pushRejected(branch string, rejected *vcs.RejectedError, fx flatte.Effects[State]) {
+	alert := flatte.AlertDialog{
+		Title:   vcs.RejectedPrefix,
+		Message: rejected.Upstream + " has commits you do not have.",
+		Buttons: []string{"Pull", "Cancel"},
+	}
+	then := func(s *State) { s.gitPull(fx) }
+	if branch != s.branches.info.Branch {
+		alert.Message += " Check out " + branch + " to pull them."
+		alert.Buttons[0] = "Check Out"
+		then = func(s *State) { s.requestBranchCheckout(branchAction{kind: actBranchCheckout, name: branch}, fx) }
+	}
+	s.branchConfirm(fx, "branches.rejected", alert, then)
+}
+
+// gitPull pulls the current branch and says what came.
+func (s *State) gitPull(fx flatte.Effects[State]) {
+	var got vcs.Pulled
+	s.branchWrite("Pulling…", func(ctx context.Context, dir string) (err error) {
+		got, err = vcs.Pull(ctx, dir)
+		return err
+	}, func(err error, _ flatte.Effects[State]) {
+		switch {
+		case err != nil:
+		case got.Commits == 0:
+			s.notice = "Already up to date"
+		default:
+			s.notice = "Pulled " + commitCount(got.Commits) + " from " + got.From
+		}
+	}, true, fx)
+}
+
+// gitFetch fetches from the remotes and says what is new.
+func (s *State) gitFetch(fx flatte.Effects[State]) {
+	var got vcs.Fetched
+	s.branchWrite("Fetching…", func(ctx context.Context, dir string) (err error) {
+		got, err = vcs.Fetch(ctx, dir)
+		return err
+	}, func(err error, _ flatte.Effects[State]) {
+		if err == nil {
+			s.notice = fetchedSays(got)
+		}
+	}, false, fx)
+}
+
+func fetchedSays(got vcs.Fetched) string {
+	if got.Branch == "" {
+		if got.Others == 0 {
+			return "Already up to date"
+		}
+		return "Fetched: " + strconv.Itoa(got.Others) + " " + pluralWord(got.Others, "branch", "branches") + " changed"
+	}
+	said := "Fetched: " + got.Branch + " moved" // to no commit it had not: rewound
+	switch {
+	case got.New:
+		said = "Fetched: new branch " + got.Branch
+	case got.Commits > 0:
+		said = "Fetched: " + strconv.Itoa(got.Commits) + " new " + pluralWord(got.Commits, "commit", "commits") + " on " + got.Branch
+	}
+	if got.Others > 0 {
+		said += ", " + strconv.Itoa(got.Others) + " other " + pluralWord(got.Others, "branch", "branches") + " changed"
+	}
+	return said
+}
+
+// commitCount is "1 commit" or "n commits".
+func commitCount(n int) string { return strconv.Itoa(n) + " " + pluralWord(n, "commit", "commits") }
 
 // branchWrite runs a git write off the loop, one at a time; done hears how
 // it ended (not of a conflict, which is asked about here).
