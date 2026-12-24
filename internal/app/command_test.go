@@ -636,3 +636,27 @@ func TestARefactoringWritesAWaitedFileInPlace(t *testing.T) {
 	}
 	waiting(t, d, call)
 }
+
+// Renaming a file a command waits for in Files moves the wait with its tab.
+func TestAWaitFollowsARename(t *testing.T) {
+	t.Parallel()
+	root := realPath(restoreRoot(t, map[string]string{"a.txt": "one\n"}))
+	d := launch(t, root)
+	s := d.State()
+	call, _ := ask(t, d, asking(remote.Open, true, askedFile(filepath.Join(root, "a.txt"))))
+	selectPath(t, d, "a.txt")
+	s.beginTreeRename("a.txt")
+	typeText(d, "new")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	waiting(t, d, call)
+	if !s.waitedFor("new.txt") || !strings.Contains(frameText(d.Frame()), waitText) {
+		t.Fatalf("no wait at new.txt; tabs %s", tabPaths(s))
+	}
+	s.focus.Select(int(PaneEditor))
+	s.finishWaiting(s.shared().each()[0].fx)
+	d.Settle()
+	if r := answer(t, d, call); !r.Done || r.Error != "" {
+		t.Fatalf("answered %+v", r)
+	}
+}
