@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
@@ -31,9 +33,9 @@ import (
 
 const (
 	defaultAppRandomSeed  int64 = 20261224
-	defaultAppRandomSteps       = 96
-	maxAppRandomSteps           = 1_000_000
-	maxAppRandomTerminals       = 4
+	defaultAppRandomSteps int   = 96
+	maxAppRandomSteps     int   = 1_000_000
+	maxAppRandomTerminals int   = 4
 )
 
 type appRandomKind uint8
@@ -606,11 +608,11 @@ func appRandomWorkspace(root string) error {
 	}
 	conflict, err := os.ReadFile(filepath.Join(root, "conflict.txt"))
 	if err != nil || !strings.Contains(string(conflict), "<<<<<<<") {
-		return fmt.Errorf("fixture merge failed without conflict markers: %q, %v", conflict, err)
+		return fmt.Errorf("fixture merge failed without conflict markers: %q, %s", conflict, fmt.Sprint(err))
 	}
 	stash, err := appRandomGitOutput(root, "stash", "list")
 	if err != nil || strings.TrimSpace(stash) == "" {
-		return fmt.Errorf("fixture stash was not created: %q, %v", stash, err)
+		return fmt.Errorf("fixture stash was not created: %q, %s", stash, fmt.Sprint(err))
 	}
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\n// uncommitted fixture edit λ\nfunc main() { println(\"changed\") }\n"), 0o644); err != nil {
 		return err
