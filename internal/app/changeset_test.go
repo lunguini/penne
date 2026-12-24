@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.lsp.dev/protocol"
@@ -16,6 +17,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/localhist"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
@@ -375,5 +377,138 @@ func TestARefactoringCutShortIsTold(t *testing.T) {
 	shopHas(t, root, "Total", "Sum")
 	if left, _ := filepath.Glob(filepath.Join(dir, "change-*.json")); len(left) != 0 {
 		t.Fatalf("the journal stayed: %v", left)
+	}
+}
+
+// held makes the saves of a test wait while hold is set, until free.
+type heldSaves struct {
+	mu   sync.Mutex
+	gate chan struct{}
+}
+
+func (h *heldSaves) hold() { h.mu.Lock(); h.gate = make(chan struct{}); h.mu.Unlock() }
+func (h *heldSaves) free() { h.mu.Lock(); close(h.gate); h.gate = nil; h.mu.Unlock() }
+func (h *heldSaves) option(d *deps) {
+	save := d.savePath
+	d.savePath = func(p, c string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+		h.mu.Lock()
+		gate := h.gate
+		h.mu.Unlock()
+		if gate != nil {
+			<-gate
+		}
+		return save(p, c, was, target)
+	}
+}
+
+// rewriteStep is a step that makes f, in window w, say lines.
+func rewriteStep(w hubWindow, f *openFile, lines ...string) changeStep {
+	text := f.doc.Text().WithLines(lines)
+	st := changeStep{name: baseName(f.path), path: w.s.diskPath(f.path), win: w, file: f, version: f.doc.Version(), edit: func(w hubWindow, f *openFile) {
+		last := f.doc.Lines() - 1
+		w.s.replaceInFile(f, []editor.Replacement{{To: buffer.Pos{Line: last, Col: len(f.doc.Line(last))}, Text: strings.Join(lines, "\n")}}, w.fx)
+	}}
+	if f.savedWith() {
+		st.disk = w.s.saveEdit(f, text)
+	}
+	return st
+}
+
+// A window that closes while its change is written into a file only another
+// window has goes once the change has landed there: the file is saved, shows
+// the change and can be saved again.
+func TestWindowCloseWaitsForAChangeBeingWritten(t *testing.T) {
+	t.Parallel()
+	var held heldSaves
+	d, sh, first, second, disk := sharedWindows(t, held.option)
+	focusWindow(d, first)
+	first.s.closeTab("sub/x.txt", first.fx)
+	d.Settle()
+	w, f := first.s.windowFile(disk, first.fx)
+	if f == nil || w.s != second.s {
+		t.Fatal("not the other window's")
+	}
+	held.hold()
+	made := false
+	first.s.runSteps("Rename", []changeStep{rewriteStep(w, f, "ONE", "two")}, first.fx, func(_ *State, err error) { made = err == nil })
+	d.Send(flatte.WindowEvent{Window: first.id, Kind: flatte.WindowCloseRequest})
+	if sh.windows[first.id] == nil {
+		t.Fatal("closed with the change still being written")
+	}
+	if !strings.Contains(first.s.notice, "Rename") {
+		t.Errorf("notice %q", first.s.notice)
+	}
+	held.free()
+	d.Settle()
+	if sh.windows[first.id] != nil || !made {
+		t.Fatalf("closed %v, made %v", sh.windows[first.id] == nil, made)
+	}
+	focusWindow(d, second)
+	if f.saving || f.doc.Dirty() || f.doc.Line(0) != "ONE" {
+		t.Fatalf("saving %v, dirty %v, %q", f.saving, f.doc.Dirty(), f.doc.Line(0))
+	}
+	typeIn(d, "Z")
+	d.Send(cmdKey('s'))
+	d.Settle()
+	if got := readFile(t, "", disk); !strings.HasPrefix(got, "ZONE") {
+		t.Fatalf("saved %q", got)
+	}
+}
+
+// Quitting while a change is written waits for it, so the file with unsaved
+// edits is kept with the change the others have.
+func TestQuitWaitsForAChangeBeingWritten(t *testing.T) {
+	t.Parallel()
+	var held heldSaves
+	root := restoreRoot(t, map[string]string{"a.txt": "old\n", "b.txt": "old\n"})
+	dir := withState(t)
+	d := launch(t, root, stateAt(dir), held.option)
+	openAll(t, d, "a.txt")
+	typeText(d, "x")
+	s := d.State()
+	w := s.shared().each()[0]
+	held.hold()
+	other := s.diskPath("b.txt")
+	s.runSteps("Rename", []changeStep{
+		rewriteStep(w, s.currentFile().openFile, "xnew"),
+		{name: "b.txt", path: other, disk: &diskEdit{disk: other, change: func(text buffer.Text) (buffer.Text, error) { return text.WithLines([]string{"new"}), nil }}},
+	}, w.fx, func(*State, error) {})
+	d.Send(flatte.QuitRequest{})
+	if d.Quit() {
+		t.Fatal("quit with the change half made")
+	}
+	held.free()
+	d.Settle()
+	if !d.Quit() {
+		t.Fatal("did not quit once it was written")
+	}
+	d.Close()
+	d = launch(t, root, stateAt(dir))
+	if f := d.State().files["a.txt"]; f == nil || f.doc.Line(0) != "xnew" || !f.doc.Dirty() || readFile(t, root, "b.txt") != "new\n" {
+		t.Fatalf("a.txt came back as %q, dirty %v; b.txt %q", f.doc.Text().String(), f.doc.Dirty(), readFile(t, root, "b.txt"))
+	}
+}
+
+// A second change started while the first is written is refused: it was
+// planned on texts that are going. The first lands whole.
+func TestASecondChangeWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
+	var held heldSaves
+	root := restoreRoot(t, map[string]string{"a.txt": "old\n"})
+	d := launch(t, root, held.option)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	f, w := s.currentFile().openFile, s.shared().each()[0]
+	held.hold()
+	var first, second error
+	s.runSteps("Rename", []changeStep{rewriteStep(w, f, "first")}, w.fx, func(_ *State, err error) { first = err })
+	s.runSteps("Move", []changeStep{rewriteStep(w, f, "second")}, w.fx, func(_ *State, err error) { second = err })
+	held.free()
+	d.Settle()
+	if first != nil || second == nil || !strings.Contains(second.Error(), "Rename is still being written") {
+		t.Fatalf("first %v, second %v", first, second)
+	}
+	if got := readFile(t, root, "a.txt"); got != "first\n" || f.doc.Dirty() {
+		t.Fatalf("a.txt %q, dirty %v", got, f.doc.Dirty())
 	}
 }

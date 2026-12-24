@@ -133,8 +133,16 @@ func (s *State) saveEdit(f *openFile, text buffer.Text) *diskEdit {
 
 // runSteps makes the steps of the change name: the disk edits together
 // first (writeTogether), then the open files' text. Either all is made, or
-// nothing and done hears why.
+// nothing and done hears why. One change is written at a time, in all the
+// windows: another planned meanwhile was planned on texts that are going,
+// so it is refused. Quitting, closing a window and leaving a workspace wait
+// for it (hub.writing).
 func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
+	h := s.shared()
+	if h.writing != "" {
+		done(s, errors.New(h.writing+" is still being written; try again"))
+		return
+	}
 	var disk []diskEdit
 	for _, st := range steps {
 		if st.disk != nil {
@@ -151,14 +159,19 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 	}
 	savePath, store, root := s.deps.savePath, s.localStore(), s.root
 	keep := s.keepBefore("Before " + name)
-	flatte.Go(fx, "change.write", func(context.Context) ([]diskWritten, error) {
-		return writeTogether(name, root, disk, savePath, keep, store)
-	}, func(s *State, written []diskWritten, err error) {
+	h.writing = name
+	// landed lets go of the files; the end of it is told once done has.
+	landed := func() {
+		h.writing = ""
 		for _, st := range steps {
 			if st.disk != nil && st.file != nil {
 				st.file.saving = false
 			}
 		}
+	}
+	flatte.Go(fx, "change.write", func(context.Context) ([]diskWritten, error) {
+		return writeTogether(name, root, disk, savePath, keep, store)
+	}, func(s *State, written []diskWritten, err error) {
 		if err != nil {
 			if len(written) > 0 {
 				names := make([]string, len(written))
@@ -167,8 +180,9 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 				}
 				err = fmt.Errorf("%w. It could not be taken out of %s again: their Local History has the text before", err, sentenceList(names, 6))
 			}
+			landed()
 			done(s, err)
-			s.continueSaves(fx)
+			s.changeWritten(fx)
 			return
 		}
 		if edited := editedSince(steps); edited != "" { // typed in while the files were written: they go back
@@ -179,15 +193,28 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 				if err != nil {
 					reason += "; the files written are not back as they were: " + err.Error()
 				}
+				landed()
 				done(s, errors.New(reason))
-				s.continueSaves(fx)
+				s.changeWritten(fx)
 			})
 			return
 		}
+		landed()
 		s.landSteps(name, steps, written, fx)
 		done(s, nil)
-		s.continueSaves(fx)
+		s.changeWritten(fx)
 	})
+}
+
+// changeWritten goes on, in every window, with what waited for the change
+// across files just written: a quit, a close, a switch, a tab's save.
+func (s *State) changeWritten(fx flatte.Effects[State]) {
+	s.continueSaves(fx)
+	for _, w := range s.shared().each() {
+		if w.s != s {
+			w.s.continueSaves(w.fx)
+		}
+	}
 }
 
 // editedSince is the first open file edited since the steps were planned

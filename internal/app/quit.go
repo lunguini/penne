@@ -29,8 +29,14 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 
 // requestLeave ends this window's workspace ("quitting", or "closing" its
 // window): it asks first when a plain shell is running a command, which
-// would stop, then about unsaved changes (leaveUnsaved).
+// would stop, then about unsaved changes (leaveUnsaved). A change across
+// files being written, any window's, lands first (continueAfterSave).
 func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
+	if name := s.shared().writing; name != "" {
+		s.leaveAfterChange = before
+		s.notice = "Writing " + name + " before " + before
+		return
+	}
 	busy := s.busyPlainTerminals()
 	if len(busy) == 0 {
 		s.leaveUnsaved(before, fx)
@@ -125,8 +131,12 @@ func (s *State) dirtyFiles() []*openFile {
 	return out
 }
 
-// savingFiles reports whether a save is underway.
+// savingFiles reports whether a save, or a change across files in any
+// window, is underway.
 func (s *State) savingFiles() bool {
+	if s.shared().writing != "" {
+		return true
+	}
 	for _, f := range s.files {
 		if f.saving {
 			return true
@@ -137,8 +147,14 @@ func (s *State) savingFiles() bool {
 
 // continueAfterSave finishes a "Save All" quit or folder switch once every
 // save has landed. A failed save cancels it and shows that file with its
-// error.
+// error. A quit or close that waited for a change across files is asked
+// again.
 func (s *State) continueAfterSave(fx flatte.Effects[State]) {
+	if before := s.leaveAfterChange; before != "" && s.shared().writing == "" {
+		s.leaveAfterChange, s.switchAfterSave = "", nil
+		s.requestLeave(before, fx)
+		return
+	}
 	if !s.quitAfterSave && s.switchAfterSave == nil {
 		return
 	}
