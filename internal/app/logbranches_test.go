@@ -257,7 +257,7 @@ func TestLogTreeBranchActions(t *testing.T) {
 	}
 	feature := logRefPrefix + "refs/heads/feature"
 	got := strings.Join(labels(s, feature), "|")
-	if got != "Checkout|New Branch from Here…|Review Branch|Merge into Current|Rebase Current onto This|Compare with Current|Rename…|Delete…|Push|Show Commits Not in main" {
+	if got != "Checkout|Update|New Branch from Here…|Review Branch|Merge into Current|Rebase Current onto This|Compare with Current|Rename…|Delete…|Push|Show Commits Not in main" {
 		t.Fatalf("menu %s", got)
 	}
 	if got := labels(s, logRefPrefix+refHead); !slices.Contains(got, "Pull") || slices.Contains(got, "Merge into Current") || !slices.Contains(got, "Show Commits Not in origin/main") {

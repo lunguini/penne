@@ -263,7 +263,12 @@ func (s *State) logTreeRow(r logTreeRow, active bool) layout.Node {
 			row.Meta = "worktree"
 			row.Tooltip += "\nChecked out in " + s.tildePath(b.Worktree)
 		}
-		if counts := branchCounts(b); counts != nil {
+		if counts := branchCounts(b); b.Worktree != "" && b.Unpushed { // the name keeps the room
+			row.Tooltip += "\nNo remote has this branch"
+			if b.Counted && b.Ahead > 0 {
+				row.Tooltip += ": " + commitCount(b.Ahead) + " to push"
+			}
+		} else if counts != nil {
 			row.Trailing = append(row.Trailing, counts)
 		}
 	}

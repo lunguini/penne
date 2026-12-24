@@ -202,6 +202,12 @@ func pathFollowers() []pathFollower {
 				return m.names(path)
 			})
 		}},
+		{name: "a failed commit's output", window: func(s *State, m *windowMove) {
+			s.commit.failedTop = m.disk(s.commit.failedTop)
+			if s.output != nil {
+				s.output.top = m.disk(s.output.top)
+			}
+		}},
 		{name: "Files", window: (*State).moveTree},
 	}
 }
