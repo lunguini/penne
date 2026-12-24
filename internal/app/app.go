@@ -208,6 +208,7 @@ type State struct {
 	// leaveAfterChange: quitting or closing the window waits for saves or a
 	// change across files, and goes on after them (requestLeave's before).
 	leaveAfterChange string
+	leaveNow         bool                // the user leaves without waiting for them
 	savesRun         map[*fileDoc]string // the saves this window prepares or writes, with their files' names (saves.go)
 	opening          []string            // paths handed over from outside, looked at one at a time (openSystem)
 	// switchAfterSave: "Save All" chosen before opening another folder,

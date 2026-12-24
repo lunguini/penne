@@ -20,16 +20,28 @@ import (
 
 // lineFollower moves one kind of thing with the lines of a text that
 // changed: what the document holds once (doc), or what each window that has
-// the file open holds itself (window).
+// the file open holds itself (window). What a window holds for a file it
+// does not have open too says so in closed: nothing follows that file's
+// text, so what Penne writes there says what became of the lines
+// (followClosed).
 type lineFollower struct {
 	name   string
 	doc    func(f *openFile, c editor.TextChange)
 	window func(s *State, f *openFile, c editor.TextChange)
+	closed closedFollower
+}
+
+// closedFollower is a lineFollower's part in files that are not open: in
+// tells of the paths it holds lines of, and move moves those of the file at
+// path, of so many lines now.
+type closedFollower struct {
+	in   func(s *State, tell func(path string))
+	move func(s *State, path string, hs editor.Hunks, lines int)
 }
 
 // lineFollowers run in order: the scroll positions are fitted to the text
 // as it shows, so after what decides that.
-var lineFollowers = [...]lineFollower{
+var lineFollowers = []lineFollower{
 	{name: "colors", doc: func(f *openFile, c editor.TextChange) {
 		if e := c.Hunks.Edit(); f.colors != nil && e.Lines > 0 {
 			f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
@@ -45,9 +57,9 @@ var lineFollowers = [...]lineFollower{
 	}},
 	{name: "symbols", doc: func(f *openFile, c editor.TextChange) { f.structure.follow(c.Hunks) }},
 	{name: "change markers", window: func(_ *State, f *openFile, c editor.TextChange) { f.marks.follow(c, f.doc.Text(), f.doc.Version()) }},
-	{name: "Go Back", window: (*State).shiftNavigation},
-	{name: "bookmarks", window: (*State).shiftBookmarks},
-	{name: "search results", window: (*State).shiftHits},
+	{name: "Go Back", window: (*State).shiftNavigation, closed: closedFollower{(*State).tellPlaces, (*State).movePlaces}},
+	{name: "bookmarks", window: (*State).shiftBookmarks, closed: closedFollower{(*State).tellBookmarks, (*State).moveBookmarks}},
+	{name: "search results", window: (*State).shiftHits, closed: closedFollower{(*State).tellHits, (*State).moveHits}},
 	{name: "find matches", window: (*State).followFind},
 	{name: "scroll", window: (*State).followScroll},
 }
@@ -68,30 +80,20 @@ func (s *State) followText(f *openFile, c editor.TextChange) {
 	}
 }
 
-// closedMarks are the files, by absolute path, that some window has a
-// bookmark or a place Go Back returns to in, but not open: nothing follows
-// their text, so what Penne writes there says what became of the lines
-// (followClosed).
+// closedMarks are the files, by absolute path, that some window does not
+// have open and holds lines of (lineFollower.closed).
 func (s *State) closedMarks() map[string]bool {
 	out := map[string]bool{}
 	for _, w := range s.windowsNow() {
-		note := func(path string) {
-			if key, ok := diffOf(path); ok {
-				if of, _ := splitDiffKey(key); diffFollows(path, of) {
-					path = of
+		for _, fo := range lineFollowers {
+			if fo.closed.in == nil {
+				continue
+			}
+			fo.closed.in(w.s, func(path string) {
+				if disk := w.s.diskPath(path); disk != "" && w.s.files[path] == nil {
+					out[disk] = true
 				}
-			}
-			if disk := w.s.diskPath(path); disk != "" && w.s.files[path] == nil {
-				out[disk] = true
-			}
-		}
-		for _, b := range w.s.bookmarks {
-			note(b.Path)
-		}
-		for _, places := range [][]place{w.s.navigationBack, w.s.navigationForward} {
-			for _, p := range places {
-				note(p.path)
-			}
+			})
 		}
 	}
 	return out
@@ -101,9 +103,14 @@ func (s *State) closedMarks() map[string]bool {
 // the windows that do not have it open.
 func (s *State) followClosed(disk string, hs editor.Hunks, lines int) {
 	for _, w := range s.windowsNow() {
-		if path := nameIn(w.s.rootAbs(), disk); w.s.files[path] == nil {
-			w.s.moveBookmarks(path, hs, lines)
-			w.s.movePlaces(path, hs, lines)
+		path := nameIn(w.s.rootAbs(), disk)
+		if w.s.files[path] != nil {
+			continue
+		}
+		for _, fo := range lineFollowers {
+			if fo.closed.move != nil {
+				fo.closed.move(w.s, path, hs, lines)
+			}
 		}
 	}
 }
@@ -204,7 +211,7 @@ func (s *State) shiftHits(f *openFile, c editor.TextChange) {
 		}
 		f.hits = servedHunks{}
 	}
-	s.moveHits(f.path, hs)
+	s.moveHits(f.path, hs, f.doc.Lines())
 }
 
 // syncHits moves the search results of a file that became stale to the
@@ -220,11 +227,23 @@ func (s *State) syncHits() {
 		} else if f.hits = (servedHunks{}); disk != nil {
 			f.hits = servedHunks{disk: disk, back: f.disk.toDoc(f)}
 		}
-		s.moveHits(f.path, was.back.Then(f.hits.back.Inverse()))
+		s.moveHits(f.path, was.back.Then(f.hits.back.Inverse()), f.doc.Lines())
 	}
 }
 
-func (s *State) moveHits(path string, hs editor.Hunks) {
+// tellHits tells of the files the search results are in.
+func (s *State) tellHits(tell func(path string)) {
+	last := "" // a file's hits are together
+	for i := range s.search.rows {
+		if path := s.search.rows[i].path; path != last {
+			tell(path)
+			last = path
+		}
+	}
+}
+
+// moveHits moves the search results in the file at path, open or not.
+func (s *State) moveHits(path string, hs editor.Hunks, _ int) {
 	if !hs.Moves() {
 		return
 	}

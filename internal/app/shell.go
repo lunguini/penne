@@ -352,6 +352,9 @@ func (sh *Shell) reopen() {
 // quits.
 func (sh *Shell) quit() {
 	if sh.quitting {
+		if w := sh.windows[sh.key]; w != nil && w.s.leaveAfterChange != "" {
+			w.s.requestLeave("quitting", w.fx) // it waits: asked again, it offers not to
+		}
 		return
 	}
 	sh.quitting, sh.done = true, map[string]bool{}
@@ -362,7 +365,7 @@ func (sh *Shell) quit() {
 func (sh *Shell) quitNext() {
 	for _, id := range sh.order {
 		w := sh.windows[id]
-		if !sh.done[id] || w.s.saveWait() != "" { // an auto-save since it was asked lands first
+		if !sh.done[id] || w.s.leaveWait() != "" { // an auto-save since it was asked lands first
 			sh.key = id
 			w.s.requestLeave("quitting", w.fx)
 			return

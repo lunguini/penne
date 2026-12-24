@@ -34,7 +34,7 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 // would stop, then about unsaved changes (leaveUnsaved). What is being
 // saved or written lands first (saveWait, continueAfterSave).
 func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
-	if s.leaveWaits(before) {
+	if s.leaveWaits(before, fx) {
 		return
 	}
 	busy := s.busyPlainTerminals()
@@ -49,12 +49,73 @@ func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
 	s.confirmStopBusy(len(busy), what, button, func(s *State) { s.leaveUnsaved(before, fx) }, (*State).stay, fx)
 }
 
-// leaveWaits reports whether leaving has to wait for a save or a change
-// across files; it is asked for again after it (continueAfterSave).
-func (s *State) leaveWaits(before string) bool {
-	what := s.saveWait()
+// leaveWait is saveWait and, as leaving would cut it short, a git write
+// under way ("": nothing, or the user does not wait any more).
+func (s *State) leaveWait() string {
+	switch {
+	case s.leaveNow:
+		return ""
+	case s.commit.busy != "":
+		return strings.TrimSuffix(s.commit.busy, "…")
+	case s.branchWriteActive && s.branches.busy != nil:
+		return strings.TrimSuffix(*s.branches.busy, "…")
+	}
+	return s.saveWait()
+}
+
+// askLeaveNow asks whether to leave without waiting for what is under way:
+// a disk or a server that does not answer must not keep Penne open.
+func (s *State) askLeaveNow(what, before string, fx flatte.Effects[State]) {
+	if s.confirmingQuit {
+		return
+	}
+	s.confirmingQuit = true
+	button := "Quit Anyway"
+	if before == "closing" {
+		button = "Close Anyway"
+	}
+	flatte.Alert(fx, "quit.now", flatte.AlertDialog{
+		Title:   "Still " + strings.ToLower(what[:1]) + what[1:] + ". " + strings.TrimSuffix(button, " Anyway") + " without waiting?",
+		Message: "It may be cut short.",
+		Buttons: []string{"Wait", button},
+	}, func(s *State, choice int, err error) {
+		s.confirmingQuit = false
+		switch {
+		case s.leaveAfterChange == "": // it ended meanwhile, and was gone on with
+		case err != nil && !s.lossTold: // no dialogs on this host
+			s.lossTold = true
+			s.notice = "Still " + strings.ToLower(what[:1]) + what[1:] + ". Leave again to not wait."
+		case err != nil || choice == 1:
+			s.leaveAfterChange, s.quitAfterSave, s.leaveNow = "", false, true
+			s.requestLeave(before, fx)
+		default:
+			s.continueAfterSave(fx)
+		}
+	})
+}
+
+// gitEnded goes on with a quit or close that waited for a git write; one
+// that failed keeps Penne open, for the user to see why.
+func (s *State) gitEnded(err error, fx flatte.Effects[State]) {
+	if err != nil && s.leaveAfterChange != "" {
+		s.leaveAfterChange, s.quitAfterSave = "", false
+		s.stay()
+		s.notice = "Stayed open: " + err.Error()
+		return
+	}
+	s.continueAfterSave(fx)
+}
+
+// leaveWaits reports whether leaving has to wait for a save, a change across
+// files or git; it is asked for again after it (continueAfterSave).
+func (s *State) leaveWaits(before string, fx flatte.Effects[State]) bool {
+	what := s.leaveWait()
 	if what == "" {
 		return false
+	}
+	if s.leaveAfterChange != "" { // asked again: it takes long, or never ends
+		s.askLeaveNow(what, before, fx)
+		return true
 	}
 	s.leaveAfterChange = before
 	s.notice = what + " before " + before
@@ -172,7 +233,7 @@ func commentsNamed(n int) string { return fmt.Sprintf("%d comment%s", n, plural(
 // a shell, the shell goes on to the next window or closes this one. A save
 // begun while a question was up (an auto-save) lands first.
 func (s *State) leave(before string, fx flatte.Effects[State]) {
-	if s.leaveWaits(before) {
+	if s.leaveWaits(before, fx) {
 		return
 	}
 	if s.shell != nil {
@@ -185,6 +246,7 @@ func (s *State) leave(before string, fx flatte.Effects[State]) {
 // stay is a quit or close given up (Cancel, a failed save): a shell stops
 // asking the other windows.
 func (s *State) stay() {
+	s.leaveNow = false
 	if s.shell != nil {
 		s.shell.stayed()
 	}
@@ -229,7 +291,7 @@ func (s *State) failedSave() *openFile {
 // and shows that file with its error; what was typed since is asked about.
 func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 	before, t := s.leaveAfterChange, s.switchAfterSave
-	if before == "" && t == nil || s.saveWait() != "" {
+	if before == "" && t == nil || before != "" && s.leaveWait() != "" || before == "" && s.saveWait() != "" {
 		return
 	}
 	saved := s.quitAfterSave // asked already: "Save All"

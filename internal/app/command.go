@@ -443,20 +443,6 @@ func (s *State) waitedPaths() map[string]bool {
 	return out
 }
 
-// moveWaits has each wait go on with its tab when a rename in Files gives
-// the tab another path.
-func (s *State) moveWaits(remap func(string) string) {
-	if len(s.command.waits) == 0 {
-		return
-	}
-	waits := make(map[string][]*commandWait, len(s.command.waits))
-	for tab, ws := range s.command.waits {
-		next := remapTabPath(tab, remap)
-		waits[next] = append(waits[next], ws...)
-	}
-	s.command.waits = waits
-}
-
 // settleWaits ends the waits whose tab is gone, or never came.
 func (s *State) settleWaits(fx flatte.Effects[State]) {
 	for tab := range s.command.waits {

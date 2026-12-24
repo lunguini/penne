@@ -244,3 +244,78 @@ func TestQuitWaitsForTheReadOnlyQuestion(t *testing.T) {
 		})
 	}
 }
+
+// A save that never ends must not keep Penne open: quitting again offers to
+// go without it.
+func TestQuittingAgainOffersNotToWait(t *testing.T) {
+	t.Parallel()
+	var held heldSaves
+	d, _ := editing(t, "README.md", held.option)
+	s := d.State()
+	typeText(d, "x")
+	held.hold()
+	defer held.free()
+	d.Send(cmdKey('s'))
+	d.Send(flatte.QuitRequest{})
+	if _, ok := d.Dialog(); ok || d.Quit() {
+		t.Fatal("the first quit asked, or quit")
+	}
+	d.Send(flatte.QuitRequest{})
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || dlg.Alert.Title != "Still saving README.md. Quit without waiting?" {
+		t.Fatalf("dialog %+v (open %v)", dlg.Alert, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 0}) // Wait
+	if d.Quit() || s.leaveAfterChange == "" {
+		t.Fatalf("Wait: quit %v, waits %q", d.Quit(), s.leaveAfterChange)
+	}
+	d.Send(flatte.QuitRequest{})
+	d.Answer(flatte.DialogResult{Button: 1})
+	if dlg, ok := d.Dialog(); ok { // the text is unsaved still, where it cannot be kept
+		if dlg.Alert == nil || dlg.Alert.Buttons[1] != "Don't Save" {
+			t.Fatalf("dialog %+v", dlg.Alert)
+		}
+		d.Answer(flatte.DialogResult{Button: quitDiscard})
+	}
+	if !d.Quit() {
+		t.Fatalf("Quit Anyway did not quit: %q", s.notice)
+	}
+}
+
+// Quitting waits for a commit under way, and stays when it fails.
+func TestQuitWaitsForACommit(t *testing.T) {
+	t.Parallel()
+	for name, ends := range map[string]string{"done": "exit 0", "refused": "echo a hook said no >&2; exit 1"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "one\ntwo\n"})
+			d := launch(t, root)
+			d.Resize(160, 60)
+			hooks := filepath.Join(root, ".git", "hooks")
+			if err := os.MkdirAll(hooks, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			goOn := filepath.Join(t.TempDir(), "go")
+			hook := "#!/bin/sh\nn=0\nwhile [ ! -f '" + goOn + "' ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done\n" + ends + "\n"
+			if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			s := d.State()
+			openCommitPane(t, d)
+			typeText(d, "Add two")
+			clickTarget(t, d, idCommitButton)
+			d.Answer(flatte.DialogResult{Button: 0}) // Commit All
+			d.Send(flatte.QuitRequest{})
+			if d.Quit() || s.notice != "Committing before quitting" {
+				t.Fatalf("quit %v, notice %q, busy %q", d.Quit(), s.notice, s.commit.busy)
+			}
+			if err := os.WriteFile(goOn, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			d.Settle()
+			if refused := name == "refused"; d.Quit() == refused || refused && !strings.HasPrefix(s.notice, "Stayed open: ") {
+				t.Fatalf("quit %v, notice %q", d.Quit(), s.notice)
+			}
+		})
+	}
+}

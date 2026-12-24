@@ -232,6 +232,7 @@ func (s *Service) FilesChanged(changes []FileChange) {
 	}
 	s.mu.Lock()
 	s.changes = append(s.changes, changes)
+	s.toldOf++
 	s.mu.Unlock()
 	s.wakeWorker()
 }
@@ -240,7 +241,8 @@ func (s *Service) FilesChanged(changes []FileChange) {
 func (s *Service) startWatches(c *client) {
 	since := time.Now()
 	s.mu.Lock()
-	s.watches, s.changes = nil, nil
+	s.watches, s.changes, s.told = nil, nil, s.toldOf
+	s.signalLocked()
 	s.mu.Unlock()
 	c.onWatch = func(edit func([]watch) []watch) {
 		s.mu.Lock()
@@ -257,9 +259,17 @@ func (s *Service) startWatches(c *client) {
 // notification, each file once. It reports whether there were any.
 func (s *Service) flushFiles(ctx context.Context, c *client) (bool, error) {
 	s.mu.Lock()
-	batches, watches := s.changes, s.watches
+	batches, watches, told := s.changes, s.watches, s.toldOf
 	s.changes = nil
 	s.mu.Unlock()
+	defer func() { // sent, or the session is over
+		s.mu.Lock()
+		if s.told < told {
+			s.told = told
+			s.signalLocked()
+		}
+		s.mu.Unlock()
+	}()
 	kinds := map[string]FileChangeKind{}
 	for _, batch := range batches {
 		for _, ch := range batch {

@@ -132,16 +132,23 @@ func readKept(disk string) ([]byte, error) {
 	return os.ReadFile(disk)
 }
 
-// keepBefore is what editOnDisk calls with each file's text before it
-// writes it, keeping it with label; nil without a store. It runs off the
-// loop.
-func (s *State) keepBefore(label string) func(disk string, text buffer.Text) {
-	store, root := s.localStore(), s.root
-	if store == nil {
-		return nil
+// moveKept has the kept versions of a file, or a folder's, go with a rename,
+// in each window's store. It is made on the loop and runs off it.
+func (s *State) moveKept() func(from, to string) {
+	type kept struct {
+		store *localhist.Store
+		root  string
 	}
-	return func(disk string, text buffer.Text) {
-		_, _ = keep(store, nameIn(root, disk), []byte(text.FileString()), label)
+	var in []kept
+	for _, w := range s.windowsNow() {
+		if store := w.s.localStore(); store != nil && !slices.ContainsFunc(in, func(k kept) bool { return k.store == store }) {
+			in = append(in, kept{store, w.s.root})
+		}
+	}
+	return func(from, to string) {
+		for _, k := range in {
+			_ = k.store.Moved(nameIn(k.root, from), nameIn(k.root, to)) // best effort: they stay under the old name
+		}
 	}
 }
 

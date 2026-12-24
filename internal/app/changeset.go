@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"weak"
 
 	"github.com/lunguini/flatte"
 
@@ -46,8 +47,9 @@ type changedFile struct {
 	before, after buffer.Text
 	newFinal      bool // openFile.newFinal
 	// The document that has the step in its history (nil: no window had the
-	// file open), and its versions on both sides.
-	doc                 *fileDoc
+	// file open), and its versions on both sides. It is not kept for this:
+	// once its last window closes it, joinChanges finds the file by its text.
+	doc                 weak.Pointer[fileDoc]
 	beforeVer, afterVer uint64
 	undone              bool
 }
@@ -61,13 +63,16 @@ const (
 	undoLimit   = 64 << 20
 )
 
-// size is the bytes of text kept to take c back.
+// size is the bytes of text kept to take c back, and to make it again.
 func (c *changeSet) size() (n int) {
 	for _, f := range c.files {
-		n += f.before.Len()
+		n += f.before.Len() + f.after.Len()
 	}
 	return n
 }
+
+// in reports d the document that has the step.
+func (c *changedFile) in(d *fileDoc) bool { return c.doc == weak.Make(d) }
 
 // now is the file's text as the set left it, and other the one Undo (or
 // Redo, once undone) goes to.
@@ -113,6 +118,7 @@ type changeStep struct {
 	disk    *diskEdit // nil: only the editor's text changes (it has unsaved edits)
 	edit    func(w hubWindow, f *openFile)
 	written *diskWritten // what was written of it, once it is
+	here    bool         // the user asked for it in this file (changeFile): a question need not say what changes it
 }
 
 // left reports a step not made though the others were: its file had changed
@@ -215,6 +221,9 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 	}
 	writer, keep := s.penneChange()
 	write := changeWrite{name: name, root: s.root, disk: writer, keep: keep, store: s.localStore(), limit: s.deps.undoLimit, large: large, follow: s.closedMarks(), allowed: s.readOnlyAllowed(steps)}
+	if len(steps) == 1 && steps[0].here { // Undo does not keep it: its Local History does
+		write.limit = 0
+	}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)
@@ -236,8 +245,11 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		written := made.files
 		if ask := (errAskFirst{}); errors.As(err, &ask) {
 			landed()
+			if s.leaveAfterChange != "" {
+				s.notice = "" // that it is being written
+			}
 			s.askChange(ask, name, steps, fx, done)
-			s.changeWritten(fx)
+			s.changeNotMade(name, fx)
 			return
 		}
 		if err != nil {
@@ -250,7 +262,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 			}
 			landed()
 			done(s, err)
-			s.changeWritten(fx)
+			s.changeNotMade(name, fx)
 			return
 		}
 		if edited := s.editedSince(steps); edited != "" { // typed in while the files were written: they go back
@@ -270,7 +282,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 				}
 				landed()
 				done(s, errors.New(reason))
-				s.changeWritten(fx)
+				s.changeNotMade(name, fx)
 			})
 			return
 		}
@@ -281,54 +293,32 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 	})
 }
 
+// changeFile makes edit, which the user asked for in the file it is of and
+// no tab has, as the change name: a change across files of the one. done
+// hears what was written.
+func (s *State) changeFile(name string, edit diskEdit, fx flatte.Effects[State], done func(*State, *diskWritten, error)) {
+	steps := []changeStep{{name: filepath.Base(edit.disk), path: edit.disk, disk: &edit, here: true}}
+	s.runSteps(name, steps, fx, func(s *State, err error) { done(s, steps[0].written, err) })
+}
+
 // askChange asks about a change of which nothing was written yet: ask says
 // what of it needs the user's word. Going on writes its read-only files
 // without another question, by this change, its Undo or a save.
 func (s *State) askChange(ask errAskFirst, name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
-	s.askFirst(ask, name, fx, func(s *State, err error) {
-		if err != nil {
-			done(s, err)
-			return
-		}
-		s.runStepsOf(name, steps, ask.size > 0, fx, done)
-	})
-}
-
-// askFirst asks what stopped the change name; decided hears nil when the
-// user goes on, and then its read-only files may be written. name "" is an
-// edit of the one file.
-func (s *State) askFirst(ask errAskFirst, name string, fx flatte.Effects[State], decided func(*State, error)) {
+	ask.here = len(steps) == 1 && steps[0].here
 	flatte.Alert(fx, "change.askFirst", ask.dialog(name), func(s *State, button int, err error) {
 		switch {
 		case err != nil: // no dialogs on this host
-			decided(s, ask)
+			done(s, ask)
 		case button != 0:
-			decided(s, errors.New("cancelled"))
+			done(s, errors.New("cancelled"))
 		default:
 			for _, disk := range ask.readOnly {
 				s.shared().allowReadOnly(disk)
 			}
-			decided(s, nil)
+			s.runStepsOf(name, steps, ask.size > 0, fx, done)
 		}
 	})
-}
-
-// askReadOnlyEdit asks about the read-only file that stopped the edit name
-// (editOnDisk's err), and makes it again once the user goes on. It reports
-// whether err is that.
-func (s *State) askReadOnlyEdit(err error, name string, fx flatte.Effects[State], again func(*State)) bool {
-	ask := errAskFirst{}
-	if !errors.As(err, &ask) {
-		return false
-	}
-	s.askFirst(ask, "", fx, func(s *State, err error) {
-		if err != nil {
-			s.notice = name + " was not done: " + err.Error()
-			return
-		}
-		again(s)
-	})
-	return true
 }
 
 // errAskFirst stops a change before anything of it is written, for the user
@@ -336,6 +326,7 @@ func (s *State) askReadOnlyEdit(err error, name string, fx flatte.Effects[State]
 type errAskFirst struct {
 	size, limit int      // more text than Undo keeps (0: it is not)
 	readOnly    []string // its read-only files, by absolute path
+	here        bool     // the user just asked for it, in the one file
 }
 
 func (e errAskFirst) readOnlyNames() string {
@@ -348,7 +339,7 @@ func (e errAskFirst) readOnlyNames() string {
 
 func (e errAskFirst) Error() string {
 	if e.size > 0 {
-		return fmt.Sprintf("its files are %s together, more than Undo keeps", byteSize(int64(e.size)))
+		return fmt.Sprintf("Undo would have to keep %s of text for it, which is too much", byteSize(int64(e.size)))
 	}
 	return e.readOnlyNames() + pluralWord(len(e.readOnly), " is", " are") + " read-only"
 }
@@ -359,7 +350,7 @@ func (e errAskFirst) dialog(name string) flatte.AlertDialog {
 	out := flatte.AlertDialog{Buttons: []string{"Go On", "Cancel"}}
 	if e.size > 0 {
 		out.Title = "Go on without Undo?"
-		out.Message = fmt.Sprintf("%s changes files of %s together. Undo keeps at most %s, so it could not take this back.", name, byteSize(int64(e.size)), byteSize(int64(e.limit)))
+		out.Message = fmt.Sprintf("Undo would have to keep %[2]s of text for %[1]s. It keeps at most %[3]s, so it could not take this back.", name, byteSize(int64(e.size)), byteSize(int64(e.limit)))
 		if n > 0 {
 			out.Message += " " + e.readOnlyNames() + pluralWord(n, " is", " are") + " read-only."
 		}
@@ -369,7 +360,7 @@ func (e errAskFirst) dialog(name string) flatte.AlertDialog {
 	if n == 1 {
 		out.Title, out.Message = e.readOnlyNames()+" is read-only. Change it anyway?", name+" changes it."
 	}
-	if name == "" { // the user just asked for it, in this file
+	if e.here {
 		out.Message = ""
 	}
 	return out
@@ -433,6 +424,23 @@ func (s *State) changeWritten(fx flatte.Effects[State]) {
 	s.savesEnded(fx)
 }
 
+// changeNotMade is changeWritten for the change name when it failed, or asks
+// first: what waited to leave after it stays, in every window, for the user
+// to see why.
+func (s *State) changeNotMade(name string, fx flatte.Effects[State]) {
+	for _, w := range s.windowsNow() {
+		if w.s.leaveAfterChange == "" && !w.s.quitAfterSave && w.s.switchAfterSave == nil {
+			continue
+		}
+		w.s.leaveAfterChange, w.s.quitAfterSave, w.s.switchAfterSave = "", false, nil
+		w.s.stay()
+		if w.s != s {
+			w.s.notice = "Stayed open: " + name + " was not made"
+		}
+	}
+	s.changeWritten(fx)
+}
+
 // editedSince says which open file was edited since the steps were planned
 // ("" none). One closed since needs nothing more once it is written, but
 // one whose edits were only in its editor is gone with them.
@@ -480,10 +488,7 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 		if st.disk != nil {
 			if j, ok := at[st.disk.disk]; ok {
 				st.written = &written[j]
-				s.shared().wrote(st.written.disk)
-				if d := st.written; len(d.hunks) > 0 {
-					s.followClosed(d.disk, d.hunks, d.text.Lines())
-				}
+				s.landed(st.written)
 			}
 		}
 		w, f := s.holderOf(*st)
@@ -539,7 +544,7 @@ type changeWrite struct {
 // take its journal for one cut short.
 const changesLock = "change.lock"
 
-// together is editOnDisk for a change across files: while it runs, a
+// together writes a change across files: while it runs, a
 // journal in the project's history folder says what is being written, so
 // the next start can tell of a change cut short (recoverChanges). The texts
 // before and after are kept too, so the history names the change they came
@@ -614,21 +619,24 @@ func (w changeWrite) told(written []diskWritten) {
 			d.hunks = textHunks(context.Background(), d.before, d.text)
 		}
 	}
-	if w.keep == nil || len(written) == 0 {
-		return
+	var texts []localhist.Text
+	for _, d := range written {
+		if d.keep != nil {
+			d.keep(d)
+			continue
+		}
+		texts = append(texts, localhist.Text{Path: d.disk, Content: []byte(d.text.FileString()), At: d.at})
 	}
-	texts := make([]localhist.Text, len(written))
-	for i, d := range written {
-		texts[i] = localhist.Text{Path: d.disk, Content: []byte(d.text.FileString()), At: d.at}
+	if w.keep != nil && len(texts) > 0 {
+		w.keep(texts)
 	}
-	w.keep(texts)
 }
 
 // askFirst is what of staged the user has not agreed to.
 func (w changeWrite) askFirst(staged []stagedEdit) (ask errAskFirst) {
 	size := 0
 	for _, st := range staged {
-		size += st.before.Len()
+		size += st.before.Len() + st.text.Len()
 		if st.file.Version.ReadOnly() && !w.allowed[st.disk] {
 			ask.readOnly = append(ask.readOnly, st.disk)
 		}
@@ -699,7 +707,8 @@ func (c *changedFile) landed(st changeStep) {
 		c.before, c.after = st.written.before, st.written.text
 	}
 	if f := st.file; f != nil {
-		c.doc, c.after, c.afterVer = f.fileDoc, f.doc.Text(), f.doc.Version()
+		c.doc, c.after, c.afterVer = weak.Make(f.fileDoc), f.doc.Text(), f.doc.Version()
+		c.disk = st.win.s.diskPath(f.path) // it may have been renamed meanwhile
 	}
 }
 
@@ -711,7 +720,7 @@ func (s *State) changeAt(f *openFile, redo bool) *changeSet {
 	}
 	for _, set := range slices.Backward(s.shared().changes) {
 		for _, c := range set.files {
-			if c.doc == f.fileDoc && c.undone == redo && c.at() == f.doc.Version() {
+			if c.in(f.fileDoc) && c.undone == redo && c.at() == f.doc.Version() {
 				return set
 			}
 		}
@@ -730,13 +739,13 @@ func (s *State) joinChanges(f *openFile) {
 	disk := s.diskPath(f.path)
 	for _, set := range slices.Backward(s.shared().changes) {
 		for _, c := range set.files {
-			if c.disk != disk || c.doc == f.fileDoc && c.at() == f.doc.Version() {
+			if c.disk != disk || c.in(f.fileDoc) && c.at() == f.doc.Version() {
 				continue
 			}
 			if !equalText(f.doc.Text(), c.now()) || !f.doc.SeedHistory(c.other(), c.undone) {
 				continue
 			}
-			c.doc, c.beforeVer, c.afterVer = f.fileDoc, 0, 0
+			c.doc, c.beforeVer, c.afterVer = weak.Make(f.fileDoc), 0, 0
 			if c.undone {
 				c.beforeVer = f.doc.Version()
 			} else {
@@ -784,14 +793,14 @@ func (s *State) planChange(set *changeSet, redo bool, stale []string, fx flatte.
 				}
 				return to, nil
 			}}
-		case !f.ready() || f.disk != nil && !f.doc.Dirty() || c.doc == f.fileDoc && c.at() != f.doc.Version() || !equalText(f.doc.Text(), from):
+		case !f.ready() || f.disk != nil && !f.doc.Dirty() || c.in(f.fileDoc) && c.at() != f.doc.Version() || !equalText(f.doc.Text(), from):
 			skip = true
 		default:
 			st.version = f.doc.Version()
 			if f.savedWith() {
 				st.disk = w.s.saveEdit(f, to)
 			}
-			joined := c.doc == f.fileDoc
+			joined := c.in(f.fileDoc)
 			st.edit = func(w hubWindow, f *openFile) {
 				if !joined { // opened with the change and edited since, back to the same text: that history gives way to this step
 					f.doc.ForgetHistory()
@@ -838,9 +847,12 @@ func staleOnDisk(steps []changeStep) []string {
 
 // stepWholeChange is Undo (redo: Redo) in the current file when its step is
 // a change across files: it asks, naming the change and how many files it
-// takes back, then does it. It reports whether there is one.
+// takes back, then does it. When this file's part cannot be taken back with
+// the others', as the disk has something else, its editor alone steps. It
+// reports whether there is one.
 func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
-	set := s.changeAt(s.currentFile().openFile, redo)
+	f := s.currentFile().openFile
+	set := s.changeAt(f, redo)
 	if set == nil {
 		return false
 	}
@@ -855,6 +867,15 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 				return
 			}
 			p := s.planChange(set, redo, stale, fx)
+			if s.files[f.path] == f && s.changeAt(f, redo) == set && !slices.ContainsFunc(p.files, func(c *changedFile) bool { return c.in(f.fileDoc) }) {
+				s.stepHistory(f, redo, fx)
+				s.joinChanges(f)
+				s.notice = fmt.Sprintf("%s %s: only %s, which has changed on disk since", verb, set.name, baseName(f.path))
+				if f == s.currentFile().openFile {
+					s.ensureVisible()
+				}
+				return
+			}
 			if len(p.steps) == 0 {
 				s.notice = "Nothing to " + strings.ToLower(verb) + ": " + staleWords(p.stale)
 				return
@@ -897,7 +918,7 @@ func (s *State) runChange(name string, p changePlan, fx flatte.Effects[State], d
 		for i, c := range p.files {
 			version := uint64(0)
 			if f := p.steps[i].file; f != nil {
-				c.doc, version = f.fileDoc, f.doc.Version()
+				c.doc, version = weak.Make(f.fileDoc), f.doc.Version()
 			}
 			c.step(version)
 			if f := p.steps[i].file; f != nil {

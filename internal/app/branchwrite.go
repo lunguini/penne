@@ -286,6 +286,7 @@ func (s *State) branchWrite(label string, work func(context.Context, string) err
 		func(ctx context.Context) (struct{}, error) { return struct{}{}, work(ctx, dir) },
 		func(s *State, _ struct{}, err error) {
 			s.branchWriteActive = false
+			defer s.gitEnded(err, fx)
 			if !s.finishBranchBusy(busy, dir) {
 				return
 			}

@@ -132,7 +132,7 @@ func TestReviewLeavesTheUsersWork(t *testing.T) {
 			t.Fatal("Reject All did not ask")
 		}
 		waitFor(t, a.d, "the edit taken out", func(*State) bool { b, _ := os.ReadFile(filepath.Join(a.root, c.path)); return string(b) == c.mine })
-		if s := a.d.State(); kept(t, s, c.path)[0] != keptReject || versionText(t, s, c.path, 0) != c.mine+"the agent's\n" {
+		if s := a.d.State(); kept(t, s, c.path)[0] != "Reject" || kept(t, s, c.path)[1] != keptReject || versionText(t, s, c.path, 1) != c.mine+"the agent's\n" {
 			t.Fatalf("%s: what was rejected is not kept: %v", c.path, kept(t, s, c.path))
 		}
 	}

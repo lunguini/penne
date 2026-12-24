@@ -314,6 +314,7 @@ func (s *State) commitRunAt(top, label string, work func(ctx context.Context, to
 		func(s *State, _ struct{}, err error) {
 			c := &s.commit
 			c.busy = ""
+			defer s.gitEnded(err, fx) // after what follows it, which may start another
 			if s.root != root {
 				return
 			}

@@ -901,6 +901,22 @@ func (s *State) shiftNavigation(f *openFile, c editor.TextChange) {
 	s.movePlaces(f.path, c.Hunks, f.doc.Lines())
 }
 
+// tellPlaces tells of the files Go Back and Go Forward return to, a diff's
+// by its working side.
+func (s *State) tellPlaces(tell func(path string)) {
+	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+		for _, p := range places {
+			path := p.path
+			if key, ok := diffOf(path); ok {
+				if of, _ := splitDiffKey(key); diffFollows(path, of) {
+					path = of
+				}
+			}
+			tell(path)
+		}
+	}
+}
+
 // movePlaces is shiftNavigation for the file at path, of so many lines now,
 // open or not.
 func (s *State) movePlaces(path string, hs editor.Hunks, lines int) {

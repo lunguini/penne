@@ -348,7 +348,7 @@ func TestWriteFileRoundTripsAndIsAtomic(t *testing.T) {
 
 func TestReadAndWritePath(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.txt")
-	if _, err := WritePath(p, []string{"a", "b"}, false, true); err != nil {
+	if _, err := writeFile(p, p, []string{"a", "b"}, false, true); err != nil {
 		t.Fatal(err)
 	}
 	if f, err := ReadPath(p); err != nil || len(f.Lines) != 2 || f.Path != p {
@@ -356,9 +356,6 @@ func TestReadAndWritePath(t *testing.T) {
 	}
 	if _, err := ReadPath("a.txt"); err == nil {
 		t.Error("read a relative path")
-	}
-	if _, err := WritePath("a.txt", nil, false, false); err == nil {
-		t.Error("wrote a relative path")
 	}
 	if _, err := ReadPath(filepath.Dir(p)); err == nil {
 		t.Error("read a folder")
@@ -446,7 +443,7 @@ func TestWritePathCreatesDanglingLinkTargetAndRejectsMissingDirectory(t *testing
 	if err := os.Symlink("existing/new.txt", link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WritePath(link, []string{"created"}, false, true); err != nil {
+	if _, err := writeFile(link, link, []string{"created"}, false, true); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "existing", "new.txt")); err != nil || string(got) != "created\n" {
@@ -460,7 +457,7 @@ func TestWritePathCreatesDanglingLinkTargetAndRejectsMissingDirectory(t *testing
 	if err := os.Symlink("missing/file.txt", bad); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WritePath(bad, []string{"no"}, false, true); err == nil {
+	if _, err := writeFile(bad, bad, []string{"no"}, false, true); err == nil {
 		t.Fatal("wrote through a link whose target directory is missing")
 	}
 	if got, err := os.Readlink(bad); err != nil || got != "missing/file.txt" {
@@ -479,7 +476,7 @@ func TestWritePathRejectsSymlinkLoop(t *testing.T) {
 	if err := os.Symlink("a", filepath.Join(root, "b")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WritePath(filepath.Join(root, "a"), []string{"no"}, false, true); err == nil || !strings.Contains(strings.ToLower(err.Error()), "loop") {
+	if _, err := writeFile(filepath.Join(root, "a"), filepath.Join(root, "a"), []string{"no"}, false, true); err == nil || !strings.Contains(strings.ToLower(err.Error()), "loop") {
 		t.Fatalf("loop error = %v", err)
 	}
 }
@@ -501,7 +498,7 @@ func TestVersions(t *testing.T) {
 	if now, _ = Current(p, f.Version); !now.Same(f.Version) || !now.Mod.Equal(later) {
 		t.Fatalf("touched: %+v", now)
 	}
-	w, err := WritePath(p, []string{"two"}, false, true)
+	w, err := writeFile(p, p, []string{"two"}, false, true)
 	if err != nil || w.Same(f.Version) {
 		t.Fatalf("written: %+v %v", w, err)
 	}

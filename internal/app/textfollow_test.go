@@ -181,7 +181,17 @@ func firstLineOf(f *openFile, is func(i int) bool) int {
 func TestEveryLineFollowerHasACase(t *testing.T) {
 	t.Parallel()
 	own := map[string]bool{"caret": true, "folds": true} // the document's
+	// What a window holds of an open file alone; anything else says how it
+	// follows a closed one (lineFollower.closed).
+	shown := map[string]string{
+		"change markers": "the open file's, gone with it",
+		"find matches":   "of the file shown",
+		"scroll":         "of the panes that show it",
+	}
 	for _, fo := range lineFollowers {
+		if fo.window != nil && (fo.closed.move == nil || fo.closed.in == nil) != (shown[fo.name] != "") {
+			t.Errorf("%q: how does it follow a file that is not open?", fo.name)
+		}
 		if _, ok := followCases[fo.name]; !ok {
 			t.Errorf("no case for %q", fo.name)
 		}
@@ -419,5 +429,41 @@ func TestNoFieldThatHoldsALineIsForgotten(t *testing.T) {
 		if !found[name] {
 			t.Errorf("%s is gone: take it out of linesHeld", name)
 		}
+	}
+}
+
+// What a window holds of a file it does not have open is on its line again
+// after Penne changed the file there, and after Undo.
+func TestEverythingFollowsItsLineInAClosedFile(t *testing.T) {
+	t.Parallel()
+	for _, fo := range lineFollowers {
+		if fo.closed.move == nil {
+			continue
+		}
+		t.Run(fo.name, func(t *testing.T) {
+			t.Parallel()
+			text := "one\ntwo\nthree\n"
+			root := restoreRoot(t, map[string]string{"a.txt": text, "b.txt": text})
+			d := launch(t, root)
+			openAll(t, d, "a.txt")
+			s, c, b := d.State(), followCases[fo.name], loadingFile("b.txt")
+			c.tie(s, b, 2)
+			e := insertEdit(s, "a.txt", 0, "new\nlines\n")
+			e.Files = append(e.Files, insertEdit(s, "b.txt", 0, "new\nlines\n").Files...)
+			s.applyWorkspaceEdit(e, editBase{label: "Fix"}, firstFx(s), func(_ *State, ok bool, reason string) {
+				if !ok {
+					t.Error(reason)
+				}
+			})
+			d.Settle()
+			if at := c.at(s, b); at != 4 {
+				t.Errorf("on line %d, not 4", at)
+			}
+			d.Send(flatte.MenuEvent{ID: mUndo})
+			answerUndo(t, d, 0)
+			if at := c.at(s, b); at != 2 {
+				t.Errorf("after Undo on line %d, not 2", at)
+			}
+		})
 	}
 }

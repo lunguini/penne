@@ -60,8 +60,7 @@ type fileDoc struct {
 	roAsking   bool // the question of a save of a read-only file is up (readonly.go)
 	saveErr    error
 	saveNext   saveNext
-	roSaved    bool // "Save" answered for this read-only file: its saves go ahead (readonly.go)
-	roRefused  bool // its question was cancelled: an auto-save of it does not ask again
+	roRefused  bool // its question whether to save it though read-only was cancelled: an auto-save does not ask again (readonly.go)
 
 	// The language server's view of the file (lsp.go): the version it was
 	// last told and what it said about the text: diagnostics and semantic

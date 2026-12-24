@@ -398,6 +398,34 @@ func (s *Store) Prune() error {
 	return s.prune()
 }
 
+// Moved has the versions of the file from, or of the files in the folder
+// from, be to's: it was renamed. What was kept for agent sessions stays
+// under the old name, which their reviews compare.
+func (s *Store) Moved(from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	entries, moved := slices.Clone(s.entries), false
+	for i := range entries {
+		e := &entries[i]
+		rest, ok := strings.CutPrefix(e.Path, from)
+		if e.Baseline != "" || !ok || rest != "" && !os.IsPathSeparator(rest[0]) {
+			continue
+		}
+		e.Path, moved = to+rest, true
+	}
+	if !moved {
+		return nil
+	}
+	if err := s.rewrite(entries); err != nil {
+		return err
+	}
+	s.entries = entries
+	return nil
+}
+
 // latestBefore is the index of path's newest entry before entry n, or -1.
 func (s *Store) latestBefore(path string, n int) int {
 	for i := n - 1; i >= 0; i-- {

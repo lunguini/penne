@@ -10,6 +10,7 @@ import (
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/testwait"
 )
@@ -144,4 +145,39 @@ func TestABurstOfFileChangesIsOneNotification(t *testing.T) {
 	}
 	cancel()
 	testwait.Recv(t, service.Done(), "the service to stop")
+}
+
+// A request made after a file was told to have changed is answered once the
+// server has heard of it.
+func TestRequestsWaitForTheFilesToldBefore(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Watch = []string{"**/*.go"}
+	fake.Hovers = true
+	var told []int
+	fake.Hover = func(context.Context, *protocol.HoverParams) (*protocol.Hover, error) {
+		told = append(told, len(fake.Messages("workspace/didChangeWatchedFiles")))
+		return &protocol.Hover{Contents: protocol.String("x")}, nil
+	}
+	root := t.TempDir()
+	service := NewService(Server{Command: "x"}, root, func(string, []string, string) (Process, error) { return fake.Start("", nil, "") })
+	events := make(chan Event, 64)
+	go service.Run(t.Context(), func(e Event) { events <- e })
+	waitEvent(t, events, EventReady)
+	fake.WaitFor(t, "registered", 1)
+	doc := string(uri.File(filepath.Join(root, "open.go")))
+	service.Sync(doc, "go", buffer.New([]string{"package a"}), 1)
+	for i := range 50 {
+		service.FilesChanged([]FileChange{{filepath.Join(root, "a.go"), FileChanged}})
+		if _, err := service.Hover(t.Context(), PositionQuery{URI: doc, Version: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if told[i] != i+1 {
+			t.Fatalf("request %d: the server had heard of %d changes", i+1, told[i])
+		}
+	}
+	service.FilesChanged([]FileChange{{filepath.Join(root, "a.txt"), FileChanged}}) // not asked for: nothing to wait for
+	if _, err := service.Hover(t.Context(), PositionQuery{URI: doc, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
 }

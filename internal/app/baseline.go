@@ -180,7 +180,7 @@ func keepEdit(store *localhist.Store, at time.Time, id, name string, after bool,
 
 // penneWrites is save (deps.savePath, say), which also keeps what it wrote as
 // the user's, in the history of each window that follows sessions. Every
-// write Penne makes for the user goes through it, or through penneChange;
+// write Penne makes for the user goes through it, penneNew or penneChange;
 // Reject's own does not (writeReviewed keeps it as the session's). It runs
 // off the loop.
 func (s *State) penneWrites(save savePathFunc) savePathFunc {
@@ -191,6 +191,19 @@ func (s *State) penneWrites(save savePathFunc) savePathFunc {
 			keep([]localhist.Text{{Path: disk, Content: []byte(content), At: now()}})
 		}
 		return saved, err
+	}
+}
+
+// penneNew is workspace.WriteNew for a file the user has Penne make, kept as
+// the user's. It runs off the loop.
+func (s *State) penneNew() func(disk string, data []byte) error {
+	keep, now := s.keepPennes(), s.deps.now
+	return func(disk string, data []byte) error {
+		err := workspace.WriteNew(disk, data, 0o644, 0o755)
+		if err == nil {
+			keep([]localhist.Text{{Path: disk, Content: data, At: now()}})
+		}
+		return err
 	}
 }
 

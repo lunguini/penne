@@ -320,3 +320,34 @@ func TestKeepBaselinesInTheirPlaces(t *testing.T) {
 		}
 	}
 }
+
+// The versions of a file, or of a folder's files, go with a rename; what was
+// kept for a session, and a name that only begins alike, stay.
+func TestMovedVersions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := Open(dir, DefaultLimits, nil)
+	for _, p := range []string{"a/x.txt", "a/y.txt", "ab.txt"} {
+		if err := s.Mark(p, []byte(p), "Saved"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.KeepBaseline(time.Now(), "s", "a/x.txt", []byte("before"), false); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range [][2]string{{"a", "b"}, {"b/x.txt", "b/z.txt"}, {"none", "some"}} {
+		if err := s.Moved(m[0], m[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range []*Store{s, Open(dir, DefaultLimits, nil)} { // and as it is read again
+		for p, n := range map[string]int{"b/z.txt": 1, "b/y.txt": 1, "ab.txt": 1, "a/x.txt": 0, "b/x.txt": 0} {
+			if got, err := s.History(p); err != nil || len(got) != n {
+				t.Errorf("%s has %d versions, not %d (%v)", p, len(got), n, err)
+			}
+		}
+		if _, ok, err := s.Baseline("s", "a/x.txt"); !ok || err != nil {
+			t.Errorf("the session's baseline went away: %v", err)
+		}
+	}
+}

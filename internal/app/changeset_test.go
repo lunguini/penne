@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -27,6 +28,7 @@ import (
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/testwait"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -1286,5 +1288,37 @@ func TestASaveDuringAWriteFollowsIt(t *testing.T) {
 				t.Fatalf("a.txt %q, dirty %v", got, f.doc.Dirty())
 			}
 		})
+	}
+}
+
+// What is kept for Undo is counted by both texts, and a closed file's
+// document is let go: opened again, the file has the step by its text.
+func TestAKeptChangeHoldsNoMoreThanItSays(t *testing.T) {
+	t.Parallel()
+	small, large := buffer.New([]string{"a"}), buffer.New([]string{strings.Repeat("x", 100)})
+	h := &hub{}
+	h.keepChange(&changeSet{files: []*changedFile{{before: small, after: large}}}, 50)
+	if len(h.changes) != 0 {
+		t.Error("a change whose new text is past the limit is kept")
+	}
+
+	kept := &changedFile{}
+	func() {
+		f := fileAt("a.txt")
+		kept.doc = weak.Make(f.fileDoc)
+		if !kept.in(f.fileDoc) || kept.in(fileAt("a.txt").fileDoc) {
+			t.Error("the step is not in its document alone")
+		}
+	}()
+	testwait.Until(t, "the document to go", func() bool { runtime.GC(); return kept.doc.Value() == nil })
+
+	d, _ := openShop(t, false)
+	s := d.State()
+	renameTotal(t, d)
+	d.Send(cmdKey('w'))
+	d.Settle()
+	openAll(t, d, "cart/cart.go")
+	if s.changeAt(s.currentFile().openFile, false) == nil {
+		t.Error("the file opened again has not the step")
 	}
 }
