@@ -1,18 +1,18 @@
- project                                           Search anything…^P                        Files   Terminal   Agents
+ project                                           Search anything…⌃P                        Files   Terminal   Agents
   FILES           ╭──────────────────────────────────────────────────────────────────────────────────╮
   ▸ build         │ #main                                                                            │ sessions
   ▸ cmd           │                                                                                  │
   ▸ docs          │ SYMBOLS                                                                          │an agent to see
     .gitignore    │ ƒ main  func · cmd/demo/main.go:5                                                │its sessions in
     logo.bin      │──────────────────────────────────────────────────────────────────────────────────│terminals here,
-    long.txt      │ ↩ go to definition     ⌘↩ open to the side                                       │ exact state.
+    long.txt      │ ↩ go to definition                                                               │ exact state.
     README.md     ╰──────────────────────────────────────────────────────────────────────────────────╯
                         │                                                                  │  [ Connect Claude Code… ]
                         │                          No file open                            │
                         │                                                                  │   Connect Another Agent… 
                         │   Open a file to start, or press Enter on one in the sidebar.    │
                         │                                                                  │
-                        │             [ Go to file  ^P ] [ Open a file  ^O ]               │
+                        │             [ Go to file  ⌃P ] [ Open a file  ⌃O ]               │
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
@@ -21,6 +21,6 @@
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
-                                                               ^P go to file   ^S save   M-d changes   Tab: switch pane
+                                                                ⌃P go to file   ⌃S save   ⌥D changes   Tab: switch pane
 [cursor 25,2]
 [title project — Penne]

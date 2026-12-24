@@ -582,10 +582,10 @@ func (s *State) sendView(frameW int, g bool) layout.Node {
 			buttons = append(buttons, button(stop, "Show Request", "", true))
 		}
 	}
-	send := button(idSendGo, "Type into Prompt", "You press Enter there  "+commentKeys(g), false)
+	send := button(idSendGo, "Type into Prompt", "You press Enter there  "+applyKeys(g), false)
 	send.Disabled = !can
 	if b.to == sendCopied {
-		send = button(idSendCopy, "Copy", "Copy  "+commentKeys(g), false)
+		send = button(idSendCopy, "Copy", "Copy  "+applyKeys(g), false)
 	}
 	buttons = append(buttons, layout.NewSpacer(), send)
 	body = append(body, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: buttons})

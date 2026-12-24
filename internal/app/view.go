@@ -281,11 +281,11 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		return s.windowStatus(caret, news, s.installActions(failed), frameW)
 	}
 	left := statusRuns(append([][]layout.Run{caret}, news...))
-	hints := []string{s.termChord(mGoToFile) + " go to file", s.termChord(mSave) + " save", s.termChord(mShowChanges) + " changes"}
+	hints := []string{s.chord(mGoToFile) + " go to file", s.chord(mSave) + " save", s.chord(mShowChanges) + " changes"}
 	if f := s.currentFile(); f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + f.modeLabel(), Style: subtle})
 		if s.focused() != PaneTerminal {
-			hints = append(hints, s.termChord(mLanguage)+" language")
+			hints = append(hints, s.chord(mLanguage)+" language")
 		}
 	}
 	if leave := s.leaveHint(); leave != "" {
@@ -310,7 +310,7 @@ func (s *State) leaveHint() string {
 		}
 		return "Esc: files"
 	case PaneTerminal:
-		return s.termChord(mTerminalFocus) + ": editor"
+		return s.chord(mTerminalFocus) + ": editor"
 	case PaneTree, PaneSessions, PaneOutline, PaneProblems:
 		return "Tab: switch pane"
 	}
@@ -939,11 +939,7 @@ func (s *State) welcomeAt(g bool, width int) layout.Node {
 	}
 	var buttons []layout.Node
 	for i, w := range ways {
-		keys := s.chord(w.id) // a window writes the menu's chord; a terminal, where ⌘ cannot be sent, the keymap's sendable one
-		if !g {
-			keys = s.termChord(w.id)
-		}
-		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + keys, Default: i == 0})
+		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + s.chord(w.id), Default: i == 0})
 	}
 	var actions []layout.Node
 	switch {

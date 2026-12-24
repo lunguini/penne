@@ -835,8 +835,8 @@ func (s *State) commandItem(id string) flatte.MenuItem {
 	return it
 }
 
-// chord is how id's shortcut shows here (keyLabel): surfaceKey as macOS
-// writes it.
+// chord is how id's shortcut shows here (keyLabel): surfaceKey, so in a
+// terminal one that a terminal can send.
 func (s *State) chord(id string) string {
 	if b, ok := s.surfaceKey(id); ok {
 		return b.label()
@@ -860,14 +860,6 @@ func (s *State) splitTip() string {
 		t += "  (down: " + down + ")"
 	}
 	return t
-}
-
-// termChord is chord as a terminal's hints write it (termLabel).
-func (s *State) termChord(id string) string {
-	if b, ok := s.surfaceKey(id); ok {
-		return b.termLabel()
-	}
-	return ""
 }
 
 // surfaceKey is the binding of id that works here: in a window the menu's,
@@ -1087,38 +1079,8 @@ var (
 	}
 )
 
-// termLabel is k as a terminal's hints write it, in the emacs way: ^X for
-// Ctrl and a letter, M-x for Alt (uppercase with Shift), C-M-x for both,
-// F6 as is.
-func termLabel(k flatte.KeyEvent) string {
-	ctrl, alt := k.Mod.Contains(flatte.ModCtrl), k.Mod.Contains(flatte.ModAlt)
-	shift := k.Mod.Contains(flatte.ModShift)
-	if k.Key >= flatte.KeyF1 && k.Key <= flatte.KeyF12 {
-		return keyLabel(flatte.KeyEvent{Key: k.Key})
-	}
-	if label, ok := terminalStrokeLabel(k); ok {
-		return label
-	}
-	if k.Key != flatte.KeyCharacter || k.Rune == ' ' {
-		return keyLabel(k)
-	}
-	r := unicode.ToLower(k.Rune)
-	switch {
-	case ctrl && alt:
-		return "C-M-" + string(r)
-	case ctrl:
-		return "^" + string(unicode.ToUpper(r))
-	case alt:
-		if shift {
-			return "M-" + string(unicode.ToUpper(r))
-		}
-		return "M-" + string(r)
-	}
-	return keyLabel(k)
-}
-
-// keyLabel is k as macOS menus write it: its modifiers (⌃⌥⇧⌘), then the
-// key.
+// keyLabel is k as Penne writes it everywhere, a terminal too, and as macOS
+// menus do: its modifiers (⌃⌥⇧⌘), then the key.
 func keyLabel(k flatte.KeyEvent) string {
 	var b strings.Builder
 	for _, m := range []struct {

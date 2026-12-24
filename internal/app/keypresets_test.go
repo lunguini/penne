@@ -225,7 +225,7 @@ func TestEveryBindingHasATerminalFallback(t *testing.T) {
 	}
 	s.settings.cfg.Keymap.Preset = ""
 	s.resolveKeys()
-	if got := s.termChord(mToggleFiles); got != "C-M-e" {
+	if got := s.chord(mToggleFiles); got != "⌃⌥E" {
 		t.Errorf("the files' hint in a terminal is %q", got)
 	}
 }
@@ -241,11 +241,11 @@ func TestIntelliJTerminalOnlyFallbacks(t *testing.T) {
 		id, chord, label string
 		where            scope
 	}{
-		{mFindNext, "ctrl+alt+g", "C-M-g", anywhere},
-		{mShowBookmarks, "ctrl+alt+q", "C-M-q", anywhere},
-		{mSurround, "ctrl+alt+t", "C-M-t", inEditor},
+		{mFindNext, "ctrl+alt+g", "⌃⌥G", anywhere},
+		{mShowBookmarks, "ctrl+alt+q", "⌃⌥Q", anywhere},
+		{mSurround, "ctrl+alt+t", "⌃⌥T", inEditor},
 	} {
-		if got := s.termChord(tc.id); got != tc.label {
+		if got := s.chord(tc.id); got != tc.label {
 			t.Errorf("%s terminal fallback %q, want %q", tc.id, got, tc.label)
 		}
 		fallback, err := parseChord(tc.chord)
@@ -357,38 +357,28 @@ func TestTerminalOnlyChordsRunTheCommand(t *testing.T) {
 	if s.activeOverlay() != overlayQuick {
 		t.Errorf("⌥⇧P did not open the command palette (overlay %v)", s.activeOverlay())
 	}
-	if got := s.termChord(mCommandPalette); got != "M-P" {
+	if got := s.chord(mCommandPalette); got != "⌥⇧P" {
 		t.Errorf("palette hint %q", got)
-	}
-	if got := termLabel(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}); got != "^Space" {
-		t.Errorf("^` arrives as %q", got)
-	}
-	if got := termLabel(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl | flatte.ModShift}); got != "⇧⇥" {
-		t.Errorf("ctrl+shift+tab arrives as %q", got)
 	}
 }
 
-func TestTerminalStrokeHintsMatchSendability(t *testing.T) {
+func TestWhatATerminalCanSend(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		key      flatte.KeyEvent
 		sendable bool
-		label    string
 	}{
-		{"ctrl tab", flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl}, false, "⇥"},
-		{"ctrl shift tab", flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl | flatte.ModShift}, false, "⇧⇥"},
-		{"ctrl shift character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl | flatte.ModShift}, false, "^A"},
-		{"ctrl grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}, false, "^Space"},
-		{"ctrl alt grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl | flatte.ModAlt}, false, "C-M-`"},
-		{"ctrl character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl}, true, "^A"},
+		{"ctrl tab", flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl}, false},
+		{"ctrl shift tab", flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl | flatte.ModShift}, false},
+		{"ctrl shift character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl | flatte.ModShift}, false},
+		{"ctrl grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}, false},
+		{"ctrl alt grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl | flatte.ModAlt}, false},
+		{"ctrl character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := terminalStrokeSendable(tc.key); got != tc.sendable {
 				t.Errorf("terminalStrokeSendable = %v, want %v", got, tc.sendable)
-			}
-			if got := termLabel(tc.key); got != tc.label {
-				t.Errorf("termLabel = %q, want %q", got, tc.label)
 			}
 		})
 	}

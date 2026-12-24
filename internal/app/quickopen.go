@@ -191,7 +191,7 @@ func (s *State) quickSpan(g bool) (top, end int) {
 	}
 	size := s.design().Size
 	room := float64(s.frameH)*s.line - TitleBarPoints - size.Control - 2*size.MenuInset
-	if q.footer() != "" { // two lines of it
+	if q.footer(g) != "" { // two lines of it
 		room -= 2*size.Control + 2*size.MenuInset
 	}
 	fits := func(from int) int {
@@ -867,7 +867,7 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 			empty = "No matching files"
 		}
 	}
-	pop := kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer()}
+	pop := kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer(g)}
 	if g { // the title bar's search field opens into it: one surface, the query where the field was
 		pop.Anchor, pop.Over, pop.FieldIcon = idGoToFile, true, layout.IconSearch
 	}
@@ -876,7 +876,8 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 
 // footer is the launcher's hint: the prefixes before anything is typed,
 // then what Enter (and ⌘Enter, Tab) do on the selected row.
-func (q *quickOpen) footer() string {
+// A terminal has no ⌘ to send.
+func (q *quickOpen) footer(cmd bool) string {
 	if q.filesOnly() {
 		return ""
 	}
@@ -890,10 +891,13 @@ func (q *quickOpen) footer() string {
 	hint := ""
 	switch entry.kind {
 	case quickEntryFile:
-		hint = "↩ open     ⌘↩ open to the side"
+		hint = "↩ open"
+		if cmd {
+			hint += "     ⌘↩ open to the side"
+		}
 	case quickEntrySymbol:
 		hint = "↩ go to definition"
-		if entry.projectSymbol {
+		if entry.projectSymbol && cmd {
 			hint += "     ⌘↩ open to the side"
 		}
 	case quickEntryCommand:
@@ -901,7 +905,10 @@ func (q *quickOpen) footer() string {
 	case quickEntrySetting:
 		hint = "↩ show in Settings"
 		if entry.flips {
-			hint = "↩ turn " + map[bool]string{true: "off", false: "on"}[entry.on] + "     ⌘↩ show in Settings"
+			hint = "↩ turn " + map[bool]string{true: "off", false: "on"}[entry.on]
+			if cmd {
+				hint += "     ⌘↩ show in Settings"
+			}
 		}
 	case quickEntryAction:
 		hint = "↩ " + strings.ToLower(strings.Fields(entry.label)[0]) + " session"

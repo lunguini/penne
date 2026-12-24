@@ -343,9 +343,9 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
 	}
 	options := []layout.Node{
-		toggle(idSearchCase, "Aa", "Match case  ⌥⌘C", sr.opts.Case),
-		toggle(idSearchRegex, ".*", "Regular expression  ⌥⌘R", sr.opts.Regex),
-		toggle(idSearchWord, "W", "Whole words  ⌥⌘W", sr.opts.Word),
+		toggle(idSearchCase, "Aa", commandTip(g, "Match case", "⌥⌘C"), sr.opts.Case),
+		toggle(idSearchRegex, ".*", commandTip(g, "Regular expression", "⌥⌘R"), sr.opts.Regex),
+		toggle(idSearchWord, "W", commandTip(g, "Whole words", "⌥⌘W"), sr.opts.Word),
 	}
 	// The query's options sit inside its field and Replace All inside the
 	// replace field, at their ends, as in VS Code.
@@ -360,7 +360,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 			Fallback:  layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{line(field(idSearchQuery, &sr.query, "Find in files", "")), line(options...)}},
 		},
 		line(field(idSearchReplace, &sr.repl, "Replace", "Regular expressions: $1 or ${name} for a group",
-			kit.Action{ID: idSearchReplaceAll, Icon: layout.IconReplaceAll, Tooltip: "Replace all  ⌘↩"}.Layout())),
+			kit.Action{ID: idSearchReplaceAll, Icon: layout.IconReplaceAll, Tooltip: "Replace all  " + applyKeys(g)}.Layout())),
 		line(field(idSearchInclude, &sr.include, "Files to include", "Globs, comma-separated: *.go, cmd")),
 		line(field(idSearchExclude, &sr.exclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")),
 	}}
@@ -525,7 +525,7 @@ func (s *State) searchRowActions(sr *searchState, i int, excluded bool) []layout
 		exclude = kit.Action{ID: id + rowExcludeSuffix, Icon: layout.IconPlus, Tooltip: "Include in replacing  ⌫"}
 		return []layout.Node{exclude.Layout()}
 	}
-	replace := kit.Action{ID: id + rowReplaceSuffix, Icon: layout.IconCheck, Tooltip: "Replace  ⌘↩"}
+	replace := kit.Action{ID: id + rowReplaceSuffix, Icon: layout.IconCheck, Tooltip: "Replace  " + applyKeys(s.inWindow())}
 	return []layout.Node{replace.Layout(), exclude.Layout()}
 }
 

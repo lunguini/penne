@@ -174,7 +174,7 @@ func TestChordFollowsTheSurface(t *testing.T) {
 		}
 	}
 	s.line = 0
-	if got := s.termChord(mGoToFile) + " " + s.termChord(mSave) + " " + s.termChord(mShowChanges) + " " + s.termChord(mLanguage); got != "^P ^S M-d F6" {
+	if got := s.chord(mGoToFile) + " " + s.chord(mSave) + " " + s.chord(mShowChanges) + " " + s.chord(mLanguage); got != "⌃P ⌃S ⌥D F6" {
 		t.Errorf("terminal hints: %q", got)
 	}
 	if got := s.chord(mAddFolder); got != "" {

@@ -88,7 +88,7 @@ func (s *State) usagesHeader(n *navigationPopup) []layout.Node {
 	return []layout.Node{
 		layout.Label{Text: "Usages of " + n.name + " · " + count, Style: layout.TextStyle{Role: layout.TextStrong}, Truncate: true},
 		layout.NewSpacer(),
-		layout.Button{NodeBase: layout.NodeBase{ID: idUsagesKeep, Tooltip: "Keep them in the Find in Files pane  ⌘↩", Box: layout.Box{Round: true, Interactive: true}},
+		layout.Button{NodeBase: layout.NodeBase{ID: idUsagesKeep, Tooltip: "Keep them in the Find in Files pane  " + applyKeys(s.inWindow()), Box: layout.Box{Round: true, Interactive: true}},
 			Label: "Open in Pane", Style: subtle, Plain: true},
 	}
 }

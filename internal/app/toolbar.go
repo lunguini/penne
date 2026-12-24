@@ -87,10 +87,10 @@ func (s *State) toolbar(g bool) layout.Node {
 func (s *State) goToFileButton(g bool) layout.Node {
 	box := layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}
 	kids := []layout.Node{}
-	chord := s.termChord(mGoToFile) // a terminal writes the keymap's own chord there
+	chord := s.chord(mGoToFile)
 	h, w, gap := layout.Fixed(1), 18+ansi.StringWidth(chord), 0
 	if g {
-		w, chord, gap = 34, s.chord(mGoToFile), 1
+		w, gap = 34, 1
 		if tap := s.tapChord(mGoToFile); tap != "" { // IntelliJ's hint: Search Everywhere is ⇧⇧
 			chord = tap
 		}

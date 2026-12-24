@@ -336,14 +336,22 @@ func (s *State) commentView(kids []layout.Node, frameW int, g bool) []layout.Nod
 		}
 		buttons = append(buttons, button(idCommentRemove, label, "", true))
 	}
-	buttons = append(buttons, layout.NewSpacer(), button(idCommentKeep, keep, keep+"  "+commentKeys(g), false))
+	buttons = append(buttons, layout.NewSpacer(), button(idCommentKeep, keep, keep+"  "+applyKeys(g), false))
 	body = append(body, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: buttons})
 	return append(kids, kit.Popover{ID: idComment, Anchor: anchorID, Width: commentWidth(frameW, g), Header: header, Inset: true,
 		Children: []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1, PadBottom: 1}, Children: body}}}.Layout())
 }
 
-// commentKeys is the chord that keeps a comment.
-func commentKeys(g bool) string {
+// commandTip is label with a chord with ⌘, which a terminal cannot send.
+func commandTip(g bool, label, chord string) string {
+	if !g {
+		return label
+	}
+	return label + "  " + chord
+}
+
+// applyKeys is the chord that applies what a box or a list holds (primary).
+func applyKeys(g bool) string {
 	if g {
 		return "⌘↩"
 	}
