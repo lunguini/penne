@@ -202,7 +202,7 @@ func (s *State) nextNew(cl *changeList, stops []reviewStop, start int) int {
 
 // nextFound is nextNew for the changes with something to look at.
 func (s *State) nextFound(cl *changeList, stops []reviewStop, start int) int {
-	if len(cl.needles.open) == 0 {
+	if len(cl.needles.open)+len(cl.needles.asked) == 0 {
 		return -1
 	}
 	found := cl.needleStops()

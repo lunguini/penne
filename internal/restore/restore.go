@@ -15,6 +15,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"time"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/anchor"
@@ -98,7 +99,10 @@ type Workspace struct {
 	// Comments are the user's on sessions' changes, kept apart (written.go).
 	Comments []Comment `json:"comments,omitempty"`
 	Messages []Message `json:"messages,omitempty"` // and the messages of them the user reworded and did not send
-	Log      *Log      `json:"log,omitempty"`      // the Git Log's branches (nil: as they start)
+	// Opinions are what agents the user asked said of reviews, kept with the
+	// comments: they cost the user's quota.
+	Opinions []Opinion `json:"opinions,omitempty"`
+	Log      *Log      `json:"log,omitempty"` // the Git Log's branches (nil: as they start)
 }
 
 // Comment is the user's comment on an agent session's changes: on lines of
@@ -126,6 +130,25 @@ type Message struct {
 	Session string `json:"session"`      // the comments' session
 	To      string `json:"to,omitempty"` // the one it was written for
 	Text    string `json:"text"`
+}
+
+// Opinion is what an agent the user asked to check a review said of it. A
+// review has one of each agent, the last.
+type Opinion struct {
+	Review    string     `json:"review"` // as Comment.Session
+	Agent     agent.Kind `json:"agent,omitempty"`
+	At        time.Time  `json:"at"`
+	Found     []Mistake  `json:"found,omitempty"`
+	Elsewhere int        `json:"elsewhere,omitempty"` // how many more were about lines not in the review
+}
+
+// Mistake is one it named.
+type Mistake struct {
+	Path string       `json:"path"` // as the review's diff has it
+	Says string       `json:"says"`
+	Low  bool         `json:"low,omitempty"`  // the agent is not sure
+	Code string       `json:"code,omitempty"` // the line it is about, or its beginning
+	At   anchor.Place `json:"at"`             // what finds that again
 }
 
 // Log is the Git Log's branches as the user left them.

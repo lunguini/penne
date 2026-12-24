@@ -158,6 +158,7 @@ func TestReviewBriefShowsTheRest(t *testing.T) {
 	// By key: up from the first file, through the controls.
 	s := d.State()
 	d.Send(key(flatte.KeyUp))
+	d.Send(key(flatte.KeyUp))
 	if at := s.shownChanges().brief.at; at != idBriefAnswer {
 		t.Fatalf("Up from the first file: %q", at)
 	}
@@ -170,6 +171,7 @@ func TestReviewBriefShowsTheRest(t *testing.T) {
 	if cl := s.shownChanges(); cl.scroll.at != 0 || cl.brief.at != idBriefAsked {
 		t.Fatalf("scroll %v, at %q", cl.scroll.at, cl.brief.at)
 	}
+	d.Send(key(flatte.KeyDown))
 	d.Send(key(flatte.KeyDown))
 	d.Send(key(flatte.KeyDown))
 	if cl := s.shownChanges(); cl.brief.at != "" || cl.list.Cursor() != 0 {
@@ -192,6 +194,7 @@ func TestReviewBriefScrollsWithTheFiles(t *testing.T) {
 	d.Send(key(flatte.KeyDown))
 	d.Settle()
 	wantIn(t, d, "M  retry.go")
+	d.Send(key(flatte.KeyUp))
 	d.Send(key(flatte.KeyUp))
 	d.Send(key(flatte.KeyUp))
 	d.Send(key(flatte.KeyUp))

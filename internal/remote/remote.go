@@ -18,7 +18,10 @@
 //     is the user's doing in Penne. A pull request's review fetches it, from
 //     a remote the repository has already, into refs of Penne's own; nothing
 //     is sent. Opening a folder does what opening it
-//     from Finder does (its language servers start), no more.
+//     from Finder does (its language servers start), no more. Above all no
+//     request has an agent asked for a second opinion (agent.AskOpinion), nor
+//     opens the dialog that does: that spends the user's quota, and a program
+//     running as the user must not spend it through Penne.
 //   - What comes in is a stranger's: a request has a size, a deadline and a
 //     number of files; a path is absolute, valid text of a bounded length,
 //     with no character that hides or reorders it (Request.check). Whether it

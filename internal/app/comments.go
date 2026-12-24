@@ -753,6 +753,7 @@ func (s *State) forgetSession(sess *agent.Session, fx flatte.Effects[State]) {
 		delete(s.agents.sessions, sess.ID)
 		drop(s)
 		s.forgetReviewOf(sess.ID)
+		s.dropOpinions(sess.ID)
 		s.followTouches()
 	}, fx)
 }

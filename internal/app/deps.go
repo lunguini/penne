@@ -60,6 +60,8 @@ type deps struct {
 	reportOSInfo       func() string
 	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
 	findNeedles        func(context.Context, *needles.Memory, []needles.InputFile, needles.Budget) needles.Report // what a review has to look at
+	givesOpinions      func(agent.Kind) bool                                                                      // an agent to offer for that
+	askOpinion         func(context.Context, agent.OpinionAsk) (agent.Opinion, error)                             // runs an agent on the user's account: only when they press for it
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
 	statFile           func(string) workspace.FileStamp                       // the tree watch's look at a file
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
@@ -132,6 +134,8 @@ func defaultDeps() deps {
 		reportOSInfo:       operatingSystemInfo,
 		semCompare:         semdiff.Compare,
 		findNeedles:        analyzeNeedles,
+		givesOpinions:      func(k agent.Kind) bool { return agent.AdapterOf(k).GivesOpinions() },
+		askOpinion:         agent.AskOpinion,
 		readStatuses:       vcs.Statuses,
 		statFile:           workspace.StatFile,
 		readHead:           vcs.Head,

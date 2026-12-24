@@ -46,8 +46,13 @@ type agentState struct {
 	marked   []reviewMark         // what Undo takes back in a review, the last at the end (reviewneedles.go)
 	comments []restore.Comment    // the user's on sessions' changes, in the order written (comments.go)
 	messages []restore.Message    // of comments, reworded and not sent (commentsend.go)
-	narrow   bool                 // Files and Changed Files show only its files
-	touched  touches              // what its files are to the tree (refreshTouches)
+	// What agents asked to check a review said (opinion.go), a count of its
+	// changes, and who is asked now or failed, by review.
+	opinions    []restore.Opinion
+	opinionsVer uint64
+	asking      map[string]*opinionRun
+	narrow      bool    // Files and Changed Files show only its files
+	touched     touches // what its files are to the tree (refreshTouches)
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
 	listing  bool      // a listing of sessions is being made

@@ -988,6 +988,8 @@ func designSurfaces() []designSurface {
 		{"review-page", reviewPageSnapshot},
 		{"review-finds", reviewNeedlesSnapshot},
 		{"review-find-diff", reviewNeedleSnapshot},
+		{"review-opinion", opinionSnapshot},
+		{"review-opinion-dialog", opinionDialogSnapshot},
 		{"branch-review", branchReviewSnapshot},
 		{"pull-review", pullReviewSnapshot},
 		{"pull-diff", pullDiffSnapshot},

@@ -69,6 +69,7 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 	w.Reviewed, w.Comments = s.keptReviews(w.Sessions), s.keptComments(w.Sessions)
 	w.Looked = s.keptLooks(w.Sessions)
 	w.Messages = s.keptMessages(w.Sessions)
+	w.Opinions = s.keptOpinions(w.Sessions)
 	s.snapshotProjects(&w)
 	w.Rails, w.Log = s.railsOut(), s.logOut()
 	if s.currentFile().path != "" && !isPage(s.currentFile().path) {

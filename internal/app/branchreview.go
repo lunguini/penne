@@ -507,6 +507,7 @@ func (s *State) pruneBranchReviews() {
 }
 
 func (s *State) dropMarks(id string) {
+	s.dropOpinions(id)
 	maps.DeleteFunc(s.agents.accepted, func(key string, _ map[string]bool) bool {
 		of, _, _ := strings.Cut(key, "\x00")
 		return of == id
@@ -527,6 +528,7 @@ func (s *State) dropBranchReviews() {
 	}
 	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool { return restore.IsBranchReview(c.Session) })
 	s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return restore.IsBranchReview(m.Session) })
+	s.agents.opinions = slices.DeleteFunc(s.agents.opinions, func(o restore.Opinion) bool { return restore.IsBranchReview(o.Review) })
 }
 
 // measureBranchReview keeps how tall the shown branch review's rows are, and

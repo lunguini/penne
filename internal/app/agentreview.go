@@ -297,7 +297,7 @@ func (s *State) acceptChanges(dv *diffView, all bool) {
 	cl := s.reviewPageOf(dv.review)
 	var was []finding
 	if cl != nil {
-		was = slices.Concat(cl.needles.open, cl.needles.reasoned)
+		was = cl.needles.listed()
 	}
 	s.markReviewed(acceptedKey(dv.review, dv.path), marks)
 	s.needlesChanged(dv.review)

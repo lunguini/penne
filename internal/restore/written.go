@@ -13,7 +13,8 @@ import (
 	"github.com/lunguini/penne/internal/anchor"
 )
 
-// What the user wrote in reviews is kept in a file of its own: an older
+// What the user wrote in reviews, and what agents they asked said of them, is
+// kept in a file of its own: an older
 // Penne rewrites the whole workspaces file with only what it knows of, and
 // words would go with the rest. It is read, merged and written with the
 // workspaces file, under the same lock.
@@ -34,10 +35,11 @@ type writtenStore struct {
 type written struct {
 	Comments []Comment       `json:"comments,omitempty"`
 	Messages []Message       `json:"messages,omitempty"`
+	Opinions []Opinion       `json:"opinions,omitempty"`
 	Sessions []agent.Session `json:"sessions,omitempty"`
 }
 
-func (w written) empty() bool { return len(w.Comments)+len(w.Messages) == 0 }
+func (w written) empty() bool { return len(w.Comments)+len(w.Messages)+len(w.Opinions) == 0 }
 
 // on reports something written on session.
 func (w written) on(session string) bool {
@@ -47,15 +49,15 @@ func (w written) on(session string) bool {
 
 // takeWritten takes what the user wrote out of w.
 func takeWritten(w *Workspace) written {
-	out := written{Comments: w.Comments, Messages: w.Messages}
-	w.Comments, w.Messages = nil, nil
+	out := written{Comments: w.Comments, Messages: w.Messages, Opinions: w.Opinions}
+	w.Comments, w.Messages, w.Opinions = nil, nil, nil
 	out.keepSessions(w.Sessions)
 	return out
 }
 
 // putWritten puts it back, with the sessions w does not know.
 func putWritten(w *Workspace, mine written) {
-	w.Comments, w.Messages = mine.Comments, mine.Messages
+	w.Comments, w.Messages, w.Opinions = mine.Comments, mine.Messages, mine.Opinions
 	for _, s := range mine.Sessions {
 		if !slices.ContainsFunc(w.Sessions, func(k agent.Session) bool { return k.ID == s.ID }) {
 			w.Sessions = append(slices.Clip(w.Sessions), s)
@@ -90,6 +92,7 @@ func (base written) merge(stored, next written) written {
 	out := written{
 		Comments: mergeByID(base.Comments, stored.Comments, next.Comments, Comment.key, Comment.words, Comment.besides),
 		Messages: mergeByID(base.Messages, stored.Messages, next.Messages, Message.key, Message.words, Message.besides),
+		Opinions: mergeByID(base.Opinions, stored.Opinions, next.Opinions, Opinion.key, Opinion.words, Opinion.besides),
 	}
 	out.keepSessions(next.Sessions, stored.Sessions)
 	return out
@@ -140,6 +143,12 @@ func mergeByID[T any](base, stored, next []T, key func(T) string, words func(T) 
 
 func (c Comment) key() string { return c.ID }
 func (m Message) key() string { return m.ID }
+func (o Opinion) key() string { return o.Review + "\x00" + string(o.Agent) }
+
+func (o Opinion) words() Opinion { return o }
+
+// besides: of an agent asked in two windows the last to be kept stands.
+func (o Opinion) besides(Opinion) (Opinion, bool) { return o, false }
 
 // words is c without where it is found.
 func (c Comment) words() Comment {

@@ -79,6 +79,10 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	s.deps.pullRequest = func(context.Context, string, string) (vcs.PullInfo, error) {
 		return vcs.PullInfo{}, errors.New("no network in tests")
 	}
+	s.deps.askOpinion = func(context.Context, agent.OpinionAsk) (agent.Opinion, error) {
+		t.Error("an agent was asked: it costs its user")
+		return agent.Opinion{}, errors.New("no agents in tests")
+	}
 	ch := make(chan agent.Event)
 	close(ch)
 	s.deps.listenAgents = func() (receiver, error) { return fakeReceiver{ch}, nil }

@@ -24,6 +24,8 @@
   Penne did not see this session begin: some changes
   may not be the session's, so Reject is off
 
+   Ask Another Agent to Check…
+
  ─────────────────────────────────────────────────────
   M  client.go                              1 left +2
      + var a                                    added
