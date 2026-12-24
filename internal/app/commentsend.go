@@ -60,6 +60,7 @@ type messageItem struct {
 	c       restore.Comment
 	file    *anchor.Text // the file (nil: not read)
 	missing bool         // there is no file
+	place   string       // how the message says where it is ("": the whole review)
 }
 
 // same reports it and o as the same words on the same place.
@@ -137,17 +138,20 @@ func (s *State) composeSend() {
 	b.text.SetValue(b.made)
 }
 
-// commentsMessage is items as one message for an agent of kind in cwd.
+// commentsMessage is items as one message for an agent of kind in cwd; each
+// keeps the place it is given there.
 func (s *State) commentsMessage(items []messageItem, kind agent.Kind, cwd string) string {
 	var out strings.Builder
 	out.WriteString(pluralWord(len(items), "Review comment:", "Review comments:"))
-	for i, it := range items {
+	for i := range items {
+		it := &items[i]
 		out.WriteString("\n\n")
 		if len(items) > 1 {
 			out.WriteString(strconv.Itoa(i+1) + ". ")
 		}
 		if it.c.Path != "" {
-			out.WriteString(s.commentedAt(it, kind, cwd) + "\n")
+			it.place = s.commentedAt(*it, kind, cwd)
+			out.WriteString(it.place + "\n")
 		}
 		out.WriteString(it.c.Body)
 	}
@@ -263,13 +267,13 @@ func (s *State) sendComments(fx flatte.Effects[State]) {
 		s.showSession(sess, fx) // attached now: what it takes is known in a moment
 		return
 	}
-	review := b.review
+	review, items := b.review, b.items
 	s.closeSend()
 	if !s.typeToAgent(sess, func(string, bool) string { return text }, fx) {
 		return
 	}
 	n := 0
-	for _, it := range b.items {
+	for _, it := range items {
 		c := s.comment(it.c.ID)
 		if c == nil || c.Body != it.c.Body || !it.said(text, b.made) {
 			continue
@@ -283,17 +287,56 @@ func (s *State) sendComments(fx flatte.Effects[State]) {
 	s.send = sendSheet{}
 	s.commentsChanged(review)
 	s.notice = strconv.Itoa(n) + " " + pluralWord(n, "comment", "comments") + " in the prompt of “" + sessionTitle(sess) + "”: press Enter there"
+	if left := len(items) - n; left > 0 {
+		s.notice += "; " + strconv.Itoa(left) + " not in it " + pluralWord(left, "stays", "stay") + " unsent"
+	}
 }
 
 // said reports it in text, the message as the user left it (made: as it was
-// written): one whose words were all taken out was not sent.
+// written): its words are there, by themselves or under its place, or its
+// place is and no other comment has the same. When only another's could be
+// what is there, it is not.
 func (it messageItem) said(text, made string) bool {
-	if text == strings.TrimSpace(made) {
+	in, was := entryLines(text), entryLines(made)
+	kept := func(block string) bool {
+		n := countLines(was, entryLines(block))
+		return n > 0 && countLines(in, entryLines(block)) >= n
+	}
+	if kept(it.c.Body) {
 		return true
 	}
-	first, _, _ := strings.Cut(it.c.Body, "\n")
-	name := baseName(it.c.Path)
-	return strings.Contains(text, first) || it.c.Path != "" && strings.Contains(text, name)
+	if it.place == "" {
+		return false
+	}
+	if entry := it.place + "\n" + it.c.Body; countLines(was, entryLines(entry)) == 1 && kept(entry) {
+		return true
+	}
+	at, _, _ := strings.Cut(it.place, "\n")
+	return countLines(was, entryLines(at)) == 1 && kept(at)
+}
+
+// entryLines are text's lines without an entry's number, which changes when
+// another entry is taken out.
+func entryLines(text string) []string {
+	lines := strings.Split(agent.PlainCode(text), "\n")
+	for i, l := range lines {
+		if n, rest, ok := strings.Cut(l, ". "); ok && n != "" && strings.Trim(n, "0123456789") == "" {
+			l = rest
+		}
+		lines[i] = strings.TrimSpace(l)
+	}
+	return lines
+}
+
+// countLines is how many times block's lines stand together in lines.
+func countLines(lines, block []string) int {
+	n := 0
+	for i := 0; i+len(block) <= len(lines); i++ {
+		if slices.Equal(lines[i:i+len(block)], block) {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *State) sendStops() []string {
