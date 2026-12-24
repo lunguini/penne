@@ -540,7 +540,7 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 		for i, c := range set.files {
 			c.landed(steps[i])
 		}
-		s.shared().keepChange(set)
+		s.shared().keepChange(set, s.deps.undoLimit)
 		s.notice = changeNotice(set.name, steps, nil)
 		done(s, true, "")
 	})

@@ -29,6 +29,7 @@ type diskEdit struct {
 	expected        bool
 	expectedVersion workspace.Version
 	expectedTarget  workspace.FileTarget
+	optional        bool // a file changed since it was looked at (staleEdit) is left out, and the others are made
 	inPlace         bool // written into the very file (workspace.SaveInPlace): a command waits for it
 }
 
@@ -45,10 +46,11 @@ type diskWritten struct {
 // stagedEdit is a diskEdit read and made, not yet saved.
 type stagedEdit struct {
 	diskEdit
-	text buffer.Text
-	file workspace.File
-	tmp  string   // where its new text is prepared, beside it
-	also []string // other paths to the same file (links), with the same edit
+	before buffer.Text
+	text   buffer.Text
+	file   workspace.File
+	tmp    string   // where its new text is prepared, beside it
+	also   []string // other paths to the same file (links), with the same edit
 }
 
 // savePathFunc is workspace.SavePath, or what a test puts in its place.
@@ -72,7 +74,7 @@ func editOnDisk(edits []diskEdit, savePath savePathFunc, keep func(string, buffe
 	if keep != nil {
 		w.ready = func(staged []stagedEdit) error {
 			for _, st := range staged {
-				keep(st.disk, textOf(st.file))
+				keep(st.disk, st.before)
 			}
 			return nil
 		}
@@ -164,7 +166,7 @@ func (w diskWriter) together(staged []stagedEdit) ([]diskWritten, error) {
 			discard() // the placed ones have nothing left there; the rest give their room back
 			var stuck []diskWritten
 			for j, saved := range placed {
-				if _, err := w.saveStaged(staged[j], textOf(staged[j].file), saved.Version, saved.Target); err != nil {
+				if _, err := w.saveStaged(staged[j], staged[j].before, saved.Version, saved.Target); err != nil {
 					stuck = append(stuck, staged[j].written(saved)...)
 				}
 			}
@@ -184,24 +186,10 @@ func stageEdits(edits []diskEdit) ([]stagedEdit, error) {
 	tag := make([]byte, 4)
 	_, _ = rand.Read(tag)
 	for i, c := range edits {
-		if c.check != nil {
-			if err := c.check(); err != nil {
-				return nil, err
-			}
+		file, before, text, err := c.make()
+		if err != nil && c.optional && staleEdit(err) {
+			continue
 		}
-		file, err := workspace.ReadPath(c.disk)
-		if err != nil {
-			return nil, saveReason(err)
-		}
-		if c.expected {
-			if file.Target != c.expectedTarget {
-				return nil, namedError(c.disk, workspace.ErrMoved)
-			}
-			if !file.Version.Same(c.expectedVersion) {
-				return nil, namedError(c.disk, workspace.ErrChangedOnDisk)
-			}
-		}
-		text, err := c.change(textOf(file))
 		if err != nil {
 			return nil, err
 		}
@@ -214,9 +202,41 @@ func stageEdits(edits []diskEdit) ([]stagedEdit, error) {
 			continue
 		}
 		at[file.Target] = len(staged)
-		staged = append(staged, stagedEdit{diskEdit: c, text: text, file: file, tmp: file.Target.Beside(fmt.Sprintf("%s%x-%d", preparedPrefix, tag, i))})
+		staged = append(staged, stagedEdit{diskEdit: c, before: before, text: text, file: file, tmp: file.Target.Beside(fmt.Sprintf("%s%x-%d", preparedPrefix, tag, i))})
 	}
 	return staged, nil
+}
+
+// make reads c's file and makes its new text.
+func (c diskEdit) make() (file workspace.File, before, text buffer.Text, err error) {
+	if c.check != nil {
+		if err := c.check(); err != nil {
+			return file, before, text, err
+		}
+	}
+	if file, err = workspace.ReadPath(c.disk); err != nil {
+		return file, before, text, saveReason(err)
+	}
+	if c.expected && file.Target != c.expectedTarget {
+		return file, before, text, namedError(c.disk, workspace.ErrMoved)
+	}
+	if c.expected && !file.Version.Same(c.expectedVersion) {
+		return file, before, text, namedError(c.disk, workspace.ErrChangedOnDisk)
+	}
+	before = textOf(file)
+	text, err = c.change(before)
+	return file, before, text, err
+}
+
+// staleEdit reports an edit refused because its file is not what it was
+// made for any more.
+func staleEdit(err error) bool {
+	for _, stale := range []error{errChangedSince, workspace.ErrChangedOnDisk, workspace.ErrMoved, errPathMoved, fs.ErrNotExist} {
+		if errors.Is(err, stale) {
+			return true
+		}
+	}
+	return false
 }
 
 // preparedPrefix starts the name of a file's new text until it is in its
@@ -225,7 +245,7 @@ const preparedPrefix = ".penne-change-"
 
 // written is st saved, by each path that leads to it.
 func (st stagedEdit) written(saved workspace.Saved) []diskWritten {
-	d := diskWritten{disk: st.disk, before: textOf(st.file), text: st.text, stamp: workspace.StatFile(st.disk), saved: saved, inPlace: st.inPlace}
+	d := diskWritten{disk: st.disk, before: st.before, text: st.text, stamp: workspace.StatFile(st.disk), saved: saved, inPlace: st.inPlace}
 	out := []diskWritten{d}
 	for _, disk := range st.also {
 		d.disk = disk

@@ -52,8 +52,22 @@ type changedFile struct {
 	undone              bool
 }
 
-// keptChanges is how many changes across files Undo can take back whole.
-const keptChanges = 10
+// keptChanges is how many changes across files Undo can take back whole,
+// and undoLimit the most text they, and the journal of one, hold (its
+// default: deps.undoLimit). A larger change asks first, and is made without
+// (errTooLarge).
+const (
+	keptChanges = 10
+	undoLimit   = 64 << 20
+)
+
+// size is the bytes of text kept to take c back.
+func (c *changeSet) size() (n int) {
+	for _, f := range c.files {
+		n += f.before.Len()
+	}
+	return n
+}
 
 // now is the file's text as the set left it, and other the one Undo (or
 // Redo, once undone) goes to.
@@ -101,6 +115,10 @@ type changeStep struct {
 	written *diskWritten // what was written of it, once it is
 }
 
+// left reports a step not made though the others were: its file had changed
+// (diskEdit.optional).
+func (st changeStep) left() bool { return st.disk != nil && st.written == nil }
+
 // windowFile is the open file at the absolute path disk: this window's, or
 // another's.
 func (s *State) windowFile(disk string, fx flatte.Effects[State]) (hubWindow, *openFile) {
@@ -112,6 +130,28 @@ func (s *State) windowFile(disk string, fx flatte.Effects[State]) (hubWindow, *o
 		}
 	}
 	return hubWindow{}, nil
+}
+
+// openedFile is an open file and the window that has it.
+type openedFile struct {
+	hubWindow
+	file *openFile
+}
+
+// openByDisk is windowFile for every open file, by absolute path.
+func (s *State) openByDisk(fx flatte.Effects[State]) map[string]openedFile {
+	out := map[string]openedFile{}
+	for _, w := range append([]hubWindow{{s: s, fx: fx}}, s.shared().each()...) {
+		for _, f := range w.s.files {
+			if f.path == "" || isPage(f.path) || f.err != nil {
+				continue
+			}
+			if disk := w.s.diskPath(f.path); out[disk].file == nil {
+				out[disk] = openedFile{w, f}
+			}
+		}
+	}
+	return out
 }
 
 // savedWith reports whether f's file is written with a change to f: it has
@@ -142,9 +182,19 @@ func (s *State) saveEdit(f *openFile, text buffer.Text) *diskEdit {
 // so it is refused. Quitting, closing a window and leaving a workspace wait
 // for it (hub.writing).
 func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
+	s.runStepsOf(name, steps, false, fx, done)
+}
+
+// runStepsOf is runSteps; large: the user agreed to a change too large to
+// take back.
+func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatte.Effects[State], done func(*State, error)) {
 	h := s.shared()
 	if h.writing != "" {
 		done(s, errors.New(h.writing+" is still being written; try again"))
+		return
+	}
+	if edited := s.editedSince(steps); edited != "" { // while it was asked about
+		done(s, errors.New(edited))
 		return
 	}
 	var disk []diskEdit
@@ -163,7 +213,10 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		done(s, nil)
 		return
 	}
-	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore()}
+	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit}
+	if large {
+		write.limit = 0
+	}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)
@@ -183,6 +236,12 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		return write.together(disk)
 	}, func(s *State, made changeWritten, err error) {
 		written := made.files
+		if big := (errTooLarge{}); errors.As(err, &big) {
+			landed()
+			s.askTooLarge(big, name, steps, fx, done)
+			s.changeWritten(fx)
+			return
+		}
 		if err != nil {
 			if len(written) > 0 {
 				names := make([]string, len(written))
@@ -222,6 +281,32 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		done(s, nil)
 		s.settleChange(made, steps, fx)
 	})
+}
+
+// askTooLarge asks about a change too large to take back, which nothing
+// was written of yet.
+func (s *State) askTooLarge(big errTooLarge, name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
+	flatte.Alert(fx, "change.large", flatte.AlertDialog{
+		Title:   "Go on without Undo?",
+		Message: fmt.Sprintf("%s changes files of %s together. Undo keeps at most %s, so it could not take this back.", name, byteSize(int64(big.size)), byteSize(int64(big.limit))),
+		Buttons: []string{"Go On", "Cancel"},
+	}, func(s *State, button int, err error) {
+		switch {
+		case err != nil: // no dialogs on this host
+			done(s, big)
+		case button != 0:
+			done(s, errors.New("cancelled"))
+		default:
+			s.runStepsOf(name, steps, true, fx, done)
+		}
+	})
+}
+
+// errTooLarge refuses a change of more text than Undo keeps.
+type errTooLarge struct{ size, limit int }
+
+func (e errTooLarge) Error() string {
+	return fmt.Sprintf("its files are %s together, more than Undo keeps", byteSize(int64(e.size)))
 }
 
 // settleChange ends a change across files that landed. Its journal goes
@@ -300,6 +385,8 @@ func (s *State) editedSince(steps []changeStep) string {
 			return st.name + " was closed meanwhile"
 		case f != nil && f.doc.Version() != st.version:
 			return st.name + " was edited meanwhile"
+		case f != nil && st.disk != nil && st.written == nil && s.shared().writing == "" && !f.savedWith():
+			return st.name + " is being saved, or changed on disk"
 		}
 	}
 	return ""
@@ -335,7 +422,7 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 			}
 		}
 		w, f := s.holderOf(*st)
-		if st.win, st.file = w, f; f == nil {
+		if st.win, st.file = w, f; f == nil || st.left() {
 			continue
 		}
 		if st.disk == nil {
@@ -343,9 +430,6 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 		}
 		st.edit(w, f)
 		if st.disk == nil {
-			continue
-		}
-		if st.written == nil {
 			continue
 		}
 		if _, _, _, same := buffer.Diff(f.doc.Text(), st.written.text); same {
@@ -377,6 +461,7 @@ type changeWrite struct {
 	save       savePathFunc
 	place      func(*workspace.Pending) (workspace.Saved, error)
 	store      *localhist.Store // nil: no state is kept
+	limit      int              // the most text of it the journal and Undo keep; 0: the user agreed to do without
 	unsaved    []string         // the files that change in their editors alone
 	back       bool             // the change is being taken out again: no version of the files
 }
@@ -393,16 +478,22 @@ const changesLock = "change.lock"
 // with. The journal stays until the caller forgets it.
 func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 	disk := diskWriter{save: w.save, place: w.place}
-	if w.store == nil {
-		written, err := disk.edit(edits)
-		return changeWritten{files: written}, err
-	}
 	journal := ""
 	disk.ready = func(staged []stagedEdit) error {
+		size := 0
+		for _, st := range staged {
+			size += st.before.Len()
+		}
+		if w.limit > 0 && size > w.limit && !w.back {
+			return errTooLarge{size: size, limit: w.limit}
+		}
+		if w.store == nil {
+			return nil
+		}
 		if !w.back {
 			before := make([]localhist.Text, len(staged))
 			for i, st := range staged {
-				before[i] = localhist.Text{Path: nameIn(w.root, st.disk), Content: []byte(textOf(st.file).FileString())}
+				before[i] = localhist.Text{Path: nameIn(w.root, st.disk), Content: []byte(st.before.FileString())}
 			}
 			_ = w.store.KeepAll(before, "Before "+w.name, true) // best effort, as for a save
 		}
@@ -412,13 +503,23 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 		j := changeJournal{Name: w.name, Unsaved: w.unsaved}
 		for _, st := range staged {
 			sum := workspace.VersionOf(st.text.FileString()).Sum
-			j.Files = append(j.Files, journalFile{Disk: st.disk, Before: textOf(st.file).FileString(), Made: hex.EncodeToString(sum[:]), Prepared: st.tmp, InPlace: st.inPlace})
+			f := journalFile{Disk: st.disk, Was: hex.EncodeToString(st.file.Version.Sum[:]), Made: hex.EncodeToString(sum[:]), Prepared: st.tmp, InPlace: st.inPlace}
+			if w.limit > 0 {
+				f.Before = st.before.FileString()
+			} else {
+				j.Large = true
+			}
+			j.Files = append(j.Files, f)
 		}
 		var err error
 		if journal, err = j.write(w.store.Folder()); err != nil {
 			err = fmt.Errorf("Penne could not note what it was about to write: %w", err)
 		}
 		return err
+	}
+	if w.store == nil {
+		written, err := disk.edit(edits)
+		return changeWritten{files: written}, err
 	}
 	var written []diskWritten
 	err := lockChanges(w.store.Folder(), func() error {
@@ -472,9 +573,20 @@ func putBack(written []diskWritten) []diskEdit {
 
 // keepChange keeps set for Undo in any of its files, in every window: one
 // opened while it was made, or before it was read back, has its step too.
-func (h *hub) keepChange(set *changeSet) {
+// One larger than limit is not kept, and older ones make room.
+func (h *hub) keepChange(set *changeSet, limit int) {
+	if set.size() > limit {
+		return
+	}
 	h.changes = append(h.changes, set)
-	h.changes = slices.Delete(h.changes, 0, max(len(h.changes)-keptChanges, 0))
+	total, first := 0, len(h.changes)
+	for first > 0 && len(h.changes)-first < keptChanges {
+		if total += h.changes[first-1].size(); total > limit {
+			break
+		}
+		first--
+	}
+	h.changes = slices.Delete(h.changes, 0, first)
 	for _, w := range h.each() {
 		for _, f := range w.s.files {
 			w.s.joinChanges(f)
@@ -550,13 +662,19 @@ var errChangedSince = errors.New("changed since")
 // paths in stale.
 func (s *State) planChange(set *changeSet, redo bool, stale []string, fx flatte.Effects[State]) changePlan {
 	var p changePlan
+	open := s.openByDisk(fx)
+	since := make(map[string]bool, len(stale))
+	for _, path := range stale {
+		since[path] = true
+	}
 	for _, c := range set.files {
 		if c.undone != redo {
 			continue // left as it was by an earlier step
 		}
-		w, f := s.windowFile(c.disk, fx)
+		at := open[c.disk]
+		w, f := at.hubWindow, at.file
 		st := changeStep{name: filepath.Base(c.disk), path: c.disk, win: w, file: f}
-		skip := slices.Contains(stale, c.disk)
+		skip := since[c.disk]
 		from, to := c.now(), c.other()
 		switch {
 		case skip:
@@ -702,13 +820,20 @@ func changeNotice(name string, steps []changeStep, stale []string) string {
 			unsaved = append(unsaved, st.name)
 		}
 	}
-	if n := len(unsaved); n > 0 {
-		out += "; " + sentenceList(unsaved, 3) + pluralWord(n, " has unsaved edits and was not saved", " have unsaved edits and were not saved")
-	}
+	out += unsavedWords(unsaved)
 	if len(stale) > 0 {
 		out += "; " + staleWords(stale)
 	}
 	return out
+}
+
+// unsavedWords adds to a status that a change across files did not save the
+// files names.
+func unsavedWords(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return "; " + sentenceList(names, 3) + pluralWord(len(names), " has unsaved edits and was not saved", " have unsaved edits and were not saved")
 }
 
 // staleWords says that the files names changed since a change across files.
@@ -754,14 +879,16 @@ type changeJournal struct {
 	// Unsaved are the files that change in their editors alone: they have
 	// it once the kept state does (settleChange).
 	Unsaved []string      `json:"unsaved,omitempty"`
+	Large   bool          `json:"large,omitempty"` // the texts before are not in it: more than undoLimit
 	Files   []journalFile `json:"files"`
 }
 
-// journalFile is one file of it: its text before, and what the change makes
-// of it by its SHA-256, as the file itself has the text then.
+// journalFile is one file of it: its text before, and by their SHA-256
+// that and what the change makes of it, which the file itself has then.
 type journalFile struct {
 	Disk     string `json:"disk"`
 	Before   string `json:"before"`
+	Was      string `json:"was"`
 	Made     string `json:"made"`
 	Prepared string `json:"prepared"` // where its new text waits for its place
 	InPlace  bool   `json:"inPlace,omitempty"`
@@ -789,6 +916,7 @@ type cutShort struct {
 	not     []string // as they were before it
 	other   []string // changed since, or gone: no telling
 	unsaved []string // journal's Unsaved
+	large   bool     // journal's Large
 }
 
 // message says which files have the change and which not.
@@ -832,7 +960,7 @@ func readJournals(dir string) []cutShort {
 		var j changeJournal
 		cut := cutShort{path: path}
 		if json.Unmarshal(data, &j) == nil {
-			cut.unsaved = j.Unsaved
+			cut.unsaved, cut.large = j.Unsaved, j.Large
 			cut.set = &changeSet{name: cmp.Or(j.Name, "A change across files")}
 			for _, f := range j.Files {
 				if strings.HasPrefix(filepath.Base(f.Prepared), preparedPrefix) {
@@ -842,7 +970,7 @@ func readJournals(dir string) []cutShort {
 				now, err := workspace.ReadPath(f.Disk)
 				switch {
 				case err == nil && hex.EncodeToString(now.Version.Sum[:]) == f.Made:
-				case err == nil && now.Version.Same(workspace.VersionOf(f.Before)):
+				case err == nil && hex.EncodeToString(now.Version.Sum[:]) == f.Was:
 					cut.not = append(cut.not, name)
 					continue
 				case err == nil && f.InPlace: // cut short within the file: it has a part of it
@@ -897,11 +1025,21 @@ func (s *State) recoverChanges(fx flatte.Effects[State]) {
 				return
 			}
 			cut := found[0] // another waits for the next start
+			if cut.large {
+				flatte.Alert(fx, "change.recover.ask", flatte.AlertDialog{Title: cut.set.name + " was cut short",
+					Message: cut.message() + " It was too large to take back.", Buttons: []string{"OK"}},
+					func(_ *State, _ int, err error) {
+						if err == nil {
+							changeWritten{journal: cut.path}.forget()
+						}
+					})
+				return
+			}
 			if i := slices.IndexFunc(s.shared().changes, func(set *changeSet) bool { return set.journal == cut.path }); i >= 0 {
 				cut.set = s.shared().changes[i] // told before, and not taken back
 			} else {
 				cut.set.journal = cut.path
-				s.shared().keepChange(cut.set)
+				s.shared().keepChange(cut.set, s.deps.undoLimit)
 			}
 			flatte.Alert(fx, "change.recover.ask", flatte.AlertDialog{
 				Title:   cut.set.name + " was cut short",
