@@ -12,6 +12,10 @@ import (
 // editorOnly are commands whose chords are the editor's alone.
 var editorOnly = []string{mGoToDefinition, mFindUsages}
 
+// offButActs are commands whose items can be off that do something all the
+// same: they open the pane that says why, or act on another thing.
+var offButActs = []string{mCommit}
+
 // An item that is off, whose command says why, gives up its chord to say it:
 // the menu bar would swallow it without a word.
 func TestTheChordOfAnItemThatIsOffSaysWhatItsCommandDoes(t *testing.T) {
@@ -28,13 +32,18 @@ func TestTheChordOfAnItemThatIsOffSaysWhatItsCommandDoes(t *testing.T) {
 		} {
 			t.Run(preset+" "+where, func(t *testing.T) {
 				t.Parallel()
-				d := launch(t, languageFixture(t))
-				d.Resize(160, 40)
-				s := d.State()
-				s.settings.cfg.Keymap.Preset = preset
-				s.resolveKeys()
-				arrange(t, d)
-				d.Settle()
+				var d *flatest.Driver[State]
+				var s *State
+				start := func() {
+					d = launch(t, languageFixture(t))
+					d.Resize(160, 40)
+					s = d.State()
+					s.settings.cfg.Keymap.Preset = preset
+					s.resolveKeys()
+					arrange(t, d)
+					d.Settle()
+				}
+				start()
 				state := func() string {
 					f, version := s.currentFile(), uint64(0)
 					if f.ready() {
@@ -73,8 +82,15 @@ func TestTheChordOfAnItemThatIsOffSaysWhatItsCommandDoes(t *testing.T) {
 					switch now := state(); {
 					case now != before && it.freed:
 						t.Fatalf("%s is off and changed %s to %s", it.id, before, now)
-					case now != before: // it opens a pane that says why, or acts on another
-						return
+					case now != before:
+						if !slices.Contains(offButActs, it.id) {
+							t.Errorf("%s is off and changed %s to %s", it.id, before, now)
+						}
+						start() // the rest are tried where this one was
+						if again := state(); again != before {
+							t.Fatalf("starts as %s, then as %s", before, again)
+						}
+						continue
 					case it.freed:
 						freed++
 					case said != "" && !slices.Contains(editorOnly, it.id):
