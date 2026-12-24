@@ -174,7 +174,7 @@ func TestStandingSaysWhetherItMerges(t *testing.T) {
 	}
 }
 
-func TestBlobsReadsAsShowDoes(t *testing.T) {
+func TestShowAtReadsAsShowDoes(t *testing.T) {
 	t.Parallel()
 	dir, run := branchRepo(t)
 	files := map[string]string{"sp ace.txt": "a\nb", "x/empty": "", "crlf": "a\r\nb\r\n", "ünï": "u\n", "new\nline": "n\n"}
@@ -187,21 +187,37 @@ func TestBlobsReadsAsShowDoes(t *testing.T) {
 	run("update-index", "--add", "--cacheinfo", "160000,"+head+",sub")
 	run("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",away")
 	run("commit", "-q", "-m", "submodules")
-	b := NewBlobs(t.Context(), dir)
-	defer b.Close()
-	for _, name := range []string{"sp ace.txt", "gone", "x/empty", "crlf", "ünï", "new\nline", "a.txt"} {
-		got, err := b.Show("HEAD", name)
+	top, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A folder of the commit is a link elsewhere in the working tree.
+	if err := os.Rename(filepath.Join(dir, "x"), filepath.Join(dir, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "x")); err != nil {
+		t.Fatal(err)
+	}
+	batch, done := Batch(t.Context())
+	defer done()
+	for how, ctx := range map[string]context.Context{"batched": batch, "alone": t.Context()} {
+		if got, err := ShowAt(ctx, top, "x/empty", "HEAD"); err != nil || got.New {
+			t.Errorf("%s: a file under a link: %+v %v", how, got, err)
+		}
+	}
+	for _, name := range []string{"sp ace.txt", "gone", "crlf", "ünï", "new\nline", "a.txt"} {
+		got, err := ShowAt(batch, top, name, "HEAD")
 		want, werr := Show(t.Context(), filepath.Join(dir, name), "HEAD")
 		if err != nil || werr != nil || got.New != want.New || !slices.Equal(got.Lines, want.Lines) || got.CRLF != want.CRLF || got.FinalNewline != want.FinalNewline {
 			t.Errorf("%q: %+v %v, want %+v %v", name, got, err, want, werr)
 		}
 	}
 	for _, name := range []string{"sub", "away"} {
-		if _, err := b.Show("HEAD", name); err == nil {
+		if _, err := ShowAt(batch, top, name, "HEAD"); err == nil {
 			t.Errorf("%s is no file, and was read", name)
 		}
 	}
-	if got, err := b.Show("HEAD", "a.txt"); err != nil || len(got.Lines) == 0 {
+	if got, err := ShowAt(batch, top, "a.txt", "HEAD"); err != nil || len(got.Lines) == 0 {
 		t.Fatalf("after a submodule: %+v %v", got, err)
 	}
 }

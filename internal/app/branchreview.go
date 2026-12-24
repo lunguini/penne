@@ -62,15 +62,10 @@ type branchReview struct {
 	fresh  map[string]int
 	looked bool
 
-	pull  pullState
-	blobs *blobReader
-	row   float64 // a row of the page and
-	head  float64 // a group's divider, in lines (0: not laid out yet)
+	pull pullState
+	row  float64 // a row of the page and
+	head float64 // a group's divider, in lines (0: not laid out yet)
 }
-
-// blobReader is the one git process a read of the list takes files from. It
-// is there while that runs.
-type blobReader struct{ *vcs.Blobs }
 
 // fixed reports a list of two commits: no file on disk or open buffer has
 // anything to do with it.
@@ -100,19 +95,19 @@ func (cl *changeList) shows(i int) bool {
 // sides read file c as it is in the two commits. What is not there though
 // git lists it (a submodule) is an error: it was not compared.
 func (br *branchReview) sides(c vcs.Change) (base func(context.Context) (diffSide, error), right func(context.Context) (vcs.Base, error)) {
-	blobs, fork, tip := br.blobs, br.got.Fork, br.got.Tip
-	show := func(rev string, gone vcs.Status) (vcs.Base, error) {
-		at, err := blobs.Show(rev, c.Path)
+	top, fork, tip := br.got.Top, br.got.Fork, br.got.Tip
+	show := func(ctx context.Context, rev string, gone vcs.Status) (vcs.Base, error) {
+		at, err := vcs.ShowAt(ctx, top, c.Path, rev)
 		if err == nil && at.New != (c.Status == gone) {
 			err = errors.New(c.Path + " is not as git lists it")
 		}
 		return at, err
 	}
-	return func(context.Context) (diffSide, error) {
-			at, err := show(fork, vcs.Added)
+	return func(ctx context.Context) (diffSide, error) {
+			at, err := show(ctx, fork, vcs.Added)
 			return diffSide{base: at}, err
-		}, func(context.Context) (vcs.Base, error) {
-			return show(tip, vcs.Deleted)
+		}, func(ctx context.Context) (vcs.Base, error) {
+			return show(ctx, tip, vcs.Deleted)
 		}
 }
 

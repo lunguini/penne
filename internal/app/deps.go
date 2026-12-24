@@ -58,6 +58,7 @@ type deps struct {
 	reportOSInfo       func() string
 	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
+	statFile           func(string) workspace.FileStamp                       // the tree watch's look at a file
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
 	savePath           savePathFunc
 	placePrepared      func(*workspace.Pending) (workspace.Saved, error) // savePath for each file of a change across files
@@ -127,6 +128,7 @@ func defaultDeps() deps {
 		reportOSInfo:       operatingSystemInfo,
 		semCompare:         semdiff.Compare,
 		readStatuses:       vcs.Statuses,
+		statFile:           workspace.StatFile,
 		readHead:           vcs.Head,
 		savePath:           workspace.SavePath,
 		placePrepared:      (*workspace.Pending).Place,

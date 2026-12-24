@@ -145,6 +145,7 @@ type State struct {
 	revealWant   string                   // a path reveal waits on unread folders for (loadWanted)
 	index        fileIndex                // the files of a tree not read whole
 	treeWatch    treeWatchState
+	looks        looks
 
 	files             map[string]*openFile   // every open file by path, so edits survive switching
 	wraps             *wrapCache             // wrapped lines' rows (soft wrap), shared by every pane

@@ -18,9 +18,14 @@ func (s *State) settingsPeer() *settingsState {
 }
 
 // watchesSettings reports whether this window is the one that looks at
-// the settings file for changes: the first open one.
+// the settings file for changes: the one in front, else the first open one.
 func (s *State) watchesSettings() bool {
 	ws := s.windowsNow()
+	for _, w := range ws {
+		if !w.s.looks.behind {
+			return w.s == s
+		}
+	}
 	return len(ws) == 0 || ws[0].s == s
 }
 

@@ -36,6 +36,7 @@ type Shell struct {
 	openAtQuit []string
 	// appearance is the host's light or dark, for windows that open later.
 	appearance flatte.Appearance
+	away       bool // another app has the keyboard
 	hub        *hub // what the windows share (shared.go)
 	command    shellCommands
 	deps       deps   // a new window's (the first window's, so tests stay off real files)
@@ -215,6 +216,7 @@ func shellMenus(sh *Shell) []flatte.Menu {
 func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 	sh.noteUse(ev)
 	defer sh.hub.followShared() // windows showing a document edited in another follow it
+	defer sh.pace()
 	switch e := ev.(type) {
 	case flatte.WindowEvent:
 		sh.window(e)
@@ -228,6 +230,9 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 	case flatte.AppearanceEvent, flatte.FocusEvent:
 		if a, ok := ev.(flatte.AppearanceEvent); ok {
 			sh.appearance = a.Appearance
+		}
+		if f, ok := ev.(flatte.FocusEvent); ok {
+			sh.away = !f.Focused
 		}
 		for _, id := range slices.Clone(sh.order) {
 			if w := sh.windows[id]; w != nil {
@@ -269,6 +274,15 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 		w = sh.open(sh.blank(), nil, false)
 	}
 	Handle(w.s, ev, w.fx)
+}
+
+// pace has the windows that are not in front look less often.
+func (sh *Shell) pace() {
+	for id, w := range sh.windows {
+		if w.started {
+			w.s.setBehind(sh.away || id != sh.key && sh.windows[sh.key] != nil, w.fx)
+		}
+	}
 }
 
 // to hands ev to window id, if it is open.

@@ -86,7 +86,7 @@ type branchAction struct {
 
 func (s *State) watchBranches(fx flatte.Effects[State]) {
 	s.loadBranches(fx)
-	_ = flatte.Every(fx, "branches.watch", 2*time.Second, func(s *State, _ time.Time) { s.branchTick(fx) })
+	s.lookEvery(2*time.Second, (*State).branchTick, fx)
 }
 
 func (s *State) loadBranches(fx flatte.Effects[State]) {
@@ -133,6 +133,7 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 				moved = true
 			}
 			s.branches.info, s.branches.tree = state, l.tree
+			s.treeWatch.whole = s.treeWatch.whole || moved // files may have changed that git calls clean
 			s.countBranches(l.uncounted, fx)
 			s.followRefs(moved, fx)
 			s.followBranchReviews(fx)
@@ -258,6 +259,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 				s.loadBranches(fx)
 			}
 			if moved { // committed, reset or checked out outside Penne
+				s.treeWatch.whole = true
 				s.reblame(dir, fx)
 				s.reloadDiffBases(dir, fx)
 				s.refreshChanges(dir, fx)

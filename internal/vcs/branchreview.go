@@ -1,12 +1,9 @@
 package vcs
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/lunguini/penne/internal/workspace"
 )
 
 // maxRangeCommits is how many of a branch's commits are read; Total counts
@@ -255,106 +250,4 @@ func alternates(objects string) string {
 		objects += string(filepath.ListSeparator) + more
 	}
 	return objects
-}
-
-// Blobs reads files as they are in commits, one after another through one
-// git process, which starts with the first: Show starts several for each.
-type Blobs struct {
-	ctx context.Context
-	top string
-	cmd *exec.Cmd
-	in  io.WriteCloser
-	out *bufio.Reader
-	err error // the process is of no more use
-}
-
-// NewBlobs reads from the repository at top until ctx ends. Close it.
-func NewBlobs(ctx context.Context, top string) *Blobs { return &Blobs{ctx: ctx, top: top} }
-
-func (b *Blobs) start() error {
-	cmd := exec.CommandContext(b.ctx, "git", slices.Concat(Quiet, []string{"--no-optional-locks", "cat-file", "--batch"})...)
-	cmd.Dir, cmd.Env = b.top, branchEnv()
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	b.cmd, b.in, b.out = cmd, in, bufio.NewReaderSize(out, 64*1024)
-	return nil
-}
-
-// Show is the file at path (from the top) in the commit rev, as Show reads
-// it. One that is no file there (a submodule) is an error.
-func (b *Blobs) Show(rev, path string) (Base, error) {
-	if strings.ContainsAny(path, "\n") { // it would be two requests
-		return Show(b.ctx, filepath.Join(b.top, filepath.FromSlash(path)), rev)
-	}
-	if b.cmd == nil && b.err == nil {
-		b.err = b.start()
-	}
-	if b.err != nil {
-		return Base{}, b.err
-	}
-	data, ok, err := b.read(rev + ":" + path)
-	if err != nil {
-		b.err = err
-		if b.ctx.Err() != nil {
-			b.err = b.ctx.Err()
-		}
-		return Base{}, b.err
-	}
-	if !ok {
-		if _, err := ModeAt(b.ctx, filepath.Join(b.top, filepath.FromSlash(path)), rev); err != nil {
-			return Base{}, err
-		}
-		return Base{New: true, Rev: rev}, nil
-	}
-	f, err := workspace.Parse(filepath.Base(path), data)
-	if err != nil {
-		return Base{}, err
-	}
-	return Base{Lines: f.Lines, Rev: rev, Endings: f.Endings}, nil
-}
-
-func (b *Blobs) read(object string) (data []byte, ok bool, err error) {
-	if _, err := io.WriteString(b.in, object+"\n"); err != nil {
-		return nil, false, err
-	}
-	head, err := b.out.ReadString('\n')
-	if err != nil {
-		return nil, false, err
-	}
-	head = strings.TrimSuffix(head, "\n")
-	if head == object+" missing" || strings.HasSuffix(head, " submodule") {
-		return nil, false, nil
-	}
-	parts := strings.Fields(head) // hash, type, size
-	if len(parts) != 3 {
-		return nil, false, fmt.Errorf("git cat-file: %s", head)
-	}
-	size, err := strconv.Atoi(parts[2])
-	if err != nil {
-		return nil, false, fmt.Errorf("git cat-file: %s", head)
-	}
-	data = make([]byte, size+1) // and a line break after it
-	if _, err := io.ReadFull(b.out, data); err != nil {
-		return nil, false, err
-	}
-	return bytes.Clone(data[:size]), parts[1] == "blob", nil
-}
-
-// Close ends the process.
-func (b *Blobs) Close() {
-	if b.cmd == nil {
-		return
-	}
-	_ = b.in.Close()
-	_, _ = io.Copy(io.Discard, b.out)
-	_ = b.cmd.Wait()
 }

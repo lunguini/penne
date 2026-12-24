@@ -93,7 +93,7 @@ func (s *State) startAgents(fx flatte.Effects[State]) {
 	_ = flatte.Every(fx, "agents.clock", agentClockEvery, func(s *State, now time.Time) { s.agents.clock = now })
 	s.checkHooks(fx)
 	s.listSessions(fx)
-	_ = flatte.Every(fx, "agents.poll", agentPollEvery, func(s *State, _ time.Time) { s.listSessions(fx) })
+	s.lookEvery(agentPollEvery, (*State).listSessions, fx)
 }
 
 // agentPollEvery is how often Claude Code is asked for its sessions.

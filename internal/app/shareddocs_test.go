@@ -234,7 +234,7 @@ func TestSharedSettingsReachEveryWindowAtOnce(t *testing.T) {
 	if first.s.settings.cfg.Editor.TabWidth != 8 || second.s.settings.cfg.Editor.TabWidth != 8 || !second.s.settings.exts.loaded {
 		t.Fatalf("tab width %d and %d", first.s.settings.cfg.Editor.TabWidth, second.s.settings.cfg.Editor.TabWidth)
 	}
-	if !first.s.watchesSettings() || second.s.watchesSettings() {
+	if first.s.watchesSettings() || !second.s.watchesSettings() { // the one in front
 		t.Fatal("the settings file is watched by both windows, or neither")
 	}
 

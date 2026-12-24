@@ -35,13 +35,30 @@ type Base struct {
 // may be gone from the working tree (a deletion is a change to review).
 func Show(ctx context.Context, file, rev string) (Base, error) {
 	out, ok, err := Blob(ctx, file, rev)
+	return asBase(filepath.Base(file), rev, out, ok, err)
+}
+
+// ShowAt is Show of the file git calls name (slash-separated, from the
+// repository's top), whatever the working tree at top has there: for a
+// branch that is not checked out.
+func ShowAt(ctx context.Context, top, name, rev string) (Base, error) {
+	if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
+		if data, ok, answered := b.blobAt(top, name, rev); answered {
+			return asBase(path.Base(name), rev, data, ok, nil)
+		}
+	}
+	out, ok, err := blobOf(ctx, top, filepath.Join(top, filepath.FromSlash(name)), name, rev)
+	return asBase(path.Base(name), rev, out, ok, err)
+}
+
+func asBase(name, rev string, out []byte, ok bool, err error) (Base, error) {
 	if err != nil {
 		return Base{}, err
 	}
 	if !ok {
 		return Base{New: true, Rev: rev}, nil
 	}
-	f, err := workspace.Parse(filepath.Base(file), out)
+	f, err := workspace.Parse(name, out)
 	if err != nil {
 		return Base{}, err
 	}
@@ -51,12 +68,23 @@ func Show(ctx context.Context, file, rev string) (Base, error) {
 // Blob is file's (an absolute path's) content at rev as git keeps it; ok
 // is false when rev has no such file.
 func Blob(ctx context.Context, file, rev string) (data []byte, ok bool, err error) {
+	if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
+		if data, ok, answered := b.blob(file, rev); answered {
+			return data, ok, nil
+		}
+	}
 	dir, name := filepath.Split(file)
 	dir, prefix, err := showPrefix(ctx, dir)
 	if err != nil {
 		return nil, false, ErrNoRepo
 	}
-	spec := rev + ":" + path.Join(prefix, name)
+	return blobOf(ctx, dir, file, path.Join(prefix, name), rev)
+}
+
+// blobOf asks git, in dir, for the file it calls name at rev; file is where
+// that is on disk.
+func blobOf(ctx context.Context, dir, file, name, rev string) (data []byte, ok bool, err error) {
+	spec := rev + ":" + name
 	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
 		return nil, false, ctx.Err() // not at rev
 	}

@@ -142,18 +142,21 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 			return read, true
 		}
 	}
+	if job.review {
+		read.review = &fileReview{row: job.row, unsure: side.unsure, parsed: job.parse, sum: textSum(job.lang, base.Lines, work),
+			stamp: stamp, from: job.from, ver: job.ver, under: under}
+		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
+		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse { // the same texts: the same changes
+			read.symbols, read.config, read.review.keys, read.review.proofs = was.symbols, was.config, was.review.keys, was.review.proofs
+			return read, true
+		}
+	}
 	ops := diff.Tidy(base.Lines, diff.LinesContext(ctx, base.Lines, work))
 	if ctx.Err() != nil {
 		return read, false
 	}
 	if job.review {
-		read.review = &fileReview{row: job.row, unsure: side.unsure, keys: job.keys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work),
-			stamp: stamp, from: job.from, ver: job.ver, under: under}
-		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
-		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse {
-			read.symbols, read.config, read.review.proofs = was.symbols, was.config, was.review.proofs
-			return read, true
-		}
+		read.review.keys = job.keys(base.Lines, work, ops)
 	}
 	if !job.parse {
 		return read, true
@@ -216,28 +219,18 @@ func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx fla
 		cl.readAgain = cl.isReview()
 		return
 	}
-	if cl.branch != nil {
-		cl.branch.blobs = &blobReader{} // this read's own
-	}
 	jobs := s.changeJobs(cl)
 	if only != nil {
 		jobs = slices.DeleteFunc(jobs, func(j changeJob) bool { return !only[j.row.path] })
 	}
 	root, key, rev, rows := s.root, cl.key(), cl.reviewRev(), cl.rows
 	semCompare := s.deps.semCompare
-	var blobs *blobReader
-	top := cl.set.Top
-	if cl.fixed() {
-		blobs = cl.branch.blobs
-	}
 	cl.symbolsReading, cl.readAgain = true, false
 	flatte.Latest(fx, "changes.symbols:"+key,
 		func(ctx context.Context) (map[string]changeRead, error) {
+			ctx, done := vcs.Batch(ctx) // what is read of commits, from one git process
+			defer done()
 			out := map[string]changeRead{}
-			if blobs != nil {
-				blobs.Blobs = vcs.NewBlobs(ctx, top)
-				defer blobs.Close()
-			}
 			for _, job := range jobs {
 				read, ok := readChange(ctx, root, job, semCompare)
 				if !ok {
