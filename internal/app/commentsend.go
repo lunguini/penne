@@ -291,11 +291,10 @@ func (s *State) sendStatus() (status string, can bool) {
 		return "The session is not known any more.", false
 	}
 	tm := s.terminalOf(sess)
-	attach := tm == nil && sess.Zmx != "" && s.zmxProgram() != ""
 	switch {
 	case sess.State == agent.Done:
 		return "The session has ended.", false
-	case tm == nil && !attach:
+	case tm == nil && !s.canAttach(sess):
 		return "It runs in a terminal outside Penne: copy the text into it.", false
 	}
 	if why := s.cannotType(sess, strings.TrimSpace(agent.PlainCode(b.text.Value()))); why != "" {

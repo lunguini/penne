@@ -297,7 +297,7 @@ func (s *State) startTerminal(dir, hist, session string, fx flatte.Effects[State
 		}
 		tm.hist, tm.histName = h, name
 	}
-	if zmxPath := s.zmxProgram(); zmxPath != "" {
+	if s.zmxToStart() != "" {
 		if session == "" {
 			session = zmx.NewName(filepath.Base(s.rootAbs()))
 		}
@@ -865,13 +865,19 @@ func (s *State) shellIntegration(argv, env []string) ([]string, []string) {
 }
 
 // zmxProgram is the zmx to run terminals in, or "" for plain shells: off in the
-// settings, or not installed (said once, in the notice line).
+// settings, or not installed.
 func (s *State) zmxProgram() string {
 	if s.settings.cfg.Terminal.NoZmx {
 		return ""
 	}
-	p := s.deps.zmxPath()
-	if p == "" && !s.terms.zmxMissingSaid {
+	return s.deps.zmxPath()
+}
+
+// zmxToStart is zmxProgram for a terminal about to start, which says once,
+// in the notice line, that zmx is not installed.
+func (s *State) zmxToStart() string {
+	p := s.zmxProgram()
+	if p == "" && !s.settings.cfg.Terminal.NoZmx && !s.terms.zmxMissingSaid {
 		s.terms.zmxMissingSaid = true
 		s.notice = "zmx is not installed: terminals end when Penne quits (brew install neurosnap/tap/zmx)"
 	}

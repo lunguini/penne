@@ -100,7 +100,7 @@ func (s *State) sendTargets() []*agent.Session {
 		if sess.State == agent.Done {
 			continue
 		}
-		if s.terminalOf(sess) != nil || sess.Zmx != "" && s.zmxProgram() != "" {
+		if s.terminalOf(sess) != nil || s.canAttach(sess) {
 			out = append(out, sess)
 		}
 	}

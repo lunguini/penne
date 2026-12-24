@@ -12,6 +12,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/restore"
@@ -371,5 +372,22 @@ func TestTypingForTheUserIsRefused(t *testing.T) {
 	}
 	if got := readQueue(q, "."); got != "a b." {
 		t.Fatalf("typed %q", got)
+	}
+}
+
+// A session in zmx says it can be opened only when it can, and drawing it
+// says nothing else.
+func TestSessionInZmxWithoutZmx(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.terms.zmxMissingSaid = false
+	sess := &agent.Session{ID: "a", Goal: "g", State: agent.Idle, Zmx: "work"}
+	s.agents.sessions = agent.Sessions{"a": sess}
+	for path, want := range map[string]string{"": "runs outside Penne", "/bin/zmx": "click to open it"} {
+		s.deps.zmxPath = func() string { return path }
+		row := s.agentRow(sess, false).(layout.Col)
+		if !strings.Contains(row.Tooltip, want) || s.canAttach(sess) != (path != "") || s.notice != "" {
+			t.Errorf("zmx %q: tooltip %q, notice %q", path, row.Tooltip, s.notice)
+		}
 	}
 }

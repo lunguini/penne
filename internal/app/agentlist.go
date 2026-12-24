@@ -140,7 +140,7 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 			s.notice += ": Resume (▶) continues it in a new terminal"
 		}
 		return
-	case sess.Zmx != "" && s.zmxProgram() != "":
+	case s.canAttach(sess):
 		if tm = s.attachSession(sess, fx); tm == nil {
 			return
 		}
@@ -151,6 +151,12 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 	s.terms.open = true
 	s.showTerminal(tm)
 	s.pointAt(tm, fx)
+}
+
+// canAttach reports whether Penne can open a terminal on the zmx session
+// sess runs in.
+func (s *State) canAttach(sess *agent.Session) bool {
+	return sess.Zmx != "" && s.zmxProgram() != ""
 }
 
 // attachSession opens a terminal on the zmx session sess runs in (nil when
@@ -418,7 +424,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 			chip.Tooltip = "Show terminal " + n
 		}
 		head = append(head, chip)
-	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
+	case !ended && s.canAttach(sess):
 		markID.W, markID.Tooltip = layout.Points(16), "Attach the zmx session "+sess.Zmx+" in a terminal"
 		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: ">_", Style: subtle}) // a terminal, as kit spells IconTerminal
 	}
@@ -459,7 +465,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	switch {
 	case hidden:
 		tip += "  (its terminal is hidden: click to show it)"
-	case tm == nil && sess.Zmx != "" && !ended:
+	case tm == nil && !ended && s.canAttach(sess):
 		tip += "  (in zmx session " + sess.Zmx + ": click to open it)"
 	case sess.Terminal == "" && !ended:
 		tip += "  (runs outside Penne)"
