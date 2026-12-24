@@ -480,7 +480,7 @@ func TestSaidTellsCommentsApart(t *testing.T) {
 	}
 }
 
-// Comments come back after a restart, and go with their session.
+// Comments come back after a restart, and outlive their review.
 func TestReviewCommentsSurviveARestart(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
@@ -500,9 +500,9 @@ func TestReviewCommentsSurviveARestart(t *testing.T) {
 	if len(want) != 1 || len(s.agents.comments) != 1 || s.agents.comments[0].Body != "keep me" || s.agents.comments[0].At != want[0].At {
 		t.Fatalf("came back as %+v, was %+v", s.agents.comments, want)
 	}
-	s.forgetReviewOf("a")
-	if len(s.agents.comments) != 0 {
-		t.Fatal("comments outlive their session")
+	s.forgetReviewOf("a") // its marks go, not what the user wrote
+	if len(s.agents.comments) != 1 {
+		t.Fatal("the comment went with the review")
 	}
 }
 

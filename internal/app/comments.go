@@ -670,7 +670,6 @@ func (s *State) removeComment(id string) {
 	if c == nil {
 		return
 	}
-	session := c.Session
 	s.notice = "Comment deleted"
 	switch {
 	case c.Body == "":
@@ -678,8 +677,64 @@ func (s *State) removeComment(id string) {
 	case c.Sent:
 		s.notice = "Comment resolved"
 	}
-	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool { return c.ID == id })
-	s.commentsChanged(session)
+	s.dropComments(func(c restore.Comment) bool { return c.ID == id })
+}
+
+// dropComments deletes the comments gone reports, wherever they show.
+func (s *State) dropComments(gone func(restore.Comment) bool) {
+	var on []string
+	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool {
+		if !gone(c) {
+			return false
+		}
+		if !slices.Contains(on, c.Session) {
+			on = append(on, c.Session)
+		}
+		return true
+	})
+	for _, session := range on {
+		s.commentsChanged(session)
+	}
+}
+
+// writtenIn is what the user wrote on session: all of it, or (top) what goes
+// with the working tree there, which is all when it worked in no other. It
+// is how many of it are not sent, and what deletes it.
+func (s *State) writtenIn(session, top string) (unsent int, drop func(*State)) {
+	all := true
+	if sess := s.agents.sessions[session]; sess != nil && top != "" {
+		all = !slices.ContainsFunc(sess.Places, func(p agent.Place) bool { return realPath(p.Top) != realPath(top) })
+	}
+	var comments []restore.Comment
+	for _, c := range s.agents.comments {
+		if _, in := within(top, onDisk(s.rootAbs(), c.Path)); c.Session == session && (all || c.Path != "" && in) {
+			comments = append(comments, c)
+		}
+	}
+	var messages []restore.Message
+	for _, m := range s.agents.messages {
+		if all && m.Session == session {
+			messages = append(messages, m)
+		}
+	}
+	return restore.CountUnsent(comments, messages), func(s *State) {
+		s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return slices.Contains(messages, m) })
+		s.dropComments(func(c restore.Comment) bool {
+			return slices.ContainsFunc(comments, func(k restore.Comment) bool { return k.ID == c.ID })
+		})
+	}
+}
+
+// forgetSession takes an ended session off the list, with what the user
+// wrote on it.
+func (s *State) forgetSession(sess *agent.Session, fx flatte.Effects[State]) {
+	unsent, drop := s.writtenIn(sess.ID, "")
+	s.confirmUnsent("Remove "+quoteTitle(sess)+" from the list?", "Remove", unsent, func(s *State) {
+		delete(s.agents.sessions, sess.ID)
+		drop(s)
+		s.forgetReviewOf(sess.ID)
+		s.followTouches()
+	}, fx)
 }
 
 // confirmUnsent does what takes n comments not sent with it, asking first

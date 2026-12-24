@@ -680,8 +680,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		case actResume:
 			s.resumeSession(sess, fx)
 		case actForget:
-			delete(s.agents.sessions, arg)
-			s.forgetReviewOf(arg)
+			s.forgetSession(sess, fx)
 		default:
 			s.renameSession(sess)
 		}

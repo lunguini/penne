@@ -88,8 +88,9 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		return true
 	}
 	if id, ok := strings.CutPrefix(m.Target, agentForgetPrefix); ok {
-		delete(a.sessions, id)
-		s.followTouches()
+		if sess := a.sessions[id]; sess != nil {
+			s.forgetSession(sess, fx)
+		}
 		return true
 	}
 	id, ok := strings.CutPrefix(m.Target, agentPrefix)

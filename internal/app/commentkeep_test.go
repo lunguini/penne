@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -263,5 +264,72 @@ func TestAChangedMessageIsKept(t *testing.T) {
 	d.Send(key(flatte.KeyEscape))
 	if len(s.agents.messages) != 0 {
 		t.Fatalf("left %+v", s.agents.messages)
+	}
+}
+
+// Taking a session off the list, by its menu or its ✕, asks about what was
+// written on it, once and with how much; then it is gone from the diff too.
+func TestForgettingASessionWithComments(t *testing.T) {
+	t.Parallel()
+	d, _, dv := reviewing(t)
+	s := d.State()
+	noteOn(t, d, "EIGHT", "use a constant")
+	noteOn(t, d, "TWO", "why shout?")
+	s.agents.sessions["a"].State = agent.Done
+	d.Send(flatte.MenuEvent{ID: actForget + actSep + "a"})
+	if asked := quitAlert(t, d); asked == nil || asked.Message != "2 comments not sent go with it." {
+		t.Fatalf("asked %+v", asked)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	if len(s.agents.comments) != 2 || s.agents.sessions["a"] == nil {
+		t.Fatal("cancelled, and gone")
+	}
+	s.agents.comments[0].Sent = true
+	d.Frame()
+	clickTarget(t, d, agentForgetPrefix+"a")
+	if asked := quitAlert(t, d); asked == nil || asked.Message != "1 comment not sent goes with it." {
+		t.Fatalf("asked %+v", asked)
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	if len(s.agents.comments) != 0 || len(dv.remarks) != 0 || s.agents.sessions["a"] != nil {
+		t.Fatalf("left %+v, %+v", s.agents.comments, dv.remarks)
+	}
+
+	s.agents.sessions["b"] = &agent.Session{ID: "b", State: agent.Done}
+	d.Send(flatte.MenuEvent{ID: actForget + actSep + "b"})
+	if s.agents.sessions["b"] != nil || quitAlert(t, d) != nil {
+		t.Fatal("asked about nothing")
+	}
+}
+
+// A removed worktree takes the comments on its files, which its question
+// says; those on the session's other work stay.
+func TestCommentsOfARemovedWorktree(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
+	tree := filepath.Join(realPath(t.TempDir()), "wt")
+	gitIn(t, root, "worktree", "add", "-q", "-b", "work", tree)
+	d := launch(t, root)
+	d.Resize(160, 50)
+	s := d.State()
+	s.agents.sessions["a"] = &agent.Session{ID: "a", State: agent.Done, Goal: "g", Cwd: tree, Places: []agent.Place{{Top: tree}, {Top: realPath(root)}}}
+	s.agents.comments = []restore.Comment{
+		{ID: "1", Session: "a", Path: filepath.Join(tree, "b.txt"), Body: "there"},
+		{ID: "2", Session: "a", Path: "a.txt", Body: "here"},
+		{ID: "3", Session: "a", Body: "all of it"},
+	}
+	s.commentsChanged("a")
+	d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "a\x00" + tree})
+	waitFor(t, d, "the worktree's changes", func(s *State) bool { cl := s.shownChanges(); return cl != nil && cl.loaded })
+	d.Frame()
+	clickTarget(t, d, idChangesCleanup)
+	waitFor(t, d, "the question", func(*State) bool { _, ok := d.Dialog(); return ok })
+	if asked := quitAlert(t, d); !strings.HasSuffix(asked.Message, "\n\n1 comment not sent goes with it.") {
+		t.Fatalf("asked %q", asked.Message)
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "its removal", func(s *State) bool { return len(s.agents.comments) == 2 })
+	if s.comment("1") != nil {
+		t.Fatalf("left %+v", s.agents.comments)
 	}
 }
