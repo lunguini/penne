@@ -204,7 +204,7 @@ func stageEdits(edits []diskEdit) ([]stagedEdit, error) {
 			return nil, err
 		}
 		if j, ok := at[file.Target]; ok {
-			if _, _, _, same := buffer.Diff(staged[j].text, text); !same {
+			if !equalText(staged[j].text, text) {
 				return nil, fmt.Errorf("%s and %s are the same file", filepath.Base(staged[j].disk), filepath.Base(c.disk))
 			}
 			staged[j].also = append(staged[j].also, c.disk)

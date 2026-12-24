@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -176,6 +177,12 @@ func lineHunks(ops []diff.Op) editor.Hunks {
 		}
 	}
 	return out
+}
+
+// textHunks is what became of the lines of before in after (none once ctx has
+// ended).
+func textHunks(ctx context.Context, before, after buffer.Text) editor.Hunks {
+	return lineHunks(diff.LinesContext(ctx, before.LinesRange(nil, 0, before.Lines()), after.LinesRange(nil, 0, after.Lines())))
 }
 
 // servedHunks are what search results in f have followed: the text the

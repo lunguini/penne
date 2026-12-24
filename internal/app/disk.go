@@ -14,7 +14,6 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
-	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
@@ -252,11 +251,11 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 					l.now, l.found.text = file.Version, &text
 				}
 				if text := l.found.text; text != nil && !l.dirty && (!l.found.diffed || l.found.version != l.version) {
-					ops := diff.LinesContext(ctx, text.LinesRange(nil, 0, text.Lines()), l.doc.LinesRange(nil, 0, l.doc.Lines()))
+					hunks := textHunks(ctx, *text, l.doc)
 					if ctx.Err() != nil {
 						return checkResult{}, ctx.Err()
 					}
-					l.found.hunks, l.found.version, l.found.diffed = lineHunks(ops), l.version, true
+					l.found.hunks, l.found.version, l.found.diffed = hunks, l.version, true
 				}
 			}
 			out := checkResult{looks: looks}
@@ -452,7 +451,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 			if err != nil {
 				return reload{}, err
 			}
-			return reload{l, lineHunks(diff.LinesContext(ctx, before.LinesRange(nil, 0, before.Lines()), l.text.LinesRange(nil, 0, l.text.Lines())))}, ctx.Err()
+			return reload{l, textHunks(ctx, before, l.text)}, ctx.Err()
 		},
 		func(s *State, l reload, err error) {
 			switch {

@@ -135,11 +135,11 @@ func TestChangesFollowRandomEdits(t *testing.T) {
 			var got []string
 			a := 0
 			for i, c := range m.changes {
-				if c.a0 < a || c.a0 == c.a1 && c.b0 == c.b1 || i > 0 && c.b0 <= m.changes[i-1].b1 && c.a0 <= m.changes[i-1].a1 {
+				if c.A0 < a || c.A0 == c.A1 && c.B0 == c.B1 || i > 0 && c.B0 <= m.changes[i-1].B1 && c.A0 <= m.changes[i-1].A1 {
 					t.Fatalf("round %d step %d: changes %v", round, step, m.changes)
 				}
-				got = append(append(got, base[a:c.a0]...), now[c.b0:c.b1]...)
-				a = c.a1
+				got = append(append(got, base[a:c.A0]...), now[c.B0:c.B1]...)
+				a = c.A1
 			}
 			if got = append(got, base[a:]...); !slices.Equal(got, now) {
 				t.Fatalf("round %d step %d: %v\ngives %q\nnot   %q", round, step, m.changes, got, now)
@@ -465,7 +465,8 @@ func TestLineChangesOfMatchesTheDiff(t *testing.T) {
 	t.Parallel()
 	base := []string{"a", "b", "c", "d"}
 	got, err := lineChangesOf(context.Background(), base, buffer.New([]string{"a", "x", "c", "d", "e"}))
-	if want := []lineChange{{1, 2, 1, 2}, {4, 4, 4, 5}}; err != nil || !slices.Equal(got, want) {
+	want := editor.Hunks{{A0: 1, A1: 2, B0: 1, B1: 2}, {A0: 4, A1: 4, B0: 4, B1: 5}}
+	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("%v %v, want %v", got, err, want)
 	}
 }
