@@ -975,3 +975,117 @@ func TestAChangeInOneSavedAndOneUnsavedFileIsNoted(t *testing.T) {
 		t.Fatalf("told %+v", cut)
 	}
 }
+
+// readOnlyShop makes files of the shop read-only.
+func readOnlyShop(t *testing.T, root string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		path := filepath.Join(root, name)
+		if err := os.Chmod(path, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	}
+}
+
+// startRename renames Total to Sum from cart/cart.go up to where it writes
+// or asks.
+func startRename(t *testing.T, d *flatest.Driver[State]) {
+	t.Helper()
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 16}, false)
+	d.Send(shift(flatte.KeyF6))
+	d.Settle()
+	typeText(d, "Sum")
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the rename preview", func(s *State) bool { return s.renamePreview != nil && s.renamePreview.open })
+	d.Send(key(flatte.KeyEnter))
+}
+
+// A refactoring names its read-only files, open and closed, in one question
+// before any file is written: Cancel changes nothing; going on writes them,
+// and neither Undo nor a save of them asks again.
+func TestARefactoringAsksAboutReadOnlyFiles(t *testing.T) {
+	t.Parallel()
+	for _, button := range []int{1, 0} {
+		t.Run([]string{"go on", "cancel"}[button], func(t *testing.T) {
+			t.Parallel()
+			d, root := openShop(t, false)
+			s := d.State()
+			readOnlyShop(t, root, "api/handler.go", "cart/twice.go")
+			openAll(t, d, "api/handler.go", "cart/cart.go")
+			startRename(t, d)
+			waitFor(t, d, "the question", func(*State) bool { _, ok := d.Dialog(); return ok })
+			shopHas(t, root, "Total", "Sum")
+			q := answerUndo(t, d, button)
+			if q.Title != "2 files are read-only. Change them anyway?" || q.Message != "Rename Total → Sum changes handler.go and twice.go." {
+				t.Errorf("asked %+v", q)
+			}
+			if button == 1 {
+				shopHas(t, root, "Total", "Sum")
+				if s.savingFiles() || s.currentFile().doc.Dirty() || !strings.Contains(s.notice, "cancelled") {
+					t.Errorf("saving %v, notice %q", s.savingFiles(), s.notice)
+				}
+				return
+			}
+			shopHas(t, root, "Sum", "Total")
+			if mode := diskMode(t, filepath.Join(root, "cart/twice.go")); mode != 0o444 {
+				t.Errorf("mode %v", mode)
+			}
+			d.Send(cmdKey('z'))
+			if q := answerUndo(t, d, 0); !strings.HasPrefix(q.Title, "Undo ") {
+				t.Errorf("asked %+v", q)
+			}
+			if dlg, ok := d.Dialog(); ok {
+				t.Fatalf("asked again: %+v", dlg.Alert)
+			}
+			shopHas(t, root, "Total", "Sum")
+			openAll(t, d, "cart/twice.go")
+			typeText(d, "/")
+			d.Send(cmdKey('s'))
+			d.Settle()
+			if _, ok := d.Dialog(); ok || s.currentFile().doc.Dirty() {
+				t.Error("a save of it asked again")
+			}
+		})
+	}
+}
+
+// A file the user said to save anyway is not asked about by a change, even
+// once its tab is closed; one that is not read-only never is.
+func TestAChangeAfterSavingAReadOnlyFileDoesNotAsk(t *testing.T) {
+	t.Parallel()
+	d, root := openShop(t, false)
+	readOnlyShop(t, root, "cart/twice.go")
+	s := d.State()
+	openAll(t, d, "cart/twice.go")
+	typeText(d, "/")
+	d.Send(key(flatte.KeyBackspace))
+	typeText(d, "\n")
+	d.Send(cmdKey('s'))
+	d.Settle()
+	answerUndo(t, d, 0) // Save
+	s.closeTab("cart/twice.go", s.shared().each()[0].fx)
+	d.Settle()
+	openAll(t, d, "cart/cart.go")
+	renameTotal(t, d)
+	if dlg, ok := d.Dialog(); ok {
+		t.Fatalf("asked %+v", dlg.Alert)
+	}
+	shopHas(t, root, "Sum", "Total")
+}
+
+// One question covers a change too large to undo with read-only files.
+func TestOneQuestionForAChange(t *testing.T) {
+	t.Parallel()
+	d, root := openShop(t, false, func(d *deps) { d.undoLimit = 60 })
+	readOnlyShop(t, root, "cart/twice.go")
+	startRename(t, d)
+	q := answerUndo(t, d, 0)
+	if q.Title != "Go on without Undo?" || !strings.HasSuffix(q.Message, "twice.go is read-only.") {
+		t.Errorf("asked %+v", q)
+	}
+	if dlg, ok := d.Dialog(); ok {
+		t.Fatalf("asked again: %+v", dlg.Alert)
+	}
+	shopHas(t, root, "Sum", "Total")
+}

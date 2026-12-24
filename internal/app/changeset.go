@@ -55,7 +55,7 @@ type changedFile struct {
 // keptChanges is how many changes across files Undo can take back whole,
 // and undoLimit the most text they, and the journal of one, hold (its
 // default: deps.undoLimit). A larger change asks first, and is made without
-// (errTooLarge).
+// (errAskFirst).
 const (
 	keptChanges = 10
 	undoLimit   = 64 << 20
@@ -213,7 +213,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		done(s, nil)
 		return
 	}
-	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit, large: large}
+	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit, large: large, allowed: s.readOnlyAllowed(steps)}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)
@@ -233,9 +233,9 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		return write.together(disk)
 	}, func(s *State, made changeWritten, err error) {
 		written := made.files
-		if big := (errTooLarge{}); errors.As(err, &big) {
+		if ask := (errAskFirst{}); errors.As(err, &ask) {
 			landed()
-			s.askTooLarge(big, name, steps, fx, done)
+			s.askChange(ask, name, steps, fx, done)
 			s.changeWritten(fx)
 			return
 		}
@@ -280,30 +280,64 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 	})
 }
 
-// askTooLarge asks about a change too large to take back, which nothing
-// was written of yet.
-func (s *State) askTooLarge(big errTooLarge, name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
-	flatte.Alert(fx, "change.large", flatte.AlertDialog{
-		Title:   "Go on without Undo?",
-		Message: fmt.Sprintf("%s changes files of %s together. Undo keeps at most %s, so it could not take this back.", name, byteSize(int64(big.size)), byteSize(int64(big.limit))),
-		Buttons: []string{"Go On", "Cancel"},
-	}, func(s *State, button int, err error) {
+// askChange asks about a change of which nothing was written yet: ask says
+// what of it needs the user's word. Going on writes its read-only files
+// without another question, by this change, its Undo or a save.
+func (s *State) askChange(ask errAskFirst, name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
+	flatte.Alert(fx, "change.askFirst", ask.dialog(name), func(s *State, button int, err error) {
 		switch {
 		case err != nil: // no dialogs on this host
-			done(s, big)
+			done(s, ask)
 		case button != 0:
 			done(s, errors.New("cancelled"))
 		default:
-			s.runStepsOf(name, steps, true, fx, done)
+			for _, disk := range ask.readOnly {
+				s.shared().allowReadOnly(disk)
+			}
+			s.runStepsOf(name, steps, ask.size > 0, fx, done)
 		}
 	})
 }
 
-// errTooLarge refuses a change of more text than Undo keeps.
-type errTooLarge struct{ size, limit int }
+// errAskFirst stops a change before anything of it is written, for the user
+// to say whether to go on.
+type errAskFirst struct {
+	size, limit int      // more text than Undo keeps (0: it is not)
+	readOnly    []string // its read-only files, by absolute path
+}
 
-func (e errTooLarge) Error() string {
-	return fmt.Sprintf("its files are %s together, more than Undo keeps", byteSize(int64(e.size)))
+func (e errAskFirst) readOnlyNames() string {
+	names := make([]string, len(e.readOnly))
+	for i, disk := range e.readOnly {
+		names[i] = filepath.Base(disk)
+	}
+	return sentenceList(names, 6)
+}
+
+func (e errAskFirst) Error() string {
+	if e.size > 0 {
+		return fmt.Sprintf("its files are %s together, more than Undo keeps", byteSize(int64(e.size)))
+	}
+	return e.readOnlyNames() + pluralWord(len(e.readOnly), " is", " are") + " read-only"
+}
+
+// dialog is the one question about all of it.
+func (e errAskFirst) dialog(name string) flatte.AlertDialog {
+	n := len(e.readOnly)
+	out := flatte.AlertDialog{Buttons: []string{"Go On", "Cancel"}}
+	if e.size > 0 {
+		out.Title = "Go on without Undo?"
+		out.Message = fmt.Sprintf("%s changes files of %s together. Undo keeps at most %s, so it could not take this back.", name, byteSize(int64(e.size)), byteSize(int64(e.limit)))
+		if n > 0 {
+			out.Message += " " + e.readOnlyNames() + pluralWord(n, " is", " are") + " read-only."
+		}
+		return out
+	}
+	out.Title, out.Message = fmt.Sprintf("%d files are read-only. Change them anyway?", n), name+" changes "+e.readOnlyNames()+"."
+	if n == 1 {
+		out.Title, out.Message = e.readOnlyNames()+" is read-only. Change it anyway?", name+" changes it."
+	}
+	return out
 }
 
 // settleChange ends a change across files that landed. Its journal goes
@@ -460,6 +494,7 @@ type changeWrite struct {
 	store      *localhist.Store // nil: no state is kept
 	limit      int              // the most text the journal and Undo keep (0: any)
 	large      bool             // the user agreed to more than that, which they do without
+	allowed    map[string]bool  // the read-only files the user let Penne write, by absolute path
 	unsaved    []string         // the files that change in their editors alone
 	back       bool             // the change is being taken out again: no version of the files
 }
@@ -478,12 +513,8 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 	disk := diskWriter{save: w.save, place: w.place}
 	journal := ""
 	disk.ready = func(staged []stagedEdit) error {
-		size := 0
-		for _, st := range staged {
-			size += st.before.Len()
-		}
-		if w.limit > 0 && size > w.limit && !w.large && !w.back {
-			return errTooLarge{size: size, limit: w.limit}
+		if ask := w.askFirst(staged); !w.back && (ask.size > 0 || len(ask.readOnly) > 0) {
+			return ask
 		}
 		if w.store == nil {
 			return nil
@@ -536,6 +567,21 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 		_ = w.store.KeepAll(after, w.name, false)
 	}
 	return changeWritten{files: written, journal: journal}, err
+}
+
+// askFirst is what of staged the user has not agreed to.
+func (w changeWrite) askFirst(staged []stagedEdit) (ask errAskFirst) {
+	size := 0
+	for _, st := range staged {
+		size += st.before.Len()
+		if st.file.Version.ReadOnly() && !w.allowed[st.disk] {
+			ask.readOnly = append(ask.readOnly, st.disk)
+		}
+	}
+	if w.limit > 0 && size > w.limit && !w.large {
+		ask.size, ask.limit = size, w.limit
+	}
+	return ask
 }
 
 // changeWritten is what a changeWrite wrote, and its journal ("": none).

@@ -29,7 +29,7 @@ func (f *openFile) modeLabel() string {
 // whose question was cancelled stays quiet until it is saved by hand. It
 // reports whether the save waits for the answer.
 func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) bool {
-	if !f.readOnly() || f.roSaved {
+	if !f.readOnly() || f.roSaved || s.shared().readOnlyOK[s.diskPath(f.path)] {
 		return false
 	}
 	if typing && f.roRefused {
@@ -47,7 +47,29 @@ func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) 
 				return
 			}
 			f.roSaved = true
+			s.shared().allowReadOnly(s.diskPath(f.path))
 			s.saveFileAs(f, typing, fx)
 		})
 	return true
+}
+
+// allowReadOnly records that the user said to write the read-only file at
+// disk: no save of it, nor a change across files, asks again.
+func (h *hub) allowReadOnly(disk string) {
+	if h.readOnlyOK == nil {
+		h.readOnlyOK = map[string]bool{}
+	}
+	h.readOnlyOK[disk] = true
+}
+
+// readOnlyAllowed is the files of steps, by absolute path, that may be
+// written though they are read-only.
+func (s *State) readOnlyAllowed(steps []changeStep) map[string]bool {
+	out := map[string]bool{}
+	for _, st := range steps {
+		if s.shared().readOnlyOK[st.path] || st.file != nil && st.file.roSaved {
+			out[st.path] = true
+		}
+	}
+	return out
 }

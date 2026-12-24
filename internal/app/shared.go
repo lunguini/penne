@@ -26,9 +26,10 @@ type hub struct {
 	stores map[string]*localhist.Store // local history, by its folder
 	langs  *sharedLanguages            // the language services (sharedlsp.go)
 
-	changes  []*changeSet // the last changes across files, oldest first (changeset.go)
-	settling int          // those that landed and whose unsaved files the kept state does not have yet (settleChange)
-	writing  string       // the change across files being written now ("": none), whichever window's: one at a time, and none is left behind
+	changes    []*changeSet    // the last changes across files, oldest first (changeset.go)
+	readOnlyOK map[string]bool // the read-only files the user said to write anyway, by absolute path
+	settling   int             // those that landed and whose unsaved files the kept state does not have yet (settleChange)
+	writing    string          // the change across files being written now ("": none), whichever window's: one at a time, and none is left behind
 }
 
 // hubWindow is one open window and its Effects.

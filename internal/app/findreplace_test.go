@@ -300,3 +300,20 @@ func TestReplaceInManyFiles(t *testing.T) {
 		}
 	}
 }
+
+// Replace All names a read-only file before it writes any.
+func TestReplaceInFilesAsksAboutReadOnlyFiles(t *testing.T) {
+	t.Parallel()
+	d, root, _ := searchWorkspace(t)
+	readOnlyShop(t, root, "main.go")
+	replaceAll(t, d, "handler", "serve")
+	if got := readFile(t, root, "api/routes.go"); strings.Contains(got, "serve") {
+		t.Fatalf("written before the question: %q", got)
+	}
+	if q := answerUndo(t, d, 0); q.Title != "main.go is read-only. Change it anyway?" || q.Message != "Replace “handler” with “serve” changes it." {
+		t.Fatalf("asked %+v", q)
+	}
+	if got := readFile(t, root, "main.go"); !strings.Contains(got, "serve") || d.State().search.job != nil {
+		t.Fatalf("main.go %q, notice %q", got, d.State().notice)
+	}
+}
