@@ -256,6 +256,9 @@ func (s *State) loadWork(fx flatte.Effects[State]) {
 // resolveConflicts shows the Commit pane's conflicts and the merge view of
 // the file in the editor if it has conflicts, else of the first one.
 func (s *State) resolveConflicts(fx flatte.Effects[State]) {
+	if s.branches.open { // the merge view is what there is to see now
+		s.closeBranches()
+	}
 	c := &s.commit
 	s.setTool(toolCommit, true)
 	c.typing = false

@@ -137,3 +137,35 @@ func TestFetchFailureShowsTheLineThatSaysWhy(t *testing.T) {
 		t.Fatalf("no fatal line:\n%s", text)
 	}
 }
+
+// A conflicting merge says so in words, and its merge view is not under the
+// branch list.
+func TestMergeConflictSaysSoAndClosesTheBranches(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "base\n"}, nil)
+	gitIn(t, root, "switch", "-q", "-c", "clash")
+	writeTestFile(t, root, "a.txt", "clash\n")
+	gitIn(t, root, "commit", "-qam", "clash")
+	gitIn(t, root, "switch", "-q", "main")
+	writeTestFile(t, root, "a.txt", "main\n")
+	gitIn(t, root, "commit", "-qam", "main")
+	gitIn(t, root, "switch", "-q", "clash")
+	d := openWorkspace(t, root, 140)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	pick(t, d, branchRowID(t, s, "main"), "Merge into Current")
+	dialog, ok := d.Dialog()
+	if !ok || dialog.Alert == nil || dialog.Alert.Title != "Merge stopped: 1 conflict" {
+		t.Fatalf("dialog = %+v, %v", dialog.Alert, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 1}) // Resolve Conflicts
+	waitFor(t, d, "the merge view", func(s *State) bool { return s.shownMerge() != nil })
+	if s.branches.open {
+		t.Fatalf("the branch list stayed over the merge:\n%s", frameText(d.Frame()))
+	}
+	waitFor(t, d, "git's message", func(s *State) bool { return strings.HasPrefix(s.commit.msg.Value(), "Merge branch 'main' into clash") })
+	if text := frameText(d.Frame()); strings.Contains(text, "refs/heads") {
+		t.Fatalf("a ref on screen:\n%s", text)
+	}
+}

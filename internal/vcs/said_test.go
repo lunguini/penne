@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lunguini/penne/internal/testgit"
@@ -94,5 +95,36 @@ func TestPullFollowsTheBranchsOwnRebase(t *testing.T) {
 	}
 	if merges := branchRun(t, dir, "rev-list", "--count", "--merges", "HEAD"); merges != "0" {
 		t.Fatalf("%s merge commits: a branch set to rebase was merged", merges)
+	}
+}
+
+// Merge and rebase give git the branches' names: that is what stays in the
+// message and heads the conflict's columns.
+func TestMergeNamesTheBranch(t *testing.T) {
+	ctx := context.Background()
+	for _, tagged := range []bool{false, true} {
+		dir, run := branchRepo(t)
+		run("switch", "-q", "-c", "topic")
+		branchWrite(t, dir, "a.txt", "topic\n")
+		run("commit", "-qam", "topic")
+		run("switch", "-q", "main")
+		if tagged { // "topic" now also means the tag
+			run("tag", "topic", "main")
+		}
+		branchWrite(t, dir, "a.txt", "main\n")
+		run("commit", "-qam", "main")
+		run("switch", "-q", "-c", "work")
+		var conflict *ConflictError
+		err := Merge(ctx, dir, "refs/heads/topic")
+		if !errors.As(err, &conflict) || err.Error() != "Merge stopped: 1 conflict" {
+			t.Fatalf("Merge = %v", err)
+		}
+		message, _, _ := strings.Cut(readBranchFile(t, filepath.Join(dir, ".git", "MERGE_MSG")), "\n")
+		if !strings.HasPrefix(message, "Merge branch 'topic'") {
+			t.Fatalf("tagged %v: message %q", tagged, message)
+		}
+		if !tagged && !strings.Contains(readBranchFile(t, filepath.Join(dir, "a.txt")), ">>>>>>> topic\n") {
+			t.Fatalf("markers:\n%s", readBranchFile(t, filepath.Join(dir, "a.txt")))
+		}
 	}
 }

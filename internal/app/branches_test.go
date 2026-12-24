@@ -311,7 +311,7 @@ func TestBranchMergeConflictOffersAbort(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mBranches})
 	d.Settle()
 	pick(t, d, branchRowID(t, s, "topic"), "Merge into Current")
-	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || !strings.Contains(dialog.Alert.Title, "Merge stopped: 1 conflicts") || dialog.Alert.Buttons[0] != "Abort Merge" {
+	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || !strings.Contains(dialog.Alert.Title, "Merge stopped: 1 conflict") || strings.Contains(dialog.Alert.Title, "git") || dialog.Alert.Buttons[0] != "Abort Merge" {
 		t.Fatalf("merge conflict dialog = %+v, %v", dialog, ok)
 	}
 	d.Answer(flatte.DialogResult{Button: 0})

@@ -78,11 +78,10 @@ type ConflictError struct {
 
 func (e *ConflictError) Error() string {
 	name := strings.ToUpper(e.Operation[:1]) + e.Operation[1:]
-	message := fmt.Sprintf("%s stopped: %d conflicts", name, e.Count)
-	if e.Err != nil && strings.TrimSpace(e.Err.Error()) != "" {
-		message += ": " + strings.TrimSpace(e.Err.Error())
+	if e.Count == 1 {
+		return name + " stopped: 1 conflict"
 	}
-	return message
+	return fmt.Sprintf("%s stopped: %d conflicts", name, e.Count)
 }
 
 func (e *ConflictError) Unwrap() error { return e.Err }
@@ -347,7 +346,12 @@ func Merge(ctx context.Context, dir, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = branchGitWrite(ctx, top, "merge", "--no-edit", "--", ref)
+	args := []string{"merge", "--no-edit"}
+	given := plainName(ctx, top, ref)
+	if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok && given == ref {
+		args = append(args, "-m", "Merge branch '"+branch+"'")
+	}
+	_, err = branchGitWrite(ctx, top, append(args, "--", given)...)
 	return operationError(ctx, top, "merge", err)
 }
 
@@ -361,8 +365,26 @@ func Rebase(ctx context.Context, dir, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = branchGitWrite(ctx, top, "rebase", "--", ref)
+	_, err = branchGitWrite(ctx, top, "rebase", "--", plainName(ctx, top, ref))
 	return operationError(ctx, top, "rebase", err)
+}
+
+// plainName is what to call ref when git is given it: its branch's name,
+// which git then writes in messages and conflict markers, unless that name
+// means something else here (a tag of it), when it is ref.
+func plainName(ctx context.Context, top, ref string) string {
+	name, ok := strings.CutPrefix(ref, "refs/heads/")
+	if !ok {
+		name, ok = strings.CutPrefix(ref, "refs/remotes/")
+	}
+	if !ok || strings.HasPrefix(name, "-") {
+		return ref
+	}
+	full, err := branchGit(ctx, top, "rev-parse", "--symbolic-full-name", name)
+	if err != nil || strings.TrimSpace(string(full)) != ref {
+		return ref
+	}
+	return name
 }
 
 // Abort stops an operation under way: a merge, rebase, cherry-pick or
