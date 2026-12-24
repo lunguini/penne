@@ -276,7 +276,8 @@ func SavePath(path, content string, was Version, target FileTarget) (Saved, erro
 // SaveInPlace is SavePath into the very file that is there, not a new one
 // renamed over it: for a program that keeps the file open, or looks for
 // the same one, while an editor it started saves it (crontab). A file that
-// is not there yet is made as SavePath makes it.
+// is not there yet is made as SavePath makes it, and a read-only one is
+// written as SavePath writes it: its mode stays, so ask before.
 func SaveInPlace(path, content string, was Version, target FileTarget) (Saved, error) {
 	_, resolved, now, err := checkSave(path, was, target)
 	if err != nil {
@@ -285,7 +286,7 @@ func SaveInPlace(path, content string, was Version, target FileTarget) (Saved, e
 	if now.Gone {
 		return SavePath(path, content, was, target)
 	}
-	f, err := os.OpenFile(resolved, os.O_RDWR, 0)
+	f, err := openToWrite(resolved, now)
 	if err != nil {
 		return Saved{}, err
 	}
@@ -300,6 +301,25 @@ func SaveInPlace(path, content string, was Version, target FileTarget) (Saved, e
 		return Saved{}, err
 	}
 	return Saved{Version: Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content)), info: fi}, Target: FileTarget{path: resolved}}, nil
+}
+
+// openToWrite opens the file at path, at version now, to be written over. A
+// read-only one is made writable only while it is opened.
+func openToWrite(path string, now Version) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if !errors.Is(err, fs.ErrPermission) || !now.ReadOnly() {
+		return f, err
+	}
+	mode := now.info.Mode().Perm()
+	if err := os.Chmod(path, mode|0o200); err != nil {
+		return nil, fmt.Errorf("it is read-only, and Penne may not change that: %w", err)
+	}
+	f, err = os.OpenFile(path, os.O_RDWR, 0)
+	if back := os.Chmod(path, mode); err == nil && back != nil {
+		f.Close()
+		return nil, back
+	}
+	return f, err
 }
 
 // overwrite makes content all of f, which has another. When it cannot (the

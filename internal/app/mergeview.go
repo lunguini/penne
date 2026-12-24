@@ -490,10 +490,12 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 	lines := mv.result()
 	disk := onDisk(s.root, mv.path)
 	savePath, keep := s.penneWrites(s.deps.savePath), s.keepBefore("Before Resolve Conflicts")
+	allowed := s.shared().mayWriteReadOnly(disk)
 	stale := false
+	var ask error // it is read-only: errAskFirst
 	write := func() error {
 		_, err := editOnDisk(diskEdit{
-			disk: disk, expected: true, expectedVersion: mv.ver, expectedTarget: mv.target,
+			disk: disk, expected: true, expectedVersion: mv.ver, expectedTarget: mv.target, readOnlyOK: allowed,
 			change: func(was buffer.Text) (buffer.Text, error) {
 				return buffer.NewFile(lines, was.CRLF(), was.Final(), mv.endings(was.AlternateEndings())), nil
 			},
@@ -502,9 +504,20 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 			stale = true
 			return nil
 		}
+		if errors.As(err, new(errAskFirst)) {
+			ask = err
+			return nil
+		}
 		return err
 	}
 	done := func(s *State, fx flatte.Effects[State]) {
+		if s.askReadOnlyEdit(ask, "Resolve", fx, func(s *State) {
+			if s.merges[mv.path] == mv {
+				s.writeResolved(mv, fx)
+			}
+		}) {
+			return
+		}
 		if stale {
 			s.confirmReadMerge(mv, fx)
 			return
@@ -538,7 +551,7 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 		return
 	}
 	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
-		if err := write(); err != nil || stale {
+		if err := write(); err != nil || stale || ask != nil {
 			return err
 		}
 		rel, ok := within(realPath(top), realPath(disk))
@@ -547,7 +560,7 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 		}
 		return vcs.Stage(ctx, top, rel)
 	}, func(s *State, fx flatte.Effects[State]) {
-		mv.staged = !stale
+		mv.staged = !stale && ask == nil
 		done(s, fx)
 	}, fx)
 }

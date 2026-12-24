@@ -80,3 +80,24 @@ func TestOverwriteOnAFullDiskKeepsTheText(t *testing.T) {
 		t.Fatalf("%v, %q", err, f.data)
 	}
 }
+
+// A read-only file is written in place and stays read-only.
+func TestSaveInPlaceOfAReadOnlyFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "a")
+	if err := os.WriteFile(path, []byte("a\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	f, err := ReadPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := SaveInPlace(path, "b\n", f.Version, f.Target)
+	if err != nil || !saved.Version.ReadOnly() {
+		t.Fatalf("%v, read-only %v", err, saved.Version.ReadOnly())
+	}
+	if b, _ := os.ReadFile(path); string(b) != "b\n" {
+		t.Fatalf("%q", b)
+	}
+}

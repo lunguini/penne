@@ -432,7 +432,7 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
 	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore(keptReject)
 	store, root, moveToTrash, rev := s.localStore(), s.root, s.deps.moveToTrash, gitRev(dv.rev)
-	now, id := s.deps.now, dv.review
+	now, id, allowed := s.deps.now, dv.review, s.shared().mayWriteReadOnly(disk)
 	write := func(ctx context.Context) (struct{}, error) {
 		switch {
 		case remove:
@@ -463,7 +463,9 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 				return struct{}{}, err
 			})
 		}
-		_, err := editOnDisk(setWorkDisk(disk, work, lines), savePath, keep)
+		edit := setWorkDisk(disk, work, lines)
+		edit.readOnlyOK = allowed
+		_, err := editOnDisk(edit, savePath, keep)
 		return struct{}{}, err
 	}
 	flatte.Go(fx, "review.write:"+key,
@@ -485,6 +487,9 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 			return struct{}{}, nil
 		},
 		func(s *State, _ struct{}, err error) {
+			if s.askReadOnlyEdit(err, "Reject", fx, func(s *State) { s.writeReviewed(dv, lines, remove, fx) }) {
+				return
+			}
 			if err != nil {
 				s.notice = "Could not reject in " + baseName(dv.path) + ": " + err.Error()
 				return

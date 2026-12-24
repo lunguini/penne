@@ -32,6 +32,7 @@ type diskEdit struct {
 	expectedVersion workspace.Version
 	expectedTarget  workspace.FileTarget
 	optional        bool // a file changed since it was looked at (staleEdit) is left out, and the others are made
+	readOnlyOK      bool // the user let Penne write it though it is read-only
 	inPlace         bool // written into the very file (workspace.SaveInPlace): a command waits for it
 }
 
@@ -70,15 +71,19 @@ type diskWriter struct {
 
 // editOnDisk makes edit under the file system lock: the file is read and
 // changed, then saved with savePath. keep (when set) hears its text before
-// that, for the local history (s.keepBefore). Several files are a change
-// across files (runSteps).
+// that, for the local history (s.keepBefore). A read-only file is refused
+// with errAskFirst until edit says readOnlyOK (askFirst asks). Several files
+// are a change across files (runSteps).
 func editOnDisk(edit diskEdit, savePath savePathFunc, keep func(string, buffer.Text)) (diskWritten, error) {
 	w := diskWriter{save: savePath, now: time.Now}
-	if keep != nil {
-		w.ready = func(staged []stagedEdit) error {
-			keep(staged[0].disk, staged[0].before)
-			return nil
+	w.ready = func(staged []stagedEdit) error {
+		if st := staged[0]; st.file.Version.ReadOnly() && !st.readOnlyOK {
+			return errAskFirst{readOnly: []string{st.disk}}
 		}
+		if keep != nil {
+			keep(staged[0].disk, staged[0].before)
+		}
+		return nil
 	}
 	written, err := w.edit([]diskEdit{edit})
 	if err != nil {

@@ -343,13 +343,21 @@ func (s *State) revertLocal(dv *diffView, all bool, fx flatte.Effects[State]) {
 		s.notice = baseName(dv.path) + " is deleted: restore it from its folder's Local History"
 		return
 	}
-	disk, work, keep, savePath, root := onDisk(s.root, dv.path), dv.work, s.keepBefore(keptRevert), s.penneWrites(s.deps.savePath), s.root
+	s.revertOnDisk(dv, lines, fx)
+}
+
+// revertOnDisk is revertLocal in a file no tab has.
+func (s *State) revertOnDisk(dv *diffView, lines []string, fx flatte.Effects[State]) {
+	disk, keep, savePath, root := onDisk(s.root, dv.path), s.keepBefore(keptRevert), s.penneWrites(s.deps.savePath), s.root
+	edit := setWorkDisk(disk, dv.work, lines)
+	edit.readOnlyOK = s.shared().mayWriteReadOnly(disk)
 	flatte.Go(fx, "localhist.revert",
-		func(context.Context) (diskWritten, error) {
-			return editOnDisk(setWorkDisk(disk, work, lines), savePath, keep)
-		},
+		func(context.Context) (diskWritten, error) { return editOnDisk(edit, savePath, keep) },
 		func(s *State, _ diskWritten, err error) {
 			if s.root != root {
+				return
+			}
+			if s.askReadOnlyEdit(err, "Revert", fx, func(s *State) { s.revertOnDisk(dv, lines, fx) }) {
 				return
 			}
 			if err != nil {
