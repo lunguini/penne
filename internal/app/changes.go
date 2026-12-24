@@ -280,12 +280,14 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				return
 			}
 			if err == nil {
-				was := cl.rows
-				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
-				cl.stamps, cl.unlisted = l.stamps, l.unlisted
-				s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
-				s.carryNames(cl, was)
-				s.keepPagePlace(cl, func() { s.arrange(cl) })
+				s.keepPagePlace(cl, func() { // its items are of the rows it had
+					was := cl.rows
+					cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
+					cl.stamps, cl.unlisted = l.stamps, l.unlisted
+					s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
+					s.carryNames(cl, was)
+					s.arrange(cl)
+				})
 				s.listComments(cl.reviewID())
 				if sess := s.briefSession(cl); sess != nil {
 					sess.FilesChanged(l.newest)

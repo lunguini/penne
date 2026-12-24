@@ -291,7 +291,7 @@ func TestCommentsAreAnswered(t *testing.T) {
 	a.wantAnswers(want)
 	cl := s.reviewPageOf("a")
 	backToPage(t, a.d)
-	if frame := frameText(a.d.Frame()); strings.Index(frame, "YOUR COMMENTS") < 0 || strings.Index(frame, "YOUR COMMENTS") > strings.Index(frame, "NEW ──") || !strings.Contains(frame, "new since your comments, ") {
+	if frame := frameText(a.d.Frame()); !strings.Contains(frame, "YOUR COMMENTS") || strings.Index(frame, "YOUR COMMENTS") > strings.Index(frame, "NEW ──") || !strings.Contains(frame, "new since your comments, ") {
 		t.Fatalf("the page:\n%s", frame)
 	}
 
@@ -364,5 +364,132 @@ func TestABranchReviewHasNoRounds(t *testing.T) {
 	s.startRound(c.Session, restore.Round{Sent: true}, flatte.Effects[State]{})
 	if s.inRound(c.Session) {
 		t.Fatal("a branch's review is in a round")
+	}
+}
+
+// The cart fixture: what the session made of three files, and what it made of
+// them after the comments.
+var (
+	cartFiles = map[string]string{
+		"cart.go":      "package shop\n\ntype Cart struct{ items []Item }\n\nfunc (c *Cart) Add(i Item) {\n\tc.items = append(c.items, i)\n}\n\nfunc (c *Cart) Len() int { return len(c.items) }\n",
+		"price.go":     "package shop\n\nfunc Total(c *Cart) int {\n\tsum := 0\n\tfor _, i := range c.items {\n\t\tsum += i.Price\n\t}\n\treturn sum\n}\n",
+		"store.go":     "package shop\n\nfunc Save(c *Cart) error {\n\treturn write(c)\n}\n",
+		"cart_test.go": "package shop\n\nvar tested = 1\n",
+	}
+	cartFirst = map[string]string{
+		"cart.go":      "package shop\n\ntype Cart struct{ items []Item }\n\nfunc (c *Cart) Add(i Item) {\n\tif i.Count == 0 {\n\t\treturn\n\t}\n\tc.items = append(c.items, i)\n}\n\nfunc (c *Cart) Len() int { return len(c.items) }\n",
+		"price.go":     "package shop\n\nfunc Total(c *Cart) int {\n\tsum := 0\n\tfor _, i := range c.items {\n\t\tsum += i.Price * i.Count\n\t}\n\tif sum > 5000 {\n\t\tsum = sum * 90 / 100\n\t}\n\treturn sum\n}\n",
+		"store.go":     "package shop\n\nfunc Save(c *Cart) error {\n\tlog.Println(\"saving\", c)\n\treturn write(c)\n}\n",
+		"cart_test.go": "package shop\n\nvar tested = 2\n",
+	}
+	cartSecond = map[string]string{
+		"price.go":    "package shop\n\nfunc Total(c *Cart) int {\n\tsum := 0\n\tfor _, i := range c.items {\n\t\tsum += i.Price * i.Count\n\t}\n\treturn discounted(sum)\n}\n",
+		"discount.go": "package shop\n\nconst (\n\tdiscountFrom = 5000\n\tdiscountPart = 10\n)\n\nfunc discounted(sum int) int {\n\tif sum <= discountFrom {\n\t\treturn sum\n\t}\n\treturn sum - sum/discountPart\n}\n",
+		"store.go":    "package shop\n\nfunc Save(c *Cart) error {\n\treturn write(c)\n}\n",
+	}
+)
+
+// secondRound is the page after the session answered three comments.
+func secondRound(t *testing.T) *liveAgent {
+	t.Helper()
+	a := follow(t, gitWorkspace(t, cartFiles, nil))
+	a.start()
+	a.report("UserPromptSubmit", "prompt", "Count how many of each item are in the cart, and take 10% off large orders")
+	for _, path := range []string{"cart.go", "price.go", "store.go", "cart_test.go"} {
+		a.edit(path, cartFirst[path])
+	}
+	a.report("Stop", "last_assistant_message", "Items have a count now, and orders over 50 get 10% off.")
+	a.page()
+	tm, _ := reviewTerminal(t, a.d)
+	tm.feed([]byte("\x1b[?2004h"))
+	a.commentAt("price.go", "sum > 5000", "Name these numbers")
+	a.commentAt("store.go", "saving", "Do not log what people buy")
+	a.commentAt("cart.go", "i.Count == 0", "What if it is negative?")
+	a.sendAll()
+	for _, path := range []string{"price.go", "discount.go", "store.go"} {
+		a.edit(path, cartSecond[path])
+	}
+	a.report("Stop", "last_assistant_message", "The discount has names now, in discount.go, and nothing is logged.")
+	a.read()
+	backToPage(t, a.d)
+	return a
+}
+
+func secondRoundPage(t *testing.T) *State {
+	s := secondRound(t).d.State()
+	s.terms.open = false
+	return s
+}
+
+// secondRoundDiff is the diff at the comment whose place changed.
+func secondRoundDiff(t *testing.T) *State {
+	a := secondRound(t)
+	clickTarget(t, a.d, changeCommentPrefix+"0")
+	waitReview(t, a.d, "price.go")
+	return a.d.State()
+}
+
+// The page of a second round reads at every width, and by keyboard.
+func TestSecondRoundPage(t *testing.T) {
+	t.Parallel()
+	a := secondRound(t)
+	s := a.d.State()
+	a.wantAnswers("price.go:6–8 changed\ncart.go:6–8 nothing changed here\nstore.go gone")
+	if got := rowsInOrder(s.reviewPageOf("a")); !strings.HasPrefix(got, "Your comments: Look at: ") && !strings.HasPrefix(got, "Your comments: New: discount.go price.go") {
+		t.Fatalf("the page has %s", got)
+	}
+	s.setTool(toolFiles, false)
+	s.setTool(toolAgents, false)
+	for _, w := range []int{50, 80, 200} {
+		a.d.Resize(w, 45)
+		a.d.Frame()
+		for _, want := range []string{"cart.go:6", "nothing changed", "changed", "gone", "◆ 1 new", " new"} {
+			wantIn(t, a.d, want)
+		}
+	}
+	a.d.Send(key(flatte.KeyHome))
+	cl := s.reviewPageOf("a")
+	cl.selectComment(cl.noted[0])
+	a.d.Send(key(flatte.KeyEnter))
+	dv := waitReview(t, a.d, "price.go")
+	if dv.remark != cl.noted[0] {
+		t.Fatalf("Enter shows %q", dv.remark)
+	}
+	a.d.Send(key(flatte.KeyBackspace))
+	if cl.sent != 2 || !strings.HasPrefix(s.notice, "Comment done") {
+		t.Fatalf("%d comments left: %q", cl.sent, s.notice)
+	}
+}
+
+// While the agent works a file it adds goes after the others, and the rows in
+// view stay in view as others above them grow.
+func TestThePageDoesNotJumpWhileTheAgentWorks(t *testing.T) {
+	t.Parallel()
+	a := inFirstRound(t)
+	s := a.d.State()
+	for _, n := range strings.Split("fghijklmnopqrstuvwxyz", "") {
+		a.edit(n+".go", "package a\n\nvar "+n+" = 1\n")
+	}
+	a.report("Stop")
+	a.d.Resize(170, 24)
+	a.report("UserPromptSubmit", "prompt", "Go on")
+	cl := a.read()
+	a.d.Frame()
+	cl.scroll.at = 30
+	a.d.Frame()
+	at := func(text string) int { _, y := textAt(t, a.d, text); return y }
+	was := at("+ var t")
+	a.edit("e.go", "package a\n\nvar e = 1\n")
+	a.edit("g.go", "package a\n\nvar g = 1\nvar gg = 2\nvar ggg = 3\n")
+	a.wantLeft("2 new since your last request, 25 left from before")
+	a.d.Frame()
+	if now := at("+ var t"); now != was {
+		t.Fatalf("the row went from line %d to %d\n%s", was, now, frameText(a.d.Frame()))
+	}
+	if got := rowsInOrder(cl); !strings.HasPrefix(got, "f.go g.go h.go") || !strings.Contains(got, "z.go e.go Docs:") {
+		t.Fatalf("while it works: %s", got)
+	}
+	if s.reviewPageOf("a") != cl {
+		t.Fatal("another page")
 	}
 }

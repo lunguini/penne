@@ -519,14 +519,16 @@ func (s *State) answerRow(id string, c *restore.Comment, place, first string, se
 	}
 	short := row
 	short.Title = place[strings.LastIndexAny(place, `/\`)+1:]
-	return layout.Fit{Preferred: row.Layout(), Measure: row.Natural(), Fallback: short.Layout()}
+	bare := short // what became of it is the row's news: the tooltip has the words
+	bare.Detail = ""
+	return layout.Fit{Preferred: row.Layout(), Measure: row.Natural(), Fallback: layout.Fit{Preferred: short.Layout(), Measure: short.Natural(), Fallback: bare.Layout()}}
 }
 
 // sendButton is the page heading's way to the comments: to send those not
-// sent yet, else to where they are listed. nil: there are none.
+// sent yet, else to where they are listed. nil: there is no need.
 func (s *State) sendButton(v paneView, cl *changeList, like layout.Button) layout.Node {
 	all, unsent := s.commentCount(cl.reviewID())
-	if all == 0 && s.messageOf(cl.reviewID()) == nil {
+	if all == cl.sent && s.messageOf(cl.reviewID()) == nil { // none, or they are the page's first rows
 		return nil
 	}
 	like.ID, like.Label = v.id(idChangesSend), strconv.Itoa(all)+pluralWord(all, " comment", " comments")

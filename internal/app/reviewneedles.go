@@ -821,6 +821,9 @@ func (s *State) keepPagePlace(cl *changeList, fn func()) {
 	}
 	_, content := s.glideLines(idChangesView, idChangesContent)
 	per := max((content-above)/float64(max(cl.lineOf(len(cl.items)), 1)), 1)
+	if s.line <= 0 {
+		per = 1 // a terminal's rows are its lines
+	}
 	at := first + sort.Search(len(cl.items)-first, func(i int) bool { return above+float64(cl.lineOf(first+i))*per >= cl.scroll.at })
 	for at = min(at, len(cl.items)-1); !cl.items[at].isFile(); at-- { // the first file is one
 	}
