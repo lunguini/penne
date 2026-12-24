@@ -286,9 +286,15 @@ func (s *State) branchMove(n int) {
 
 func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	b := &s.branches
-	if b.confirming != nil || b.busy != nil {
+	if b.confirming != nil {
 		if k.Key == flatte.KeyEscape && b.busy == nil {
 			b.confirming = nil
+		}
+		return
+	}
+	if b.busy != nil {
+		if k.Key == flatte.KeyEscape {
+			s.closeBranches()
 		}
 		return
 	}
