@@ -26,6 +26,7 @@ const (
 	idCommitPane          = "commit.pane"
 	idCommitView          = "commit.view"
 	idCommitContent       = "commit.content"
+	idCommitRows          = "commit.rows" // the files alone, without a message under them
 	idCommitMessage       = "commit.message"
 	idCommitAmend         = "commit.amend"
 	idCommitButton        = "commit.commit"
@@ -46,25 +47,26 @@ const (
 
 // commitState is the Commit pane.
 type commitState struct {
-	work     vcs.WorkTree
-	loaded   bool
-	reading  bool   // a read of the work tree is out (the status tick lets it land)
-	noRepo   bool   // the workspace is in no repository
-	busy     string // what git is doing for the pane ("": nothing)
-	err      string // what the last of it said, when it failed
-	rows     []commitRow
-	list     flatui.List
-	folded   map[vcs.Area]bool
-	scroll   glide
-	msg      flatui.Textarea
-	typing   bool          // the message has the keyboard
-	amend    flatui.Toggle // the Amend checkbox
-	amended  string        // the message Amend filled in (unticking takes it out again)
-	history  []string
-	histOpen bool
-	hist     listScroll
-	naming   nameTyping // a row's name being typed in the list
-	stashes  []vcs.Stash
+	work         vcs.WorkTree
+	loaded       bool
+	reading      bool   // a read of the work tree is out (the status tick lets it land)
+	noRepo       bool   // the workspace is in no repository
+	busy         string // what git is doing for the pane ("": nothing)
+	err          string // what the last of it said, when it failed
+	rows         []commitRow
+	list         flatui.List
+	folded       map[vcs.Area]bool
+	scroll       glide
+	msg          flatui.Textarea
+	typing       bool          // the message has the keyboard
+	messageShown bool          // it was scrolled into view for that (showCommitMessage)
+	amend        flatui.Toggle // the Amend checkbox
+	amended      string        // the message Amend filled in (unticking takes it out again)
+	history      []string
+	histOpen     bool
+	hist         listScroll
+	naming       nameTyping // a row's name being typed in the list
+	stashes      []vcs.Stash
 	// toConflict opens the first conflict's merge view once the work tree
 	// is read (a merge, rebase or stash that stopped for conflicts).
 	toConflict bool
@@ -693,7 +695,7 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		if s.shortcut(k, fx) {
 			return true
 		}
-		c.list.SetHeight(s.measureList(len(c.rows), idCommitView, idCommitContent).page())
+		c.list.SetHeight(s.measureList(len(c.rows), idCommitView, idCommitRows).page())
 		c.list.Label = c.rowLabel
 		if !c.list.Handle(idCommitView, k) {
 			return false
@@ -740,8 +742,25 @@ func (s *State) typingArea() (string, *flatui.Textarea) {
 // revealCommitRow scrolls the list to its selected row.
 func (s *State) revealCommitRow() {
 	c := &s.commit
-	view, content := s.glideLines(idCommitView, idCommitContent)
+	view, content := s.glideLines(idCommitView, idCommitRows)
 	c.scroll.at = revealRow(c.scroll.at, c.list.Cursor(), len(c.rows), view, content, s.line <= 0)
+}
+
+// showCommitMessage scrolls the message into view when it takes the keyboard
+// in a pane too low for it, where it is under the list.
+func (s *State) showCommitMessage() {
+	c := &s.commit
+	if !c.typing {
+		c.messageShown = false
+		return
+	}
+	if _, low := s.commitRoom(); !low || c.messageShown {
+		return
+	}
+	view, content := s.glideLines(idCommitView, idCommitContent)
+	if _, files := s.glideLines(idCommitView, idCommitRows); view > 0 { // from its first line
+		c.scroll.at, c.messageShown = max(min(files, content-view), 0), true
+	}
 }
 
 // commitMouse handles a press on the Commit pane.

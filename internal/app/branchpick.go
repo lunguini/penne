@@ -100,9 +100,9 @@ func (s *State) refPickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case flatte.KeyEnter:
 		s.chooseRef(fx)
 	default:
-		if n, ok := listStep(k, refPickRows); ok {
+		if n, ok := listStep(k, s.popoverRows(refPickRows, 2)); ok {
 			p.move(n, len(p.hits))
-			p.reveal(p.cursor, refPickRows)
+			p.reveal(p.cursor, s.popoverRows(refPickRows, 2))
 			return
 		}
 		s.inputEvent(k, fx)
@@ -126,7 +126,7 @@ func (s *State) chooseRef(fx flatte.Effects[State]) {
 func (s *State) refPickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	p := &s.refPick
 	switch {
-	case p.wheel(m, len(p.hits), refPickRows):
+	case p.wheel(m, len(p.hits), s.popoverRows(refPickRows, 2)):
 	case m.Target == idRefPickQuery:
 		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:
@@ -150,7 +150,7 @@ func (s *State) refPickPanel(frameW int, g bool, _ *theme.Palette) layout.Node {
 		in.Placeholder, now = "Compare "+branchReviewName(cl.branch.id)+" with", cl.branch.got.Base
 	}
 	var rows []kit.ListRow
-	for i := p.top; i < min(p.top+refPickRows, len(p.hits)); i++ {
+	for i := p.top; i < min(p.top+s.popoverRows(refPickRows, 2), len(p.hits)); i++ {
 		at := p.hits[i].Index
 		row := kit.ListRow{ID: refPickPrefix + strconv.Itoa(i), Icon: layout.IconBranch, Title: p.names[at], Selected: i == p.cursor, Active: true}
 		if strings.HasPrefix(p.refs[at], refsRemote) {

@@ -288,15 +288,14 @@ func pickBar(v paneView, id, text, tip string, buttons []pickButton, g bool) lay
 	if g {
 		h = layout.BarSize()
 	}
-	kids := []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: text, Style: subtle, Truncate: true},
-	}
+	label := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: text, Style: subtle, Truncate: true}
+	var kids []layout.Node
 	for _, b := range buttons {
 		bt := diffBarTextButton(v.id(b.id), diffBarAction{id: b.id, label: b.label, tip: b.tip}, g).(layout.Button)
 		bt.Disabled = b.disabled
 		kids = append(kids, bt)
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: v.id(id), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	return barLines(g, layout.NodeBase{ID: v.id(id), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, label, leastText(text, subtle), kids...)
 }
 
 // stageBarClick runs a staging bar button.

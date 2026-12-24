@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,24 +49,35 @@ func symbolName(sym semdiff.Symbol) string {
 	return sym.Name
 }
 
-// kindWidth is the widest kind among syms, so their names line up.
-func kindWidth(syms []semdiff.Symbol) int {
-	w := 0
+// kindStyle is a declaration's kind as a change shows it.
+var kindStyle = layout.TextStyle{Color: layout.ColorAccent}
+
+// kindsOf are the kinds of syms, which each of their rows keeps the room
+// for, so that their names line up.
+func kindsOf(syms []semdiff.Symbol) []layout.Run {
+	var kinds []layout.Run
 	for _, sym := range syms {
-		w = max(w, len([]rune(sym.Kind)))
+		if r := (layout.Run{Text: sym.Kind, Style: kindStyle}); !slices.Contains(kinds, r) {
+			kinds = append(kinds, r)
+		}
 	}
-	return w
+	return kinds
+}
+
+// signLabel is a row's sign, all of them as wide as the widest.
+func signLabel(sign string, style layout.TextStyle) layout.Node {
+	return layout.Label{Text: sign, Style: style, Reserve: []layout.Run{{Text: "→"}, {Text: "≈"}, {Text: "Δ"}}}
 }
 
 // symbolRow is one changed declaration: sign, kind, name, what happened.
-func symbolRow(id string, sym semdiff.Symbol, kindW, padLeft int, dc diffColors) layout.Node {
+func symbolRow(id string, sym semdiff.Symbol, kinds []layout.Run, padLeft int, dc diffColors) layout.Node {
 	sign, word, style := symbolMark(sym.What, dc)
 	return layout.Row{
 		NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.RowSize(), PadLeft: padLeft, PadRight: 1, Gap: 1, Box: layout.Box{Round: true, Interactive: true}},
 		Align:    layout.AlignCenter,
 		Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(1)}, Text: sign, Style: style},
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(kindW)}, Text: sym.Kind, Style: layout.TextStyle{Color: layout.ColorAccent}},
+			signLabel(sign, style),
+			layout.Label{Text: sym.Kind, Style: kindStyle, Reserve: kinds},
 			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: symbolName(sym), Truncate: true},
 			layout.Label{Text: word, Style: style},
 		},
@@ -78,8 +90,8 @@ func configSymbolRow(id string, change configChange, padLeft int, dc diffColors)
 		NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.RowSize(), PadLeft: padLeft, PadRight: 1, Gap: 1, Box: layout.Box{Round: true, Interactive: true}},
 		Align:    layout.AlignCenter,
 		Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(1)}, Text: sign, Style: style},
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(len(change.symbol.Kind))}, Text: change.symbol.Kind, Style: layout.TextStyle{Color: layout.ColorAccent}},
+			signLabel(sign, style),
+			layout.Label{Text: change.symbol.Kind, Style: kindStyle},
 			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: configChangeText(change), Truncate: true},
 		},
 	}
@@ -141,13 +153,13 @@ func (s *State) diffOverviewAt(v paneView, dv *diffView, g bool, p *theme.Palett
 		syms[i] = item.symbol
 	}
 	dc := diffColorsOf(p)
-	kindW := kindWidth(syms)
+	kinds := kindsOf(syms)
 	rows := make([]layout.Node, 0, len(shown)+1)
 	for i, item := range shown {
 		if isConfigPath(dv.path) {
 			rows = append(rows, configSymbolRow(v.id(diffOverviewRowPrefix)+strconv.Itoa(i), dv.configChanges[i], 1, dc))
 		} else {
-			rows = append(rows, symbolRow(v.id(diffOverviewRowPrefix)+strconv.Itoa(i), item.symbol, kindW, 1, dc))
+			rows = append(rows, symbolRow(v.id(diffOverviewRowPrefix)+strconv.Itoa(i), item.symbol, kinds, 1, dc))
 		}
 	}
 	if more := len(items) - len(shown); more > 0 {

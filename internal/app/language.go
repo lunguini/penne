@@ -108,7 +108,7 @@ func (s *State) openLanguage() {
 			break
 		}
 	}
-	q.top = max(q.cursor-languageRows+1, 0)
+	q.top = max(q.cursor-s.popoverRows(languageRows, 2)+1, 0)
 	s.language = q
 }
 
@@ -137,7 +137,7 @@ func (s *State) openLanguageForExt(ext, anchor string) {
 			}
 		}
 	}
-	q.top = max(q.cursor-languageRows+1, 0)
+	q.top = max(q.cursor-s.popoverRows(languageRows, 2)+1, 0)
 	s.language = q
 }
 
@@ -161,17 +161,17 @@ func (s *State) languageKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Key == flatte.KeyEnter:
 		s.chooseLanguage(false, fx)
 	default:
-		if n, ok := listStep(k, languageRows); ok {
-			q.move(n)
+		if n, ok := listStep(k, s.popoverRows(languageRows, 2)); ok {
+			q.move(n, s.popoverRows(languageRows, 2))
 			return
 		}
 		s.inputEvent(k, fx)
 	}
 }
 
-func (q *languagePicker) move(n int) {
+func (q *languagePicker) move(n, rows int) {
 	q.listScroll.move(n, len(q.hits))
-	q.reveal(q.cursor, languageRows)
+	q.reveal(q.cursor, rows)
 }
 
 func (s *State) chooseLanguage(always bool, fx flatte.Effects[State]) {
@@ -291,7 +291,7 @@ func (s *State) setFileLanguage(f *openFile, lang string, fx flatte.Effects[Stat
 func (s *State) languageMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	q := &s.language
 	switch {
-	case q.wheel(m, len(q.hits), languageRows):
+	case q.wheel(m, len(q.hits), s.popoverRows(languageRows, 2)):
 	case m.Target == idLanguageQuery:
 		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:
@@ -323,7 +323,7 @@ func (s *State) languagePanel(frameW int, g bool, _ *theme.Palette) layout.Node 
 	in.Placeholder, in.W = "Filter languages", layout.Grow(1)
 	current, source := s.languageFor(q.path)
 	var rows []kit.ListRow
-	for i := q.top; i < min(q.top+languageRows, len(q.hits)); i++ {
+	for i := q.top; i < min(q.top+s.popoverRows(languageRows, 2), len(q.hits)); i++ {
 		item := q.items[q.hits[i].Index]
 		row := kit.ListRow{ID: languageRowPrefix + strconv.Itoa(i), Title: item.label, Selected: i == q.cursor, Glyph: " "}
 		switch item.name {

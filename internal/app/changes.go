@@ -609,7 +609,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		headKids[0] = layout.Fit{Preferred: summary, Measure: layout.Label{Text: summary.Text}, Fallback: short}
 	}
 	if left := s.reviewLeft(cl); left != "" {
-		headKids = append(headKids, layout.Label{NodeBase: layout.NodeBase{Tooltip: cl.leftTip(left)}, Text: left})
+		headKids = append(headKids, layout.Label{NodeBase: layout.NodeBase{Tooltip: cl.leftTip(left)}, Text: left, Truncate: true})
 	}
 	if send := s.sendButton(v, cl, refresh); send != nil {
 		headKids = append(headKids, send)
@@ -619,7 +619,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		cleanup.ID, cleanup.Label, cleanup.Tooltip = v.id(idChangesCleanup), "Clean Up Worktree…", "The session has finished: remove its worktree (its branch stays)"
 		headKids = append(headKids, cleanup)
 	}
-	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 2, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: append(headKids, refresh)}
+	head := barLines(g, layout.NodeBase{H: h, PadLeft: 2, PadRight: 1, Gap: 1}, headKids[0], leastText(summary.Text, subtle), append(headKids[1:], refresh)...)
 	dc := diffColorsOf(p)
 	focused := v.focused()
 	var rows []layout.Node
@@ -665,6 +665,10 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	if brief := s.briefNode(v, cl, g); brief != nil {
 		rows = append([]layout.Node{brief}, rows...)
 	}
+	foot := s.changesFooter(cl, g, dc)
+	if g && foot != nil && s.frameH < 28 { // a low window's list needs its room: it ends the list
+		rows, foot = append(rows, foot), nil
+	}
 	kids := []layout.Node{
 		head, hrule(g),
 		s.scrolled(layout.Scroll{
@@ -672,7 +676,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 			Child:    layout.Col{NodeBase: layout.NodeBase{ID: v.id(idChangesContent), W: layout.Grow(1), PanePadding: true}, Children: rows}, // inset like the file tree
 		}, cl.scroll),
 	}
-	if foot := s.changesFooter(cl, g, dc); foot != nil {
+	if foot != nil {
 		kids = append(kids, hrule(g), foot)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
@@ -708,6 +712,6 @@ func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColor
 		ID: id, Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused,
 		Trailing: append(state, layout.Label{Runs: counts}),
 	}.Layout().(layout.Row)
-	row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
+	row.Children = append([]layout.Node{statusLetter(string(rune(r.Status)), mark)}, row.Children...)
 	return row
 }

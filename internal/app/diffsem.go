@@ -544,9 +544,9 @@ func (q *symbolPicker) rank() {
 	q.cursor, q.top = 0, 0
 }
 
-func (q *symbolPicker) move(n int) {
+func (q *symbolPicker) move(n, rows int) {
 	q.listScroll.move(n, len(q.hits))
-	q.reveal(q.cursor, diffSymbolRows)
+	q.reveal(q.cursor, rows)
 }
 
 func (s *State) openDiffSymbols(dv *diffView) {
@@ -578,8 +578,8 @@ func (s *State) closeDiffSymbols(dv *diffView) {
 }
 
 func (s *State) diffSymbolsKey(dv *diffView, k flatte.KeyEvent, fx flatte.Effects[State]) {
-	if n, ok := listStep(k, diffSymbolRows); ok {
-		dv.symbols.move(n)
+	if n, ok := listStep(k, s.popoverRows(diffSymbolRows, 2)); ok {
+		dv.symbols.move(n, s.popoverRows(diffSymbolRows, 2))
 		return
 	}
 	switch k.Key {
@@ -601,7 +601,7 @@ func (s *State) diffSymbolsOpen() bool {
 func (s *State) diffSymbolsMouse(dv *diffView, m flatte.MouseEvent, fx flatte.Effects[State]) {
 	q := &dv.symbols
 	switch {
-	case q.wheel(m, len(q.hits), diffSymbolRows):
+	case q.wheel(m, len(q.hits), s.popoverRows(diffSymbolRows, 2)):
 	case m.Target == s.id(idDiffSymbolsQuery):
 		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:
@@ -645,7 +645,7 @@ func (s *State) diffSymbolsPanel(frameW int, g bool, _ *theme.Palette, dv *diffV
 	}
 	in.Placeholder, in.W = placeholder, layout.Grow(1)
 	var rows []kit.ListRow
-	end := min(q.top+diffSymbolRows, len(q.hits))
+	end := min(q.top+s.popoverRows(diffSymbolRows, 2), len(q.hits))
 	for i := q.top; i < end; i++ {
 		item := q.items[q.hits[i].Index]
 		rows = append(rows, kit.ListRow{ID: s.id(diffSymbolRowPrefix) + strconv.Itoa(i), Title: item.label, Selected: i == q.cursor, Active: true,

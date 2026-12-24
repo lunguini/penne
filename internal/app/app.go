@@ -628,6 +628,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.releaseTabs("")
 		s.settings.choice.Close() // its side-by-side or pop-up form may change
 		s.frameW, s.frameH = e.Width, e.Height
+		if q := &s.quick; q.open {
+			q.shown = s.quickRoom()
+			q.reveal(q.cursor, q.rows())
+		}
 		s.wrapWaiting()
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
@@ -770,6 +774,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	s.clampPanes()
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
+	s.showCommitMessage()
 	s.measureOutline()
 	s.measureProblems()
 	s.measureGitLog()

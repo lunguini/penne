@@ -88,6 +88,7 @@ type quickOpen struct {
 	message    string
 	rankedQ    string        // the query entries were ranked for
 	server     serverSymbols // the language servers' answer to '#' (quickopen_wsymbols.go)
+	shown      int           // how many results the frame has room for (rows)
 	listScroll               // cursor: an index into entries; top: the first shown
 }
 
@@ -167,6 +168,57 @@ type quickRank struct {
 	message string
 }
 
+// rows is how many results show at once (0 shown: not said yet).
+func (q *quickOpen) rows() int {
+	if q.shown > 0 {
+		return q.shown
+	}
+	return quickRows
+}
+
+// quickRoom is how many results the launcher has room for in the frame, beside
+// its field, its footer and the sections' captions.
+func (s *State) quickRoom() int { return s.popoverRows(quickRows, 4) }
+
+// quickSpan are the results drawn: those from the list's top, less at its end
+// when a low window has no room for the captions between them too, and moved
+// down so that the picked one is among them.
+func (s *State) quickSpan(g bool) (top, end int) {
+	q := &s.quick
+	top, end = q.top, min(q.top+q.rows(), len(q.entries))
+	if !g || s.line <= 0 {
+		return top, end
+	}
+	size := s.design().Size
+	room := float64(s.frameH)*s.line - TitleBarPoints - size.Control - 2*size.MenuInset
+	if q.footer() != "" { // two lines of it
+		room -= 2*size.Control + 2*size.MenuInset
+	}
+	fits := func(from int) int {
+		left := room
+		for i := from; i < end; i++ {
+			switch {
+			case q.entries[i].group == "":
+			case i == from:
+				left -= size.Row
+			case q.entries[i].group != q.entries[i-1].group:
+				left -= size.Bar
+			}
+			if left -= size.MenuRow; left < 0 {
+				return max(i, from+1)
+			}
+		}
+		return end
+	}
+	picked := q.cursor >= top && q.cursor < end
+	last := fits(top)
+	for picked && last <= q.cursor {
+		top++
+		last = fits(top)
+	}
+	return top, last
+}
+
 // filesOnly reports the launcher as a list of files to choose one from.
 func (q *quickOpen) filesOnly() bool { return q.places != nil || q.compared != "" }
 
@@ -185,7 +237,7 @@ func (s *State) openQuickMode(mode quickMode) {
 	s.closeOverlay()
 	q := &s.quick
 	q.generation++
-	q.open = true
+	q.open, q.shown = true, s.quickRoom()
 	q.stale, q.pending = false, false
 	q.query = flatui.TextField{}
 	q.query.InsertText(quickPrefixes[mode])
@@ -498,8 +550,8 @@ func setQuickResults(q *quickOpen, result quickRank, query, selected string, cur
 			}
 		}
 	}
-	q.top = min(max(top, 0), max(len(result.entries)-quickRows, 0))
-	q.reveal(q.cursor, quickRows)
+	q.top = min(max(top, 0), max(len(result.entries)-q.rows(), 0))
+	q.reveal(q.cursor, q.rows())
 }
 
 // freshQuick makes results match the query before an action when Enter
@@ -541,7 +593,7 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case primaryLetter(k, 'p'):
 		s.moveQuick(1) // ⌘P again steps down, as in other editors
 	default:
-		if n, ok := listStep(k, quickRows); ok {
+		if n, ok := listStep(k, q.rows()); ok {
 			s.moveQuick(n)
 			return
 		}
@@ -586,7 +638,7 @@ func (q *quickOpen) move(n int) {
 		return
 	}
 	q.listScroll.move(n, len(q.entries))
-	q.reveal(q.cursor, quickRows)
+	q.reveal(q.cursor, q.rows())
 	q.rememberPendingSelection()
 }
 
@@ -772,7 +824,7 @@ func (s *State) openAgentAction(id string, fx flatte.Effects[State]) {
 func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	q := &s.quick
 	switch {
-	case q.wheel(m, len(q.entries), quickRows):
+	case q.wheel(m, len(q.entries), q.rows()):
 		q.rememberPendingSelection()
 	case m.Button != flatte.MouseLeft:
 	case strings.HasPrefix(m.Target, quickRowPrefix):
@@ -801,9 +853,9 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	}
 	in.W = layout.Grow(1)
 
-	end := min(q.top+quickRows, len(q.entries))
-	rows := make([]kit.ListRow, 0, max(end-q.top, 0))
-	for i := q.top; i < end; i++ {
+	top, end := s.quickSpan(g)
+	rows := make([]kit.ListRow, 0, max(end-top, 0))
+	for i := top; i < end; i++ {
 		row := s.quickEntryRow(i, q.entries[i], i == q.cursor, g)
 		row.Group = q.entries[i].group
 		rows = append(rows, row)

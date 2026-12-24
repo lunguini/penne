@@ -206,14 +206,21 @@ func (s *State) waitingChanged() {
 }
 
 // waitingTextCols is how many columns a request's lines are wrapped to: the
-// panel's, less its insets, a line's mark and the scroll bar.
-func waitingTextCols(frameW int) int { return max(min(waitingColumns, frameW-8)-8, 12) }
+// panel's, less its insets, a line's mark and the scroll bar, which are wider
+// in a window.
+func waitingTextCols(frameW int, g bool) int {
+	insets := 8
+	if g {
+		insets = 13
+	}
+	return max(min(waitingColumns, frameW-8)-insets, 12)
+}
 
 // wrapWaiting wraps the request's lines to the frame: none is cut, however
 // long.
 func (s *State) wrapWaiting() {
 	p := &s.waiting
-	cols := waitingTextCols(s.frameW)
+	cols := waitingTextCols(s.frameW, s.line > 0)
 	if !p.open || p.req == nil || p.cols == cols {
 		return
 	}

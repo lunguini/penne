@@ -356,7 +356,7 @@ func TestLongRequestIsReadToItsEnd(t *testing.T) {
 		var all strings.Builder
 		for _, r := range w.d.State().waiting.rows {
 			all.WriteString(r.Text)
-			if n := ansi.StringWidth(r.Text); n > waitingTextCols(width) {
+			if n := ansi.StringWidth(r.Text); n > waitingTextCols(width, false) {
 				t.Fatalf("a row of %d columns", n)
 			}
 		}

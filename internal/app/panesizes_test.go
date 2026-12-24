@@ -50,6 +50,8 @@ func saveState(t *testing.T, dir, root string, w restore.Workspace) {
 func inWindow(d *flatest.Driver[State]) {
 	d.Send(flatte.LayoutEvent{Rects: d.State().rects, Line: 17})
 	d.Frame()
+	// A frame that a line height changes is measured again, in cells.
+	Handle(d.State(), flatte.LayoutEvent{Rects: d.State().rects, Line: 17}, flatte.Effects[State]{})
 }
 
 // A drag is kept when it ends, not at the next autosave; the size comes
