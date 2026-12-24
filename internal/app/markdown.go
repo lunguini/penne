@@ -194,14 +194,14 @@ func (s *State) breaks(d *editor.View, sels []editor.Sel) []editor.Replacement {
 	if live {
 		s.parseSmall(f) // the item lines as typed so far
 	}
-	rules := syntax.Indent{}
-	if s.smartIndent() {
-		rules = syntax.IndentFor(f.lang)
-	}
 	doc := d.Text()
 	unit := func(base string) string { return s.indentUnit(d, base) }
 	own := make([]editor.Replacement, len(sels))
 	for k, sel := range sels {
+		rules := syntax.Indent{}
+		if s.smartIndent() {
+			rules = syntax.IndentFor(f.langAt(sel.Cursor))
+		}
 		own[k] = s.breakAt(f, doc, sel, rules, unit)
 		if !live {
 			continue

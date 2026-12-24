@@ -1,0 +1,22 @@
+---
+import Layout from '../Layout.astro'
+interface Props { title: string }
+const { title } = Astro.props
+---
+<!-- The page -->
+<Layout title={title} {...rest}>
+  <ul class="list">
+    {items.map((item) => (
+      <li class={item.kind}>{item.name}</li>
+    ))}
+  </ul>
+</Layout>
+
+<script>
+  const el: HTMLElement = document.body
+</script>
+
+<style lang="less">
+  @gap: 4px;
+  .list { margin: @gap; }
+</style>

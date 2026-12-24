@@ -98,6 +98,12 @@ const (
 	mUnfold               = "edit.unfold"
 	mFoldAll              = "edit.foldAll"
 	mUnfoldAll            = "edit.unfoldAll"
+	mFoldTree             = "edit.foldRecursively"
+	mUnfoldTree           = "edit.unfoldRecursively"
+	mFoldLevel1           = "edit.foldLevel1"
+	mFoldLevel2           = "edit.foldLevel2"
+	mFoldLevel3           = "edit.foldLevel3"
+	mFoldLevel4           = "edit.foldLevel4"
 	mCopyPath             = "edit.copyPath"
 	mToggleFiles          = "view.files"
 	mToggleAgents         = "view.agents"
@@ -345,6 +351,12 @@ var commands = []command{
 	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
 	{id: mFoldAll, label: "Fold All", scope: inEditor},
 	{id: mUnfoldAll, label: "Unfold All", scope: inEditor},
+	{id: mFoldTree, label: "Fold Recursively", scope: inEditor},
+	{id: mUnfoldTree, label: "Unfold Recursively", scope: inEditor},
+	{id: mFoldLevel1, label: "Fold to Level 1", scope: inEditor},
+	{id: mFoldLevel2, label: "Fold to Level 2", scope: inEditor},
+	{id: mFoldLevel3, label: "Fold to Level 3", scope: inEditor},
+	{id: mFoldLevel4, label: "Fold to Level 4", scope: inEditor},
 	{id: mCopyPath, label: "Copy Path"},
 
 	{id: mToggleFiles, label: "Files", keys: []string{"cmd+shift+e", "ctrl+alt+e"}},
@@ -647,6 +659,12 @@ var presets = []preset{
 		mStartLineBefore:   {"cmd+shift+enter", "ctrl+shift+enter"},
 		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
+		mFoldTree:          {"cmd+k cmd+[", "ctrl+k ctrl+["},
+		mUnfoldTree:        {"cmd+k cmd+]", "ctrl+k ctrl+]"},
+		mFoldLevel1:        {"cmd+k cmd+1", "ctrl+k ctrl+1"},
+		mFoldLevel2:        {"cmd+k cmd+2", "ctrl+k ctrl+2"},
+		mFoldLevel3:        {"cmd+k cmd+3", "ctrl+k ctrl+3"},
+		mFoldLevel4:        {"cmd+k cmd+4", "ctrl+k ctrl+4"},
 	}, terminal: map[string][]string{
 		mTerminalFocus: {"ctrl+alt+x"}, // F4 is the next result, and a terminal has no ⌃`
 	}},

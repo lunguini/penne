@@ -15,7 +15,7 @@ import (
 // call's arguments) counts as the node it belongs to. ok is false when
 // the language does not parse here or nothing ends at end.
 func PostfixExpression(lang, source string, end buffer.Pos) (Span, bool) {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, end)
 	defer s.release()
 	if s.root == nil || end.Col == 0 || end.Line >= len(s.lines) || end.Col > len(s.line(end.Line)) {
 		return Span{}, false

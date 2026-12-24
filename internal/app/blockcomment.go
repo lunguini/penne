@@ -16,12 +16,14 @@ import (
 // comments is not told apart.
 func (s *State) toggleBlockComment(fx flatte.Effects[State]) {
 	f := s.currentFile()
-	open, close, ok := s.blockComment(f.lang)
+	d := f.doc
+	at, _, _ := d.Selection() // a selection's start says whose comment it gets
+	lang := f.langAt(at)
+	open, close, ok := s.blockComment(lang)
 	if !ok {
-		s.notice = "No block comment syntax for " + f.lang + "."
+		s.notice = "No block comment syntax for " + lang + "."
 		return
 	}
-	d := f.doc
 	if sels, _ := d.Sels(); len(sels) == 1 {
 		from, to := sels[0].Range()
 		if cfrom, cto, wrapped := commentHolding(d, from, to, open, close); wrapped {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/treeparse"
 )
 
@@ -43,17 +44,43 @@ func Prev(lang, source string, r Span) (Span, bool) {
 
 // Stepper steps selections through one source, each over the same parse;
 // Close releases it.
-type Stepper struct{ s *steps }
+type Stepper struct {
+	s      *steps
+	nested syntax.Structure // the ranges in other languages, each with steps of its own
+	inner  map[syntax.Nested]*steps
+}
 
-func NewStepper(lang, source string) *Stepper { return &Stepper{newSteps(lang, source)} }
+func NewStepper(lang, source string) *Stepper {
+	st := &Stepper{s: newSteps(lang, source)}
+	st.nested = syntax.NestedIn(lang, st.s.lines)
+	return st
+}
 
-func (st *Stepper) Close() { st.s.release() }
+func (st *Stepper) Close() {
+	st.s.release()
+	for _, s := range st.inner {
+		s.release()
+	}
+}
 
 // Next is the package's Next.
-func (st *Stepper) Next(r Span) (Span, bool) { return st.s.around(r) }
+func (st *Stepper) Next(r Span) (Span, bool) {
+	best, found := st.s.around(r)
+	if in := st.nestedSteps(r); in != nil {
+		if span, ok := in.around(r); ok && (!found || in.width(span) < in.width(best)) {
+			return span, true
+		}
+	}
+	return best, found
+}
 
 // Prev is the package's Prev.
-func (st *Stepper) Prev(r Span) (Span, bool) { return st.s.within(r) }
+func (st *Stepper) Prev(r Span) (Span, bool) {
+	if in := st.nestedSteps(r); in != nil {
+		return in.within(r)
+	}
+	return st.s.within(r)
+}
 
 // steps is one source as a selection steps through it: its lines, and its
 // tree when the language parses it (nil otherwise).
@@ -66,11 +93,8 @@ type steps struct {
 }
 
 func newSteps(lang, source string) *steps {
-	s := &steps{lines: strings.Split(source, "\n")}
-	s.starts = make([]int, len(s.lines)+1)
-	for i, line := range s.lines {
-		s.starts[i+1] = s.starts[i] + len(line) + 1
-	}
+	s := &steps{}
+	s.setLines(strings.Split(source, "\n"))
 	if len(source) > MaxBytes {
 		return s
 	}
@@ -81,6 +105,14 @@ func newSteps(lang, source string) *steps {
 		}
 	}
 	return s
+}
+
+func (s *steps) setLines(lines []string) {
+	s.lines = lines
+	s.starts = make([]int, len(lines)+1)
+	for i, line := range lines {
+		s.starts[i+1] = s.starts[i] + len(line) + 1
+	}
 }
 
 func (s *steps) release() {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 )
@@ -86,18 +88,24 @@ func TestFoldsHideLinesAndShowAPlaceholder(t *testing.T) {
 	if strings.Contains(frame, "fmt.Println") || strings.Contains(frame, "if true") {
 		t.Fatalf("the folded body shows:\n%s", frame)
 	}
-	if !strings.Contains(frame, "func Second") || strings.Contains(frame, "▾") {
-		t.Fatalf("the next function is hidden, or a chevron shows without the pointer:\n%s", frame)
+	if !strings.Contains(frame, "▾ func Second") || !strings.Contains(frame, "▾ import (") {
+		t.Fatalf("the ranges that fold have no arrows:\n%s", frame)
 	}
 
-	// The pointer over the gutter shows the foldable ranges' chevrons.
+	// As set, only the pointer over the gutter shows the arrows of what is
+	// not folded.
+	s.settings.cfg.Editor.FoldArrows = config.FoldArrowsHover
+	d.Send(flatte.MouseEvent{X: s.editorBody.X + 40, Y: s.editorBody.Y + 3, Action: flatte.MouseMotion})
+	if frame := frameText(d.Frame()); strings.Contains(frame, "▾ func") || !strings.Contains(frame, "▸ func First") {
+		t.Fatalf("arrows on hover, without the pointer:\n%s", frame)
+	}
 	gutter := s.gutterCols(f.doc.Lines())
 	d.Send(flatte.MouseEvent{X: s.editorBody.X + 1, Y: s.editorBody.Y + 3, Action: flatte.MouseMotion})
 	if frame := frameText(d.Frame()); !strings.Contains(frame, "▾ func Second") || !strings.Contains(frame, "▾ import (") {
 		t.Fatalf("no chevrons under the pointer:\n%s", frame)
 	}
 	d.Send(flatte.MouseEvent{X: s.editorBody.X + gutter + 5, Y: s.editorBody.Y + 3, Action: flatte.MouseMotion})
-	if frame := frameText(d.Frame()); strings.Contains(frame, "▾") {
+	if frame := frameText(d.Frame()); strings.Contains(frame, "▾ func") {
 		t.Fatalf("chevrons stay after the pointer left the gutter:\n%s", frame)
 	}
 
@@ -381,7 +389,135 @@ func TestFoldChevronSitsBesideADiagnostic(t *testing.T) {
 	if !strings.Contains(frame, "10●▸ func First() { ⋯") {
 		t.Fatalf("the folded line's dot and chevron:\n%s", frame)
 	}
-	if !strings.Contains(frame, "17 ● func Second()") {
-		t.Fatalf("a dot without a chevron moved:\n%s", frame)
+	if !strings.Contains(frame, "17●▾ func Second()") {
+		t.Fatalf("the open function's dot and chevron:\n%s", frame)
+	}
+}
+
+// Pointing at a folded line's "⋯" says how many lines it hides, and a
+// press on the count opens it too.
+func TestFoldMarkSaysHowManyLines(t *testing.T) {
+	t.Parallel()
+	d := foldApp(t, "main.go", foldFixture)
+	s := d.State()
+	f := s.currentFile()
+	foldAtCaret(d, 9)
+	x, y := s.editorBody.X+s.gutterCols(f.doc.Lines())+len("func First() { "), s.editorBody.Y+9
+	d.Send(flatte.MouseEvent{X: x, Y: y, Action: flatte.MouseMotion})
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "func First() { ⋯ 5 lines") {
+		t.Fatalf("no count under the pointer:\n%s", frame)
+	}
+	d.Send(flatte.MouseEvent{X: x + 4, Y: y, Action: flatte.MouseMotion})
+	d.Send(click(x+4, y))
+	d.Settle()
+	if f.doc.Folded(10) {
+		t.Fatalf("a press on the count did not unfold:\n%s", frameText(d.Frame()))
+	}
+	foldAtCaret(d, 9)
+	d.Send(flatte.MouseEvent{X: x, Y: y + 1, Action: flatte.MouseMotion})
+	if frame := frameText(d.Frame()); strings.Contains(frame, "5 lines") {
+		t.Fatalf("the count stays without the pointer:\n%s", frame)
+	}
+}
+
+func TestFoldRecursivelyAndToLevel(t *testing.T) {
+	t.Parallel()
+	d := foldApp(t, "main.go", foldFixture)
+	s := d.State()
+	f := s.currentFile()
+	send := func(id string) []int {
+		d.Send(flatte.MenuEvent{ID: id})
+		d.Settle()
+		var starts []int
+		for _, r := range f.doc.Folds() {
+			starts = append(starts, r.Start)
+		}
+		return starts
+	}
+	f.doc.SetCursor(buffer.Pos{Line: 9}, false)
+	if got := send(mFoldTree); !slices.Equal(got, []int{9, 11}) {
+		t.Fatalf("Fold Recursively: %v", got)
+	}
+	if got := send(mUnfoldTree); len(got) != 0 {
+		t.Fatalf("Unfold Recursively left %v", got)
+	}
+	if got := send(mFoldLevel2); !slices.Equal(got, []int{11}) {
+		t.Fatalf("Fold to Level 2: %v", got)
+	}
+	if got := send(mFoldLevel1); !slices.Equal(got, []int{2, 7, 9, 11, 16, 20}) {
+		t.Fatalf("Fold to Level 1: %v", got)
+	}
+	if got := send(mFoldLevel4); len(got) != 0 {
+		t.Fatalf("Fold to Level 4 folds %v", got)
+	}
+}
+
+// Whatever takes the caret into a fold opens it: a line, a place gone
+// back to, a problem.
+func TestJumpsOpenFolds(t *testing.T) {
+	t.Parallel()
+	d := foldApp(t, "main.go", foldFixture)
+	s := d.State()
+	f := s.currentFile()
+	f.diagnostics.items = []diagnostic{{line: 12, from: 2, to: 8, severity: lsp.SeverityError}}
+	closed := func(how string) {
+		t.Helper()
+		if f.doc.Cursor().Line != 12 || f.doc.Folded(12) {
+			t.Fatalf("%s: cursor %+v, folds %+v", how, f.doc.Cursor(), f.doc.Folds())
+		}
+		foldAtCaret(d, 9)
+		if !f.doc.Folded(12) {
+			t.Fatalf("not folded again after %s", how)
+		}
+	}
+	foldAtCaret(d, 9)
+	d.Send(flatte.MenuEvent{ID: mNextProblem})
+	d.Settle()
+	closed("a problem")
+	s.jumps = map[string]place{"main.go": {path: "main.go", line: 13, col: 3}}
+	s.jump(f.openFile)
+	d.Settle()
+	closed("a definition")
+	f.doc.UnfoldAll()
+	f.doc.SetCursor(buffer.Pos{Line: 20}, false)
+	d.Settle()
+	s.navigationBack = []place{{path: "main.go", line: 13, col: 3}}
+	f.doc.ToggleFold(editor.Fold{Start: 9, End: 14})
+	d.Send(flatte.MenuEvent{ID: mGoBack})
+	d.Settle()
+	closed("Back")
+}
+
+func TestFoldsComeBackAfterARestart(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"main.go": foldFixture, "b.go": "package main\n"})
+	d := launch(t, root, stateAt(dir))
+	selectPath(t, d, "main.go")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	parsed(t, d)
+	foldAtCaret(d, 9)
+	d.Send(flatte.QuitRequest{})
+
+	d = launch(t, root, stateAt(dir))
+	d.Settle()
+	parsed(t, d)
+	f := d.State().currentFile()
+	if got := f.doc.Folds(); f.path != "main.go" || !slices.Equal(got, []editor.Fold{{Start: 9, End: 14}}) {
+		t.Fatalf("%s came back with folds %+v", f.path, got)
+	}
+}
+
+// A line without its number still shows both its problem and its arrow.
+func TestFoldArrowKeepsAMarkWithoutLineNumbers(t *testing.T) {
+	t.Parallel()
+	d := foldApp(t, "main.go", foldFixture)
+	s := d.State()
+	s.settings.cfg.Editor.HideLineNumbers = true
+	s.currentFile().diagnostics.items = []diagnostic{{line: 16, severity: lsp.SeverityError}}
+	d.Settle()
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "▾● func Second()") {
+		t.Fatalf("the margin:\n%s", frame)
 	}
 }

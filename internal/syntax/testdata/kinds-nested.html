@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script type="importmap">{ "imports": { "a": "./a.js" } }</script>
+<script type="application/ld+json">
+{ "name": "Ada", "age": 36 }
+</script>
+<script type="text/x-unknown">
+let not = "code we know"
+</script>
+<style>
+body { color: #333; } /* page */
+</style>
+</head>
+<body onload="start()">
+<h1>Title</h1>
+<script type="module">
+import { start } from './app.js'
+const s = "<b>not a tag</b>"
+</script>
+<script lang="ts">const n: number = 1</script>
+</body>
+</html>

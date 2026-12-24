@@ -239,12 +239,13 @@ func templateItem(t codeTemplate, lang string, from, to buffer.Pos, indent, unit
 // templateSource offers f's live templates by abbreviation: for the word
 // typed (any word when asked by hand), not after a dot, nor in a comment
 // or a string.
-func (s *State) templateSource(f *openFile) completionSource {
-	set := s.liveTemplatesFor(f.lang)
+func (s *State) templateSource(f *openFile, pos buffer.Pos) completionSource {
+	lang := f.langAt(pos)
+	set := s.liveTemplatesFor(lang)
 	if len(set) == 0 {
 		return nil
 	}
-	units, lang := s.indentUnits(), f.lang
+	units, file := s.indentUnits(), f.lang
 	return func(_ context.Context, req completionRequest) (completionList, error) {
 		line := req.text.Line(req.pos.Line)
 		start := wordStart(line, req.pos.Col)
@@ -253,7 +254,7 @@ func (s *State) templateSource(f *openFile) completionSource {
 		}
 		word := line[start:req.pos.Col]
 		if !slices.ContainsFunc(set, func(t codeTemplate) bool { _, _, ok := fuzzy.Match(word, t.key); return ok }) ||
-			!symbols.InCode(lang, req.text.String(), req.pos) {
+			!symbols.InCode(file, req.text.String(), req.pos) {
 			return completionList{}, nil // nothing to offer, or in a comment or a string
 		}
 		indent := editor.Indent(line, start)
@@ -268,12 +269,13 @@ func (s *State) templateSource(f *openFile) completionSource {
 
 // postfixSource offers f's postfix templates after an expression and a
 // dot: the word typed after the dot filters them.
-func (s *State) postfixSource(f *openFile) completionSource {
-	set := postfixTemplates[templateLanguage(f.lang)]
+func (s *State) postfixSource(f *openFile, pos buffer.Pos) completionSource {
+	lang := f.langAt(pos)
+	set := postfixTemplates[templateLanguage(lang)]
 	if len(set) == 0 {
 		return nil
 	}
-	lang, units := f.lang, s.indentUnits()
+	file, units := f.lang, s.indentUnits()
 	return func(ctx context.Context, req completionRequest) (completionList, error) {
 		line := req.text.Line(req.pos.Line)
 		start := wordStart(line, req.pos.Col)
@@ -285,7 +287,7 @@ func (s *State) postfixSource(f *openFile) completionSource {
 		if ctx.Err() != nil {
 			return completionList{}, ctx.Err()
 		}
-		span, ok := symbols.PostfixExpression(lang, source.String(), dot)
+		span, ok := symbols.PostfixExpression(file, source.String(), dot)
 		if !ok {
 			return completionList{}, nil
 		}

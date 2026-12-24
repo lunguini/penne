@@ -14,7 +14,7 @@ import (
 // selections, operations and literals; not a bare name, what a call calls,
 // or what an assignment sets. None where the language does not parse here.
 func ExpressionsAt(lang, source string, at buffer.Pos) []Span {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, at)
 	defer s.release()
 	if s.root == nil {
 		return nil
@@ -79,7 +79,7 @@ func (s *steps) expression(n *gotreesitter.Node) bool {
 // StatementsAt is the statements around at in source, from the innermost
 // out, below the function they are in; each takes whole lines.
 func StatementsAt(lang, source string, at buffer.Pos) []Span {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, at)
 	defer s.release()
 	if s.root == nil || strings.TrimSpace(s.line(at.Line)) == "" {
 		return nil
@@ -105,7 +105,7 @@ func StatementsAt(lang, source string, at buffer.Pos) []Span {
 // DeclaresVariable reports whether the name at at is a variable a statement
 // declares, on its own or with others.
 func DeclaresVariable(lang, source string, at buffer.Pos) bool {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, at)
 	defer s.release()
 	if s.root == nil {
 		return false
@@ -129,7 +129,7 @@ var variableDeclarations = []string{"short_var_declaration", "var_declaration", 
 // nothing else and shares its lines with no other code. ok is false for
 // any other (a parameter, one of several names).
 func SoleDeclaration(lang, source string, at buffer.Pos) (Span, bool) {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, at)
 	defer s.release()
 	if s.root == nil {
 		return Span{}, false

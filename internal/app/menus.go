@@ -239,15 +239,13 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mSuggest), edit(mQuickFix), edit(mParameterInfo), edit(mQuickDoc),
 			edit(mNextProblem), edit(mPrevProblem),
-			sep,
-			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
 		menuNavigatePrefix: {
 			edit(mCallHierarchy), edit(mTypeHierarchy), sep,
 			{Label: "Bookmarks", Items: s.bookmarkMenuItems()},
 		},
 		menuRefactorPrefix: s.refactorItems(),
-		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, review, rename, item(mSendToAgent), sep}, agentItems...),
@@ -403,10 +401,13 @@ func (s *State) canEditMenu(id string) bool {
 	case mRedo:
 		return s.currentFile().doc.CanRedo()
 	case mLineComment:
-		_, ok := s.lineComment(s.currentFile().lang)
-		return ok
+		f := s.currentFile()
+		lang := f.lineLang(f.doc.Cursor().Line)
+		_, line := s.lineComment(lang)
+		_, _, block := s.blockComment(lang)
+		return line || block
 	case mBlockComment:
-		_, _, ok := s.blockComment(s.currentFile().lang)
+		_, _, ok := s.blockComment(s.currentFile().langAt(s.currentFile().doc.Cursor()))
 		return ok
 	case mBookmarkToggle, mBookmarkMnemonic, mSurround:
 		return true
@@ -532,6 +533,18 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.foldAll()
 	case mUnfoldAll:
 		s.unfoldAll()
+	case mFoldTree:
+		s.foldTree()
+	case mUnfoldTree:
+		s.unfoldTree()
+	case mFoldLevel1:
+		s.foldToLevel(1)
+	case mFoldLevel2:
+		s.foldToLevel(2)
+	case mFoldLevel3:
+		s.foldToLevel(3)
+	case mFoldLevel4:
+		s.foldToLevel(4)
 	}
 }
 
@@ -621,6 +634,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 		s.editMenu(id, fx)
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll,
+		mFoldTree, mUnfoldTree, mFoldLevel1, mFoldLevel2, mFoldLevel3, mFoldLevel4,
 		mDuplicate, mDeleteLine, mJoinLines, mStartLine, mStartLineBefore, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,

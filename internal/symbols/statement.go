@@ -34,7 +34,7 @@ type Statement struct {
 // first line to the last one's last; and the statement before it (up) or
 // after it at the same level.
 func MoveStatement(lang, source string, r Span, up bool) (Statement, Move) {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, r.From)
 	defer s.release()
 	if s.root == nil {
 		return Statement{}, MoveByLines

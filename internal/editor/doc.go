@@ -216,6 +216,21 @@ func (d *Doc) SetSelsForView(id int, sels []Sel, primary int) bool {
 	return true
 }
 
+// FoldsForView is an existing view's folds.
+func (d *Doc) FoldsForView(id int) []Fold {
+	if d.docCore == nil || d.views[id] == nil {
+		return nil
+	}
+	return append([]Fold(nil), d.views[id].folds...)
+}
+
+// SetFoldsForView folds an existing view, as SetFolds does.
+func (d *Doc) SetFoldsForView(id int, folds []Fold) {
+	if v := d.View(id); v != nil {
+		v.SetFolds(folds)
+	}
+}
+
 func (d *docCore) Text() buffer.Text { return d.text }
 func (d *docCore) Valid() bool       { return d != nil }
 func (d *docCore) Dirty() bool       { return d.version != d.saved }

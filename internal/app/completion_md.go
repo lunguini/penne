@@ -164,7 +164,7 @@ func (s *State) markdownSource(f *openFile, pos buffer.Pos) completionSource {
 			return fenceItems(req, at), nil
 		}
 	}
-	words := s.wordsSource(f)
+	words := s.wordsSource(f, pos)
 	return func(ctx context.Context, req completionRequest) (completionList, error) {
 		if req.trigger != 0 && !req.manual {
 			return completionList{}, nil

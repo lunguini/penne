@@ -280,7 +280,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 		}
 		if to < 0 || to == n { // the line's end is drawn
 			if _, folded := f.doc.FoldAt(i); folded {
-				text += muted.Render(" ⋯") // the fold's hidden lines
+				text += muted.Render(v.foldMark(i))
 			}
 			text += v.lineBlameHint(i, p)
 		}
@@ -491,9 +491,9 @@ func underAt(under []underline, a, z int) (lsp.Severity, bool) {
 func (v paneView) gutter(st lipgloss.Style, cols, i int, p *theme.Palette) string {
 	bookmark, change := v.state.bookmarkGlyph(v.file.path, i), v.changeMark(i, true, p)
 	if severity, ok := v.file.diagnostics.mark(i); ok && !v.bulbOn(i) {
-		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity), v.chevron(i), bookmark, fg(p.Accent), change)
+		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity), v.chevronText(i, st, p), bookmark, fg(p.Accent), change)
 	}
-	return v.state.gutterText(st, cols, i, "", lipgloss.Style{}, v.chevron(i), bookmark, fg(p.Accent), change)
+	return v.state.gutterText(st, cols, i, "", lipgloss.Style{}, v.chevronText(i, st, p), bookmark, fg(p.Accent), change)
 }
 
 // bulbOn reports the gutter's light bulb on line i, which takes the place

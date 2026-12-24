@@ -1,0 +1,9 @@
+// hi
+@use 'x';
+@mixin big($a: 1) { width: $a; }
+.card, #id a > b {
+  @include big(2);
+  &:hover { color: #fff; margin: $gap + 1px; --x: red; }
+  @if $a == 1 { width: calc(1px + 2px); }
+  @media (max-width: 3px) and (min-width: 2px) { a { color: red !important } }
+}

@@ -198,6 +198,9 @@ type Editor struct {
 	// cursor's line unshaded.
 	HideLineNumbers bool `json:"hideLineNumbers,omitempty"`
 	NoLineHighlight bool `json:"noLineHighlight,omitempty"`
+	// FoldArrows is when lines that fold show their arrows in the gutter: ""
+	// always, or FoldArrowsHover while the pointer is over it.
+	FoldArrows string `json:"foldArrows,omitempty"`
 	// Cursor is CursorBlock or CursorUnderline, or "" for a bar;
 	// SteadyCursor stops it blinking.
 	Cursor       string `json:"cursor,omitempty"`

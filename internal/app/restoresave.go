@@ -78,6 +78,7 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 	w.Pane = s.pane
 	for _, v := range s.panes {
 		var sels []editor.Sel
+		var folds []editor.Fold
 		primary := 0
 		path := v.shownPath()
 		if v.terminal() != nil {
@@ -90,10 +91,11 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 		}
 		if f := s.files[path]; f != nil && f.ready() {
 			sels, primary = f.doc.SelsForView(v.viewID)
+			folds = f.doc.FoldsForView(v.viewID)
 		} else if v.restored != nil {
-			sels = selsOf(*v.restored)
+			sels, folds = selsOf(*v.restored), foldsOf(*v.restored)
 		}
-		p := restore.Pane{Tabs: tabsOut(s, v.tabs), Shown: shownTabOut(v.tabs, v.shown), View: viewOut(sels, primary, v.scroll)}
+		p := restore.Pane{Tabs: tabsOut(s, v.tabs), Shown: shownTabOut(v.tabs, v.shown), View: viewOut(sels, primary, v.scroll, folds)}
 		if i := slices.Index(s.terms.list, v.hidden); v.hidden != nil && i >= 0 {
 			p.Hidden = i + 1
 		}
@@ -104,17 +106,19 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 			continue
 		}
 		sels, primary := f.doc.SelsForView(editor.UnshownView)
+		folds := f.doc.FoldsForView(editor.UnshownView)
 		scroll := 0
 		for _, pane := range s.panes {
 			if slices.ContainsFunc(pane.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == path }) {
 				sels, primary = f.doc.SelsForView(pane.viewID)
+				folds = f.doc.FoldsForView(pane.viewID)
 				if pane.shownPath() == path {
 					scroll = pane.scroll
 				}
 				break
 			}
 		}
-		w.Views[path] = viewOut(sels, primary, scroll)
+		w.Views[path] = viewOut(sels, primary, scroll, folds)
 		if f.doc.Dirty() {
 			t := f.doc.Text()
 			if f.ver.Known() && !f.ver.Gone {
@@ -209,8 +213,11 @@ func shownTabOut(tabs []paneTab, shown int) int {
 	return 0
 }
 
-func viewOut(sels []editor.Sel, primary, scroll int) restore.View {
+func viewOut(sels []editor.Sel, primary, scroll int, folds []editor.Fold) restore.View {
 	v := restore.View{Scroll: scroll}
+	for _, f := range folds {
+		v.Folds = append(v.Folds, [2]int{f.Start, f.End})
+	}
 	if primary >= 0 && primary < len(sels) {
 		c, a := sels[primary].Cursor, sels[primary].Anchor
 		v.Line, v.Col, v.AnchorLine, v.AnchorCol = c.Line, c.Col, a.Line, a.Col
@@ -221,6 +228,15 @@ func viewOut(sels []editor.Sel, primary, scroll int) restore.View {
 // selsOf is a view's selection.
 func selsOf(v restore.View) []editor.Sel {
 	return []editor.Sel{{Anchor: buffer.Pos{Line: v.AnchorLine, Col: v.AnchorCol}, Cursor: buffer.Pos{Line: v.Line, Col: v.Col}}}
+}
+
+// foldsOf is a view's folds.
+func foldsOf(v restore.View) []editor.Fold {
+	var out []editor.Fold
+	for _, f := range v.Folds {
+		out = append(out, editor.Fold{Start: f[0], End: f[1]})
+	}
+	return out
 }
 
 // writeState writes the state off the loop when it changed since the last

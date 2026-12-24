@@ -88,13 +88,22 @@ func (s *State) indentLines(d *editor.View, outdent bool) editor.Edit {
 
 func (s *State) toggleLineComment(fx flatte.Effects[State]) {
 	f := s.currentFile()
-	prefix, ok := s.lineComment(f.lang)
-	if !ok {
-		s.notice = "No line comment syntax for " + f.lang + "."
-		return
-	}
 	d := f.doc
 	lines := selectedLines(d)
+	if len(lines) == 0 {
+		return
+	}
+	lang := f.lineLang(lines[0])
+	prefix, ok := s.lineComment(lang)
+	if !ok {
+		open, close, ok := s.blockComment(lang)
+		if !ok {
+			s.notice = "No line comment syntax for " + lang + "."
+			return
+		}
+		s.afterEdit(replaceLineRanges(d, wrapLines(d, lines, open, close)), fx)
+		return
+	}
 	allCommented := len(lines) > 0
 	for _, lineNo := range lines {
 		line := d.Line(lineNo)
@@ -124,4 +133,46 @@ func (s *State) toggleLineComment(fx flatte.Effects[State]) {
 		replacements = append(replacements, editor.Replacement{From: from, To: from, Text: text})
 	}
 	s.afterEdit(replaceLineRanges(d, replacements), fx)
+}
+
+// wrapLines is toggling line comments where the language has only block
+// ones (CSS, markup): each line that is not blank in one of its own, or out
+// of it when all are.
+func wrapLines(d *editor.View, lines []int, open, close string) []editor.Replacement {
+	type content struct{ line, from, to int }
+	var in, out []content // the lines in a comment, and those not
+	for _, line := range lines {
+		text := d.Line(line)
+		c := content{line, len(text) - len(strings.TrimLeft(text, " \t")), len(strings.TrimRight(text, " \t"))}
+		switch {
+		case c.from >= c.to && len(lines) > 1:
+		case c.from < c.to && c.to-c.from >= len(open)+len(close) && strings.HasPrefix(text[c.from:], open) && strings.HasSuffix(text[:c.to], close):
+			in = append(in, c)
+		default:
+			c.to = max(c.from, c.to)
+			out = append(out, c)
+		}
+	}
+	at := func(line, from, to int, text string) editor.Replacement {
+		return editor.Replacement{From: buffer.Pos{Line: line, Col: from}, To: buffer.Pos{Line: line, Col: to}, Text: text}
+	}
+	var reps []editor.Replacement
+	for _, c := range out {
+		reps = append(reps, at(c.line, c.from, c.from, open+" "), at(c.line, c.to, c.to, " "+close))
+	}
+	if len(out) > 0 {
+		return reps
+	}
+	for _, c := range in {
+		text := d.Line(c.line)
+		from, to := c.from+len(open), c.to-len(close)
+		if from < to && text[from] == ' ' {
+			from++
+		}
+		if from < to && text[to-1] == ' ' {
+			to--
+		}
+		reps = append(reps, at(c.line, c.from, from, ""), at(c.line, to, c.to, ""))
+	}
+	return reps
 }

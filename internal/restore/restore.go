@@ -255,11 +255,13 @@ func (s *Share) UnmarshalJSON(b []byte) error {
 }
 
 // View is where a file was: its primary cursor and selection anchor, and
-// its first visible line.
+// its first visible line. Folds are its folded ranges' first and last lines.
 type View struct {
 	Line, Col             int `json:",omitempty"`
 	AnchorLine, AnchorCol int `json:",omitempty"`
 	Scroll                int `json:",omitempty"`
+
+	Folds [][2]int `json:"folds,omitempty"`
 }
 
 // Term is a terminal, reopened as a fresh shell in Dir.

@@ -94,17 +94,13 @@ func (s *State) gutterCols(n int) int {
 
 // gutterText is line i's gutter, cols wide: its number, or the margin. A
 // mark (a diagnostic's) takes the cell before the last two; fold, when not
-// 0, is a fold's chevron in chevronCol's cell, beside it. change is the
+// "", is a fold's chevron (rendered) in chevronCol's cell, beside it. change is the
 // change marker (rendered, "" for none) in the last cell, beside the code.
 // Without line numbers the cells are the bookmark's or the chevron's, the
 // mark's (or the chevron's beside a bookmark) and the change's.
-func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune, bookmark string, bookmarkStyle lipgloss.Style, change string) string {
+func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold, bookmark string, bookmarkStyle lipgloss.Style, change string) string {
 	if change == "" {
 		change = " "
-	}
-	chevron := ""
-	if fold != 0 {
-		chevron = st.Render(string(fold))
 	}
 	if s.settings.cfg.Editor.HideLineNumbers {
 		if bookmark != "" {
@@ -112,14 +108,16 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 			switch {
 			case mark != "":
 				return bookmark + markStyle.Render(mark) + change
-			case chevron != "":
-				return bookmark + chevron + change
+			case fold != "":
+				return bookmark + fold + change
 			}
 			return bookmark + " " + change
 		}
 		switch {
-		case fold != 0:
-			return chevron + " " + change
+		case fold != "" && mark != "":
+			return fold + markStyle.Render(mark) + change
+		case fold != "":
+			return fold + " " + change
 		case mark != "":
 			return " " + markStyle.Render(mark) + change
 		}
@@ -130,12 +128,12 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 		prefix = bookmarkStyle.Render(bookmark)
 	}
 	switch {
-	case mark != "" && fold != 0:
-		return prefix + st.Render(fmt.Sprintf("%*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + change
+	case mark != "" && fold != "":
+		return prefix + st.Render(fmt.Sprintf("%*d", cols-4, i+1)) + markStyle.Render(mark) + fold + change
 	case mark != "":
 		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + markStyle.Render(mark) + change
-	case fold != 0:
-		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + chevron + change
+	case fold != "":
+		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + fold + change
 	}
 	return prefix + st.Render(fmt.Sprintf("%*d  ", cols-4, i+1)) + change
 }

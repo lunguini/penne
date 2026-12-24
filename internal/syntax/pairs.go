@@ -37,7 +37,7 @@ var (
 var noSingleQuote = map[string]bool{"rust": true, "ocaml": true, "commonlisp": true, "elisp": true, "scheme": true, "clojure": true, "haskell": true}
 
 // noBacktick are the languages whose backtick means nothing to a string.
-var noBacktick = map[string]bool{"c": true, "cpp": true, "java": true, "rust": true, "json": true, "yaml": true, "toml": true, "css": true, "kotlin": true, "swift": true, "html": true, "xml": true, "sql": true, "csharp": true, "ini": true, "properties": true}
+var noBacktick = map[string]bool{"c": true, "cpp": true, "java": true, "rust": true, "json": true, "yaml": true, "toml": true, "css": true, "scss": true, "less": true, "kotlin": true, "swift": true, "html": true, "vue": true, "svelte": true, "astro": true, "xml": true, "sql": true, "csharp": true, "ini": true, "properties": true}
 
 // jsonLike are the languages whose strings are double-quoted only.
 var jsonLike = map[string]bool{"json": true}
