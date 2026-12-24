@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/localhist"
 	"github.com/lunguini/penne/internal/restore"
@@ -214,7 +215,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		return
 	}
 	writer, keep := s.penneChange()
-	write := changeWrite{name: name, root: s.root, disk: writer, keep: keep, store: s.localStore(), limit: s.deps.undoLimit, large: large, allowed: s.readOnlyAllowed(steps)}
+	write := changeWrite{name: name, root: s.root, disk: writer, keep: keep, store: s.localStore(), limit: s.deps.undoLimit, large: large, follow: s.closedMarks(), allowed: s.readOnlyAllowed(steps)}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)
@@ -451,6 +452,9 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 		if st.disk != nil {
 			if j, ok := at[st.disk.disk]; ok {
 				st.written = &written[j]
+				if d := st.written; len(d.hunks) > 0 {
+					s.followClosed(d.disk, d.hunks, d.text.Lines())
+				}
 			}
 		}
 		w, f := s.holderOf(*st)
@@ -496,6 +500,7 @@ type changeWrite struct {
 	limit      int                    // the most text the journal and Undo keep (0: any)
 	large      bool                   // the user agreed to more than that, which they do without
 	allowed    map[string]bool        // the read-only files the user let Penne write, by absolute path
+	follow     map[string]bool        // the files whose lines something is tied to though they are closed (closedMarks)
 	unsaved    []string               // the files that change in their editors alone
 	back       bool                   // the change is being taken out again: no version of the files
 }
@@ -572,8 +577,14 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 	return changeWritten{files: written, journal: journal}, err
 }
 
-// told passes on what the files written, or not put back, hold now.
+// told passes on what the files written, or not put back, hold now, and
+// notes what became of the lines something follows.
 func (w changeWrite) told(written []diskWritten) {
+	for i := range written {
+		if d := &written[i]; w.follow[d.disk] {
+			d.hunks = lineHunks(diff.Lines(d.before.LinesRange(nil, 0, d.before.Lines()), d.text.LinesRange(nil, 0, d.text.Lines())))
+		}
+	}
 	if w.keep == nil || len(written) == 0 {
 		return
 	}

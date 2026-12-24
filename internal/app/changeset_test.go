@@ -26,6 +26,7 @@ import (
 	"github.com/lunguini/penne/internal/localhist"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -1171,5 +1172,50 @@ func TestAChangeDuringAnAgentsCallIsTheUsers(t *testing.T) {
 				t.Fatalf("unsure %q, later %v", unsure, later)
 			}
 		})
+	}
+}
+
+// Bookmarks and Go Back's places in a closed file move with the lines a
+// change across files put above them, and back with Undo; in a file open
+// elsewhere they move once.
+func TestAChangeMovesMarksInClosedFiles(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "one\ntwo\nthree\n", "b.txt": "one\ntwo\nthree\n", "c.txt": "c\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	fx := s.shared().each()[0].fx
+	diffed := diffTab(diffKey("b.txt", "HEAD"))
+	s.bookmarks = []restore.Bookmark{{Path: "a.txt", Line: 2}, {Path: "b.txt", Line: 2}, {Path: "b.txt", Line: 0, Key: "1"}, {Path: "c.txt", Line: 0}}
+	s.navigationBack = []place{{path: "b.txt", line: 3}, {path: diffed, line: 2}, {path: "a.txt", line: 3}}
+	where := func() string {
+		out := ""
+		for _, b := range s.bookmarks {
+			out += fmt.Sprintf("%s:%d ", b.Path, b.Line)
+		}
+		for _, p := range s.navigationBack[:3] {
+			out += fmt.Sprintf("%d ", p.line)
+		}
+		return out
+	}
+	was := where()
+	in := lsp.TextEdit{Range: lsp.Range{Start: lsp.Position{Line: 1}, End: lsp.Position{Line: 1}}, NewText: "new\nlines\n"}
+	var edit lsp.WorkspaceEdit
+	for _, name := range []string{"a.txt", "b.txt"} {
+		edit.Files = append(edit.Files, lsp.FileEdit{URI: string(uri.File(s.diskPath(name))), Edits: []lsp.TextEdit{in}})
+	}
+	s.applyWorkspaceEdit(edit, editBase{label: "Extract"}, fx, func(_ *State, ok bool, reason string) {
+		if !ok {
+			t.Error(reason)
+		}
+	})
+	d.Settle()
+	if got, want := where(), "a.txt:4 b.txt:4 b.txt:0 c.txt:0 5 4 5 "; got != want {
+		t.Fatalf("marks at %q, want %q", got, want)
+	}
+	d.Send(flatte.MenuEvent{ID: mUndo})
+	answerUndo(t, d, 0)
+	if got := where(); got != was {
+		t.Fatalf("after Undo %q, want %q", got, was)
 	}
 }

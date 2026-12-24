@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -43,6 +44,7 @@ type diskWritten struct {
 	saved        workspace.Saved
 	inPlace      bool
 	at           time.Time
+	hunks        editor.Hunks // what became of its lines, when asked for (changeWrite.follow)
 }
 
 // stagedEdit is a diskEdit read and made, not yet saved.
