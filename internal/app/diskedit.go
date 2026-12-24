@@ -29,6 +29,7 @@ type diskEdit struct {
 	expected        bool
 	expectedVersion workspace.Version
 	expectedTarget  workspace.FileTarget
+	inPlace         bool // written into the very file (workspace.SaveInPlace): a command waits for it
 }
 
 // diskWritten is a file editOnDisk saved: its text before and now, and
@@ -38,6 +39,7 @@ type diskWritten struct {
 	before, text buffer.Text
 	stamp        workspace.FileStamp
 	saved        workspace.Saved
+	inPlace      bool
 }
 
 // stagedEdit is a diskEdit read and made, not yet saved.
@@ -93,7 +95,7 @@ func (w diskWriter) edit(edits []diskEdit) ([]diskWritten, error) {
 			}
 		}
 		if len(staged) == 1 {
-			saved, err := w.save(staged[0].disk, staged[0].text.FileString(), staged[0].file.Version, staged[0].file.Target)
+			saved, err := w.saveStaged(staged[0], staged[0].text, staged[0].file.Version, staged[0].file.Target)
 			if err != nil {
 				return nil, saveReason(err)
 			}
@@ -103,17 +105,41 @@ func (w diskWriter) edit(edits []diskEdit) ([]diskWritten, error) {
 	})
 }
 
+// saveStaged saves text as st's file by itself.
+func (w diskWriter) saveStaged(st stagedEdit, text buffer.Text, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+	if st.inPlace {
+		return workspace.SaveInPlace(st.disk, text.FileString(), was, target)
+	}
+	return w.save(st.disk, text.FileString(), was, target)
+}
+
 // together saves several files: the new text of every one is written beside
 // it first, so a full disk or a folder that cannot be written stops it with
-// no file changed; then each is renamed into its place.
+// no file changed; then each is renamed into its place. Those written in
+// place cannot be prepared, so they go before any rename.
 func (w diskWriter) together(staged []stagedEdit) ([]diskWritten, error) {
+	slices.SortStableFunc(staged, func(a, b stagedEdit) int {
+		switch {
+		case a.inPlace == b.inPlace:
+			return 0
+		case a.inPlace:
+			return -1
+		}
+		return 1
+	})
 	prepared := make([]*workspace.Pending, 0, len(staged))
 	discard := func() {
 		for _, p := range prepared {
-			p.Discard()
+			if p != nil {
+				p.Discard()
+			}
 		}
 	}
 	for _, st := range staged {
+		if st.inPlace {
+			prepared = append(prepared, nil)
+			continue
+		}
 		p, err := workspace.Prepare(st.disk, st.text.FileString(), st.file.Version, st.file.Target, st.tmp)
 		if err != nil {
 			discard()
@@ -121,18 +147,24 @@ func (w diskWriter) together(staged []stagedEdit) ([]diskWritten, error) {
 		}
 		prepared = append(prepared, p)
 	}
-	if err := workspace.Settle(prepared); err != nil {
+	if err := workspace.Settle(slices.DeleteFunc(slices.Clone(prepared), func(p *workspace.Pending) bool { return p == nil })); err != nil {
 		discard()
 		return nil, saveReason(err)
 	}
 	written, placed := make([]diskWritten, 0, len(staged)), make([]workspace.Saved, 0, len(staged))
 	for i, st := range staged {
-		saved, err := w.place(prepared[i])
+		var saved workspace.Saved
+		var err error
+		if st.inPlace {
+			saved, err = w.saveStaged(st, st.text, st.file.Version, st.file.Target)
+		} else {
+			saved, err = w.place(prepared[i])
+		}
 		if err != nil {
 			discard() // the placed ones have nothing left there; the rest give their room back
 			var stuck []diskWritten
 			for j, saved := range placed {
-				if _, err := w.save(staged[j].disk, textOf(staged[j].file).FileString(), saved.Version, saved.Target); err != nil {
+				if _, err := w.saveStaged(staged[j], textOf(staged[j].file), saved.Version, saved.Target); err != nil {
 					stuck = append(stuck, staged[j].written(saved)...)
 				}
 			}
@@ -178,6 +210,7 @@ func stageEdits(edits []diskEdit) ([]stagedEdit, error) {
 				return nil, fmt.Errorf("%s and %s are the same file", filepath.Base(staged[j].disk), filepath.Base(c.disk))
 			}
 			staged[j].also = append(staged[j].also, c.disk)
+			staged[j].inPlace = staged[j].inPlace || c.inPlace
 			continue
 		}
 		at[file.Target] = len(staged)
@@ -192,7 +225,7 @@ const preparedPrefix = ".penne-change-"
 
 // written is st saved, by each path that leads to it.
 func (st stagedEdit) written(saved workspace.Saved) []diskWritten {
-	d := diskWritten{disk: st.disk, before: textOf(st.file), text: st.text, stamp: workspace.StatFile(st.disk), saved: saved}
+	d := diskWritten{disk: st.disk, before: textOf(st.file), text: st.text, stamp: workspace.StatFile(st.disk), saved: saved, inPlace: st.inPlace}
 	out := []diskWritten{d}
 	for _, disk := range st.also {
 		d.disk = disk

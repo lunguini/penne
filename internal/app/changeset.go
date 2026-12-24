@@ -148,8 +148,10 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		return
 	}
 	var disk []diskEdit
+	waited := s.waitedPaths()
 	for _, st := range steps {
 		if st.disk != nil {
+			st.disk.inPlace = waited[st.disk.disk]
 			disk = append(disk, *st.disk)
 			if st.file != nil {
 				st.file.saving = true // no save and no look at the disk meanwhile
@@ -410,7 +412,7 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 		j := changeJournal{Name: w.name, Unsaved: w.unsaved}
 		for _, st := range staged {
 			sum := workspace.VersionOf(st.text.FileString()).Sum
-			j.Files = append(j.Files, journalFile{Disk: st.disk, Before: textOf(st.file).FileString(), Made: hex.EncodeToString(sum[:]), Prepared: st.tmp})
+			j.Files = append(j.Files, journalFile{Disk: st.disk, Before: textOf(st.file).FileString(), Made: hex.EncodeToString(sum[:]), Prepared: st.tmp, InPlace: st.inPlace})
 		}
 		var err error
 		if journal, err = j.write(w.store.Folder()); err != nil {
@@ -462,7 +464,7 @@ func lockChanges(dir string, work func() error) error {
 func putBack(written []diskWritten) []diskEdit {
 	out := make([]diskEdit, len(written))
 	for i, w := range written {
-		out[i] = diskEdit{disk: w.disk, expected: true, expectedVersion: w.saved.Version, expectedTarget: w.saved.Target,
+		out[i] = diskEdit{disk: w.disk, expected: true, expectedVersion: w.saved.Version, expectedTarget: w.saved.Target, inPlace: w.inPlace,
 			change: func(buffer.Text) (buffer.Text, error) { return w.before, nil }}
 	}
 	return out
@@ -762,6 +764,7 @@ type journalFile struct {
 	Before   string `json:"before"`
 	Made     string `json:"made"`
 	Prepared string `json:"prepared"` // where its new text waits for its place
+	InPlace  bool   `json:"inPlace,omitempty"`
 }
 
 const journalPattern = "change-*.json"
@@ -842,6 +845,7 @@ func readJournals(dir string) []cutShort {
 				case err == nil && now.Version.Same(workspace.VersionOf(f.Before)):
 					cut.not = append(cut.not, name)
 					continue
+				case err == nil && f.InPlace: // cut short within the file: it has a part of it
 				default:
 					cut.other = append(cut.other, name)
 					continue

@@ -429,6 +429,20 @@ func (w hubWindow) await(tab string, waits bool, wait *commandWait) {
 // waitedFor reports whether a command waits for tab.
 func (s *State) waitedFor(tab string) bool { return tab != "" && len(s.command.waits[tab]) > 0 }
 
+// waitedPaths is the files, by absolute path, that a command waits for in
+// any window.
+func (s *State) waitedPaths() map[string]bool {
+	out := map[string]bool{}
+	for _, w := range append([]hubWindow{{s: s}}, s.shared().each()...) {
+		for tab := range w.s.command.waits {
+			if disk := w.s.diskPath(tab); disk != "" {
+				out[disk] = true
+			}
+		}
+	}
+	return out
+}
+
 // settleWaits ends the waits whose tab is gone, or never came.
 func (s *State) settleWaits(fx flatte.Effects[State]) {
 	for tab := range s.command.waits {
