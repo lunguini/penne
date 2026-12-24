@@ -27,8 +27,15 @@ type liveAgent struct {
 // follow launches Penne on root with session a able to report.
 func follow(t *testing.T, root string, options ...testOption) *liveAgent {
 	t.Helper()
+	return followAt(t, realPath(root), options...)
+}
+
+// followAt is follow with the workspace opened as root is written (a link,
+// say); the agent reports real paths.
+func followAt(t *testing.T, root string, options ...testOption) *liveAgent {
+	t.Helper()
 	a := &liveAgent{t: t, root: realPath(root)}
-	app := App(testState(t, a.root, options...))
+	app := App(testState(t, root, options...))
 	start := app.Init
 	app.Init = func(s *State, fx flatte.Effects[State]) {
 		a.fx = fx
