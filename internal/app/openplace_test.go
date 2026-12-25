@@ -30,7 +30,7 @@ func TestFilesOpenBesideTheTerminal(t *testing.T) {
 	}{
 		"tree": {func(t *testing.T, d *flatest.Driver[State], _ *terminal) {
 			x, y := textPos(t, d, "b.txt", 0, 0, 40)
-			d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 1})
+			clickXY(d, x, y)
 		}, "b.txt"},
 		"link": {func(_ *testing.T, d *flatest.Driver[State], _ *terminal) {
 			d.State().openAt(place{path: "b.txt", line: 2}, flatte.Effects[State]{})
