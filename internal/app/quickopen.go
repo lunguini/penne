@@ -1078,7 +1078,8 @@ func (s *State) quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
 	nameStart := len([]rune(h.label)) - len([]rune(name))
 	runs := highlightRuns(name, nameStart, h.pos, nameStyle, hl)
 	if h.name != "" && h.name != name {
-		runs = []layout.Run{{Text: h.name, Style: nameStyle}}
+		// Its folder leads, as plain text; the name's own runs keep their matched letters accented.
+		runs = append([]layout.Run{{Text: strings.TrimSuffix(h.name, name), Style: nameStyle}}, runs...)
 		dir = strings.TrimSuffix(strings.TrimSuffix(dir, strings.TrimSuffix(h.name, "/"+name)), "/") // the rest of it
 	}
 	if filepath.IsAbs(dir) && len(h.pos) == 0 {
