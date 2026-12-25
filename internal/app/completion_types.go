@@ -55,7 +55,7 @@ type completionItem struct {
 	server    bool // a language server's item
 	template  bool // a live or postfix template: below the source's items unless its key is typed whole
 	local     int  // where a word was seen: localScope, localFile, localElsewhere (completion_rank.go)
-	// resolve fills in the detail and documentation the source left out
+	// resolve fills in the detail, documentation and extra edits the source left out
 	// (a server's completionItem/resolve), off the loop; nil: nothing to.
 	resolve func(context.Context) (completionInfo, error)
 }
@@ -64,6 +64,7 @@ type completionItem struct {
 type completionInfo struct {
 	detail, doc string
 	md          bool
+	extra       []textEdit // the item's further edits, when the list left them out (an import)
 }
 
 // completionRequest is what a source is asked: the file as a snapshot,

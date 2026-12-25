@@ -113,7 +113,13 @@ func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text bu
 			server:    true,
 			resolve: func(ctx context.Context) (completionInfo, error) {
 				r, err := service.ResolveCompletion(ctx, item)
-				return completionInfo{detail: r.Detail, doc: r.Documentation, md: r.DocMarkdown}, err
+				info := completionInfo{detail: r.Detail, doc: r.Documentation, md: r.DocMarkdown}
+				if len(item.Extra) == 0 {
+					for _, e := range r.Extra {
+						info.extra = append(info.extra, serverTextEdit(e, text))
+					}
+				}
+				return info, err
 			},
 		})
 	}
