@@ -233,13 +233,16 @@ type Editor struct {
 	// PreviewRename is RenamePreviewAlways, RenamePreviewNever, or "" to
 	// preview only edits that touch another file.
 	PreviewRename string `json:"previewRename,omitempty"`
-	// NoAutoClose types an opening bracket or quote alone, not with its
-	// closer; NoSmartIndent keeps Enter and a paste from indenting by the
+	// NoAutoClose types an opening bracket, quote or tag alone, not with
+	// its closer; NoSmartIndent keeps Enter and a paste from indenting by the
 	// code around them; NoIndentGuides draws no vertical guides at each
 	// indent level.
 	NoAutoClose    bool `json:"noAutoClose,omitempty"`
 	NoSmartIndent  bool `json:"noSmartIndent,omitempty"`
 	NoIndentGuides bool `json:"noIndentGuides,omitempty"`
+	// NoTagRename leaves an end tag as it is while its start tag's name is
+	// typed.
+	NoTagRename bool `json:"noTagRename,omitempty"`
 	// NoProjectStyle indents (and tidies a save) by these settings alone,
 	// not by what the file's lines and the project's .editorconfig say.
 	NoProjectStyle bool `json:"noProjectStyle,omitempty"`

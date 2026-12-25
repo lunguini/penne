@@ -44,7 +44,7 @@ func TestTheBottomLineNamesTheKeyThatLeaves(t *testing.T) {
 		}
 	}
 	s.focus.Select(int(PaneEditor))
-	hint("Esc: files", "Tab")
+	hint("Esc: files", "Tab:")
 	d.Send(key(flatte.KeyEscape))
 	if s.focused() != PaneTree {
 		t.Fatalf("Escape went to %v", s.focused())

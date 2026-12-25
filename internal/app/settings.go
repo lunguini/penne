@@ -522,6 +522,8 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Editor.NoAutoClose
 	case keySmartIndent:
 		return &c.Editor.NoSmartIndent
+	case keyTagRename:
+		return &c.Editor.NoTagRename
 	case keyProjectStyle:
 		return &c.Editor.NoProjectStyle
 	case keyIndentGuides:

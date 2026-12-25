@@ -42,6 +42,7 @@ const (
 	keyAutoClose     = "editor.autoClose"
 	keySmartIndent   = "editor.smartIndent"
 	keyIndentGuides  = "editor.indentGuides"
+	keyTagRename     = "editor.tagRename"
 	keyProjectStyle  = "editor.projectStyle"
 	keyFormatOnSave  = "editor.formatOnSave" // and + ":" + a language: its own choice
 	keyShowIgnored   = "files.showIgnored"
@@ -249,8 +250,10 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keyCursorBlink, !e.SteadyCursor) }, changed: e.SteadyCursor, reset: func() { e.SteadyCursor = false }},
 		{key: keyIndentGuides, group: "editor", section: "Display", name: "Indent guides", about: "Thin vertical lines at each indent level of code; the block the caret is in has the stronger one. Off for large files.",
 			control: func() layout.Node { return switchOf(keyIndentGuides, !e.NoIndentGuides) }, changed: e.NoIndentGuides, reset: func() { e.NoIndentGuides = false }},
-		{key: keyAutoClose, group: "editor", section: "Editing", name: "Close brackets and quotes", about: "Typing ( [ { or a quote adds its closer after the caret; typing the closer goes over it, and Backspace between an empty pair takes both.",
+		{key: keyAutoClose, group: "editor", section: "Editing", name: "Close brackets, quotes and tags", about: "Typing ( [ { or a quote adds its closer after the caret; typing the closer goes over it, and Backspace between an empty pair takes both. The > of a start tag adds its end tag, and </ ends the open one.",
 			control: func() layout.Node { return switchOf(keyAutoClose, !e.NoAutoClose) }, changed: e.NoAutoClose, reset: func() { e.NoAutoClose = false }},
+		{key: keyTagRename, group: "editor", section: "Editing", name: "Change an end tag with its start tag", also: "rename html jsx vue simultaneous linked", about: "Typing in a start tag's name writes the same in its end tag.",
+			control: func() layout.Node { return switchOf(keyTagRename, !e.NoTagRename) }, changed: e.NoTagRename, reset: func() { e.NoTagRename = false }},
 		{key: keySmartIndent, group: "editor", section: "Editing", name: "Indent by the code", about: "Enter indents after an opening bracket (or a colon, in Python), a closing bracket goes back to its opener's indent, and pasted code takes the indent of where it lands.",
 			control: func() layout.Node { return switchOf(keySmartIndent, !e.NoSmartIndent) }, changed: e.NoSmartIndent, reset: func() { e.NoSmartIndent = false }},
 		{key: keyInlayHints, group: "editor", section: "Display", name: "Inlay hints", about: "What the language server notes in the code without it being part of it: variables' types, arguments' parameter names.",

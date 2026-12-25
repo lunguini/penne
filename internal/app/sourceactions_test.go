@@ -92,7 +92,7 @@ func TestReformatAsksTheServer(t *testing.T) {
 	f := openMain(t, d)
 	waitFor(t, d, "the language server", func(s *State) bool { return f.lspVersion > 0 })
 	s := d.State()
-	s.settings.cfg.Editor.SpacesForTab = true
+	s.settings.cfg.Editor.SpacesForTab, s.settings.cfg.Editor.NoProjectStyle = true, true // else Go has tabs
 	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 10}, false)
 	d.Send(flatte.MenuEvent{ID: mReformat})
 	waitFor(t, d, "the formatted text", func(s *State) bool { return strings.HasPrefix(f.doc.Line(4), "    return") })

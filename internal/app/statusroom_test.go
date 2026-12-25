@@ -23,7 +23,7 @@ func TestTheTerminalsBarsHaveRoom(t *testing.T) {
 		lines := strings.Split(strings.TrimRight(frameText(d.Frame()), "\n"), "\n")
 		last := strings.TrimSpace(lines[len(lines)-1])
 		parts := strings.FieldsFunc(strings.ReplaceAll(last, "   ", "\x00"), func(r rune) bool { return r == 0 })
-		for i, want := range []string{"Ln 1, Col 1", "TypeScript", "⌃P go to file", "Esc: files", "⌃S save", "⌥D changes", "F6 language"} {
+		for i, want := range []string{"Ln 1, Col 1", "TypeScript", "Tabs", "⌃P go to file", "Esc: files", "⌃S save", "⌥D changes", "F6 language"} {
 			if i < len(parts) && strings.TrimSpace(parts[i]) != want {
 				t.Errorf("at %d the bottom line is %q", width, last)
 				break

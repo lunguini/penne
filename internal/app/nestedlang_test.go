@@ -120,7 +120,7 @@ func TestTypingByTheLanguageAtTheCaret(t *testing.T) {
 	typeText(d, "if (id) {")
 	d.Send(key(flatte.KeyEnter))
 	typeText(d, "x = `a`")
-	if got := v.Line(p.Line+1) + "|" + v.Line(p.Line+2) + "|" + v.Line(p.Line+3); got != "  if (id) {|      x = `a`|  }" {
+	if got := v.Line(p.Line+1) + "|" + v.Line(p.Line+2) + "|" + v.Line(p.Line+3); got != "  if (id) {|    x = `a`|  }" {
 		t.Errorf("typed in the script: %q", got)
 	}
 	d.Send(key(flatte.KeyDown))

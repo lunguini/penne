@@ -26,7 +26,7 @@ const (
 	literalAfter  = 20
 	literalBytes  = 256 << 10
 	// closeBefore are the characters, besides blanks and the line's end,
-	// that an opening bracket still closes in front of.
+	// that an opening bracket still closes in front of ("</" is one more).
 	closeBefore = ";:.,=}])>"
 )
 
@@ -92,7 +92,7 @@ func typingAt(pairs syntax.Pairs, r rune, before, after string, in func() string
 		if p.Open != ch {
 			continue
 		}
-		if next, _ := utf8.DecodeRuneInString(after); after != "" && !unicode.IsSpace(next) && !strings.ContainsRune(closeBefore, next) {
+		if next, _ := utf8.DecodeRuneInString(after); after != "" && !unicode.IsSpace(next) && !strings.ContainsRune(closeBefore, next) && !strings.HasPrefix(after, "</") {
 			return typedPlain, p
 		}
 		if p.IsQuote() {
@@ -249,6 +249,9 @@ func (s *State) breakAt(f *openFile, doc buffer.Text, sel editor.Sel, rules synt
 	from, to := sel.Range()
 	base := editor.Indent(doc.Line(from.Line), from.Col)
 	rep := editor.Replacement{From: from, To: to, Text: "\n" + base}
+	if tag, ok := s.tagBreak(f, doc, from, to, unit); ok {
+		return tag
+	}
 	if opens, last := s.opensBlock(f, doc, from, rules); opens {
 		rep.Text += unit(base)
 		if closer := syntax.Closing(last); closer != 0 && strings.HasPrefix(doc.Line(to.Line)[to.Col:], string(closer)) {

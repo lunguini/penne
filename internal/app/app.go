@@ -251,6 +251,7 @@ type State struct {
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker
+	tagLink        tagLink      // the tag whose name is being typed (tagedit.go)
 	indent         indentPicker // the indentation of the file shown (indent.go)
 	crumbs         crumbMenu    // the open breadcrumb sibling list (crumbs.go)
 	terms          terminals
