@@ -34,6 +34,9 @@ type Shell struct {
 	// openAtQuit: the workspaces open as the quit began, kept for the next
 	// launch.
 	openAtQuit []restore.Window
+	// lossTold: the windows open could not be kept, and it was said: a quit
+	// asked again goes on.
+	lossTold bool
 	// appearance is the host's light or dark, for windows that open later.
 	appearance flatte.Appearance
 	away       bool // another app has the keyboard
@@ -394,7 +397,15 @@ func (sh *Shell) quitNext() {
 			return
 		}
 	}
-	sh.keepOpen(sh.openAtQuit)
+	if err := sh.keepOpen(sh.openAtQuit); err != nil && !sh.lossTold {
+		// As a save that fails does: it stays open, for the user to see why.
+		sh.lossTold = true
+		sh.stayed()
+		if w := sh.keyWindow(); w != nil {
+			w.s.notice = "Stayed open: could not keep the windows that were open, so they would not come back: " + err.Error() + " Quit again to leave anyway."
+		}
+		return
+	}
 	for _, w := range sh.windows {
 		w.s.endOpinions()
 	}
@@ -446,12 +457,15 @@ func (sh *Shell) close(w *shellWindow) {
 }
 
 // keepOpen records the workspaces open, for the next launch to reopen.
-func (sh *Shell) keepOpen(windows []restore.Window) {
+func (sh *Shell) keepOpen(windows []restore.Window) error {
 	dir, err := sh.deps.stateDir()
-	if err != nil || dir == "" {
-		return
+	if err != nil {
+		return err
 	}
-	_ = restore.SetOpen(dir, windows)
+	if dir == "" {
+		return nil // nothing is kept at all
+	}
+	return restore.SetOpen(dir, windows)
 }
 
 // RestoreOpen opens the workspaces the last quit left open beside the main
