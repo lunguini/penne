@@ -1,9 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/workspace"
@@ -26,7 +29,8 @@ import (
 // (mendImports). It is one change with the move, which one Undo takes back
 // unasked (changeSet.move): both are made, or neither. While a server is slow
 // the wait can be ended, and when one fails the move is offered without the
-// imports.
+// imports. A server that follows folders alone is not asked about a file: the
+// user is told what stays as it is.
 
 // importsBudget is how long the servers have (deps.importsBudget): time for
 // one that is started for the question to read the project.
@@ -105,7 +109,13 @@ func (s *State) startMove(op *treeOperation, fx flatte.Effects[State]) {
 	}
 	id := s.treePath(op.root, op.from)
 	move := op.fileMove(s.dirs[id])
-	followers, missed := s.followersOf(id, move, fx)
+	followers, missed, folders := s.followersOf(id, move, fx)
+	if len(followers) == 0 && folders != "" {
+		p := s.previewOf(op)
+		p.folders = folders
+		s.askMove(p)
+		return
+	}
 	if len(followers) == 0 {
 		op.mend.missed = missed
 		s.runTreeOperation(op, fx)
@@ -219,8 +229,11 @@ const idMoveShow = "move.show"
 func (s *State) moveNews() string {
 	if p := s.moveAsk; p != nil && p.moving.stateRoot == s.root {
 		name := p.moving.label()
-		if p.failed != "" {
+		switch {
+		case p.failed != "":
 			return name + ": imports could not be looked up"
+		case p.folders != "":
+			return name + ": imports stay as they are"
 		}
 		return name + ": " + p.changes()
 	}
@@ -306,27 +319,39 @@ func missedWords(err error) string {
 	return sayLine(err.Error())
 }
 
-// importLanguages are the languages that name files or folders in their
-// imports and have a server that keeps them right, by serverLang.
-var importLanguages = []string{langTypeScript, langVue, "go"}
+// movesFiles is what must move for the server of a language to change its imports
+// ("": nothing does).
+func (s *State) movesFiles(name string) lang.Moves {
+	server, _ := s.languageServerFor(name)
+	if own := described(name).Server; own != nil {
+		return cmp.Or(server.MovesFiles, own.MovesFiles) // the user's own in place of it does the same
+	}
+	return server.MovesFiles
+}
 
 // followersOf are the servers to ask about move, of the row id in Files:
 // those that run and follow such files, and the moved files' own, started if
 // it does not run. missed says that there is none, the first time for a
-// language.
-func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[State]) (out []follower, missed string) {
+// language; folders is the server that would have followed the file's folder,
+// but not the file.
+func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[State]) (out []follower, missed, folders string) {
 	sample, none := s.importSample(id, move.Dir), ""
 	root := s.languageRoot(id)
 	if len(sample) > 0 {
 		s.syncLanguage(fx) // so that what is open is served by its own first
 	}
-	for _, lang := range importLanguages {
-		path, ok := sample[lang]
-		if !ok || lang == "go" && !move.Dir && filepath.Dir(move.From) == filepath.Dir(move.To) {
+	for _, name := range slices.Sorted(maps.Keys(sample)) {
+		what := s.movesFiles(name)
+		alone := what == lang.MovesFolders && !move.Dir
+		if what == "" || alone && filepath.Dir(move.From) == filepath.Dir(move.To) {
 			continue
 		}
-		if svc := s.languageServiceFor(serviceKey{root: root, lang: lang}, filepath.Dir(onDisk(s.root, path)), fx); svc == nil || svc.absent {
-			none = lang
+		svc := s.languageServiceFor(serviceKey{root: root, lang: name}, filepath.Dir(onDisk(s.root, sample[name])), fx)
+		switch {
+		case svc == nil || svc.absent:
+			none = name
+		case alone:
+			folders = cmp.Or(svc.server, syntax.DisplayName(name))
 		}
 	}
 	for key, svc := range s.servers.services {
@@ -334,7 +359,8 @@ func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[Stat
 			continue
 		}
 		shown, own := s.shownFor(svc, sample)
-		if follows, known := svc.service.Follows(move); known && !follows || !known && !own {
+		own = own && s.movesFiles(key.lang) != ""
+		if follows, known := svc.service.Follows(move); known && !follows || !known && (!own || folders != "") {
 			continue
 		}
 		out = append(out, follower{service: svc.service, shown: shown})
@@ -346,32 +372,34 @@ func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[Stat
 		h.importsUnserved[none] = true
 		missed = "there is no language server for " + syntax.DisplayName(none)
 	}
-	return out, missed
+	return out, missed, folders
 }
 
 // shownFor is the file of sample to open on svc for the question; own is
 // false for a server of none of them.
 func (s *State) shownFor(svc *languageService, sample map[string]string) (shown lsp.ShownFile, own bool) {
 	path, own := sample[svc.key.lang]
-	if !own && svc.plugin != "" {
-		path, own = sample[langVue]
+	for _, name := range slices.Sorted(maps.Keys(sample)) {
+		if !own && svc.service.AnswersFor(sample[name]) {
+			path, own = sample[name], true
+		}
 	}
 	if !own {
 		return lsp.ShownFile{}, false
 	}
-	lang, _ := s.languageFor(path)
-	return lsp.ShownFile{Path: onDisk(s.root, path), Language: lang}, true
+	name, _ := s.languageFor(path)
+	return lsp.ShownFile{Path: onDisk(s.root, path), Language: name}, true
 }
 
-// importSample is a file of each of importLanguages in what moves, by its
-// name here: the file itself, or one the folder lists.
+// importSample is a file of each language with a server (serverLang) in what
+// moves, by its name here: the file itself, or one the folder lists.
 func (s *State) importSample(id string, dir bool) map[string]string {
 	out := map[string]string{}
 	take := func(path string) {
-		lang, _ := s.languageFor(path)
-		lang = s.serverLang(lang)
-		if _, ok := out[lang]; !ok && slices.Contains(importLanguages, lang) {
-			out[lang] = path
+		name, _ := s.languageFor(path)
+		name = s.serverLang(name)
+		if _, ok := out[name]; !ok && (described(name).Server != nil || s.userLanguageServer(name)) {
+			out[name] = path
 		}
 	}
 	if !dir {
@@ -382,7 +410,7 @@ func (s *State) importSample(id string, dir bool) map[string]string {
 	var walk func(entries []workspace.Entry)
 	walk = func(entries []workspace.Entry) {
 		for _, e := range entries {
-			if left--; left <= 0 || len(out) == len(importLanguages) {
+			if left--; left <= 0 {
 				return
 			}
 			switch {
@@ -431,7 +459,7 @@ func (s *State) planMove(op *treeOperation, edit lsp.WorkspaceEdit, writes uint6
 				return
 			}
 			if err != nil {
-				s.offerMove(op, sayLine(err.Error()))
+				s.offerMove(op, missedWords(err))
 				return
 			}
 			files, changed := s.editsRead(reads)

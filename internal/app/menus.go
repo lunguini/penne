@@ -486,11 +486,11 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		return
 	}
 	if s.focused() == PaneTree && id == mCut {
-		s.cutTree()
+		s.cutTree(s.filesTree().CursorID())
 		return
 	}
 	if s.focused() == PaneTree && id == mPaste {
-		s.pasteTree(fx)
+		s.pasteTree(s.filesTree().CursorID(), fx)
 		return
 	}
 	if id == mUndo && s.reviewSession() != "" {

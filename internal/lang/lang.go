@@ -159,12 +159,23 @@ type Server struct {
 	// organize the imports first.
 	AddCalls              bool `json:"addCalls"`
 	OrganizeImportsOnSave bool `json:"organizeImportsOnSave"`
+	// MovesFiles: what must move for it to change the imports of it, so that
+	// it is started when one does.
+	MovesFiles Moves `json:"movesFiles"`
 
 	For    []Feature `json:"for"`    // what it is asked for (none: all it offers)
 	When   When      `json:"when"`   // when it runs beside another
 	FixAll string    `json:"fixAll"` // the kind of its action that fixes all it can in a file
 	Watch  []string  `json:"watch"`  // globs of the files it is told of without asking
 }
+
+// Moves is what a server follows when it moves in Files ("": nothing).
+type Moves string
+
+const (
+	MovesFiles   Moves = "files"   // a file or a folder
+	MovesFolders Moves = "folders" // a folder alone, the package it holds
+)
 
 // Feature is something a language server is asked for.
 type Feature string

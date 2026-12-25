@@ -43,9 +43,10 @@ type Server struct {
 	Sections bool
 	// Extensions are the files (".vue") a plugin makes it answer for beyond
 	// those it says itself that it follows when they move.
-	Extensions []string `json:",omitzero"`
-	About      string   // what Settings adds of it
-	Label      string   `json:",omitzero"` // what people call it ("": Command)
+	Extensions []string   `json:",omitzero"`
+	About      string     // what Settings adds of it
+	Label      string     `json:",omitzero"` // what people call it ("": Command)
+	MovesFiles lang.Moves `json:",omitzero"` // what it follows when it moves in Files
 	// For is what the server is asked for, of what it offers (nil: all).
 	For []lang.Feature `json:",omitzero"`
 	// When is what the project must have for a server beside a language's own
@@ -75,7 +76,7 @@ func serverOf(d *lang.Server) Server {
 	}
 	return Server{Command: d.Command, Args: slices.Clone(d.Args), Settings: d.Settings, Install: d.Install,
 		RequiresNode: d.NeedsNode, NeedsProject: d.NeedsProject, Init: d.Init, Sections: d.Sections, About: d.About,
-		Label: d.Label, For: d.For, When: d.When, FixAll: d.FixAll, Watch: d.Watch}
+		Label: d.Label, For: d.For, When: d.When, FixAll: d.FixAll, Watch: d.Watch, MovesFiles: d.MovesFiles}
 }
 
 // Languages are the languages with a built-in server, sorted.

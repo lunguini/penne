@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -384,4 +386,103 @@ func TestFoldersMadeForAMove(t *testing.T) {
 			t.Error("folders stay for nothing")
 		}
 	})
+}
+
+// One Go file that goes to another package: Penne says what gopls does and
+// does not, before it moves and as it is: nothing is changed in any file.
+func TestMovingOneGoFile(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{"enter", "anyway", "cancel", "escape"} {
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
+			d, root := openShop(t, true)
+			d.Resize(140, 40)
+			s := d.State()
+			before := map[string]string{}
+			for name := range shopFiles {
+				before[name] = readFile(t, root, name)
+			}
+			s.moveInto("cart/twice.go", "api", firstFx(s))
+			waitFor(t, d, "the question", func(s *State) bool { return s.renamePreview != nil && !s.renamePreview.waiting })
+			frame := strings.Join(strings.Fields(frameText(d.Frame())), " ")
+			for _, want := range []string{"Move twice.go → api", "gopls updates imports when a whole folder moves, not for one file", "Move Anyway", "Cancel"} {
+				if !strings.Contains(frame, want) {
+					t.Errorf("the question lacks %q:\n%s", want, frameText(d.Frame()))
+				}
+			}
+			for _, not := range []string{"could not", "Update Imports", "Space Toggle"} {
+				if strings.Contains(frame, not) {
+					t.Errorf("the question has %q", not)
+				}
+			}
+			switch answer {
+			case "enter":
+				d.Send(key(flatte.KeyEnter))
+			case "anyway":
+				clickTarget(t, d, idRenamePreviewLeave)
+			case "cancel":
+				clickTarget(t, d, idRenamePreviewCancel)
+			case "escape":
+				d.Send(key(flatte.KeyEscape))
+			}
+			moves := answer == "enter" || answer == "anyway"
+			waitFor(t, d, "the end", func(s *State) bool { return idle(s) && s.renamePreview == nil && (s.notice != "") == moves })
+			if moves { // what gopls may do of it once it is told
+				for range 100 {
+					time.Sleep(5 * time.Millisecond)
+					d.Settle()
+				}
+			}
+			for name, text := range before {
+				if name == "cart/twice.go" && moves {
+					name = "api/twice.go"
+				}
+				if got := readFile(t, root, name); got != text {
+					t.Errorf("%s was changed:\n%s", name, got)
+				}
+			}
+		})
+	}
+	t.Run("a new name in its folder", func(t *testing.T) {
+		t.Parallel()
+		d, root := openShop(t, true)
+		typeRename(t, d, "cart/twice.go", "double.go")
+		waitFor(t, d, "the rename", func(s *State) bool { return idle(s) && s.treeEdit == nil })
+		if s := d.State(); s.renamePreview != nil || s.notice != "" {
+			t.Errorf("asked, or said %q", s.notice)
+		}
+		readFile(t, root, "cart/double.go")
+	})
+}
+
+// Whether a language's server is started for a move is what its folder says,
+// Penne's or the user's: none of its files is open.
+func TestServersAreStartedForAMove(t *testing.T) { // not in parallel: the languages are the process's
+	settings := freshSettings(t)
+	languageFile(t, settings, "brew/language.json", `{"name": "Brew", "extensions": [".brew"], "server": {"command": "brew-server", "movesFiles": "files"}}`)
+	languageFile(t, settings, "malt/language.json", `{"name": "Malt", "extensions": [".malt"], "server": {"command": "malt-server"}}`)
+	for ext, asked := range map[string]bool{"rs": true, "brew": true, "malt": false, "py": false} {
+		t.Run(ext, func(t *testing.T) {
+			root := restoreRoot(t, map[string]string{"cart." + ext: "a\n", "main." + ext: "use cart\n"})
+			fake := lsptest.New()
+			fake.Follows = []string{"**/*." + ext}
+			fake.WillRename = func(context.Context, *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
+				return &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{uri.File(filepath.Join(root, "main."+ext)): {{
+					Range: protocol.Range{Start: protocol.Position{Character: 4}, End: protocol.Position{Character: 8}}, NewText: "basket"}}}}, nil
+			}
+			d := launch(t, root, settingsAt(settings), withLanguageServer(fake, "rust", "brew", "malt", "python"))
+			typeRename(t, d, "cart."+ext, "basket."+ext)
+			waitFor(t, d, "the answer", func(s *State) bool { return s.fileOp == nil })
+			if got := len(fake.Messages("workspace/willRenameFiles")) > 0; got != asked || shows(d.State()) != asked {
+				t.Fatalf("asked: %v, shown: %v", got, shows(d.State()))
+			}
+			if asked {
+				d.Send(key(flatte.KeyEnter))
+				waitFor(t, d, "the move", func(s *State) bool { return idle(s) && s.notice != "" })
+				if got := readFile(t, root, "main."+ext); got != "use basket\n" {
+					t.Errorf("main has %q", got)
+				}
+			}
+		})
+	}
 }
