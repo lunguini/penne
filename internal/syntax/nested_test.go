@@ -7,8 +7,44 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/odvcencio/gotreesitter"
+
 	"github.com/lunguini/penne/internal/buffer"
 )
+
+// A nested language that is a host itself is read over what its part is
+// wrapped in, as one of its own is: its captures land on the part's bytes,
+// whatever stands before them.
+func TestANestedHostPartLandsOnItsOwnBytes(t *testing.T) {
+	text := []byte("<div><script>let x = 1</script><b>t</b></div>")
+	bare := partRanges("html", part{end: len(text), text: text}, 10)
+	if len(bare) == 0 {
+		t.Fatal("no captures")
+	}
+	const lead = 3
+	wrapped := partRanges("html", part{start: lead, end: lead + len(text), before: "(", after: ")", text: text}, 10)
+	moved := slices.Clone(wrapped)
+	for i := range moved {
+		moved[i].StartByte -= lead
+		moved[i].EndByte -= lead
+	}
+	if !slices.Equal(moved, bare) {
+		t.Fatalf("wrapped in ( ): %s\nbare: %s", rangesText(wrapped), rangesText(bare))
+	}
+	for _, r := range wrapped {
+		if r.StartByte < 10+lead || r.EndByte > uint32(10+lead+len(text)) {
+			t.Fatalf("a capture outside the part: %s", rangesText(wrapped))
+		}
+	}
+}
+
+func rangesText(rs []gotreesitter.HighlightRange) string {
+	var out []string
+	for _, r := range rs {
+		out = append(out, fmt.Sprintf("%d:%d %s", r.StartByte, r.EndByte, r.Capture))
+	}
+	return strings.Join(out, ", ")
+}
 
 // vueLines is a component of about n lines: a template, a long script, a
 // second script and a style.
