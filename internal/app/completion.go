@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -519,6 +520,9 @@ func (s *State) importAccepted(f *paneFileView, it completionItem, text buffer.T
 			return info.extra, err
 		},
 		func(s *State, edits []textEdit, err error) {
+			if err != nil && !errors.Is(err, context.Canceled) && s.files[f.path] == f.openFile {
+				s.notice = "Not imported: " + err.Error() // the name is in the text; its import is not
+			}
 			if err != nil || len(edits) == 0 || s.files[f.path] != f.openFile {
 				return
 			}

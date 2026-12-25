@@ -56,7 +56,7 @@ func TestEventsSayWhatAListenerTakes(t *testing.T) {
 		"const emit = defineEmits<{ pick: [id: number] }>()\nemit('pick', 1)":              {"pick": {{"id", "number"}}},
 		"const open = defineModel<boolean>('open')":                                        {"update:open": {{"value", "boolean"}}},
 	} {
-		if got := EventsIn("vue", "<script setup lang=\"ts\">\n"+script+"\n</script>\n").Takes; !reflect.DeepEqual(got, want) {
+		if got := EventsIn("vue", "<script setup lang=\"ts\">\n"+script+"\n</script>\n", Lines{}).Takes; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s\n got %v\nwant %v", script, got, want)
 		}
 	}

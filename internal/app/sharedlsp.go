@@ -223,3 +223,21 @@ func (s *State) reportLanguage(svc *languageService, e lsp.Event) {
 		w.s.inlayHintsLater(w.fx)
 	}
 }
+
+// syncedDoc is a document a server has open: its service, and the version it
+// was last given.
+type syncedDoc struct {
+	svc     *languageService
+	version int32
+}
+
+// syncedDocs are the documents the servers have open, by URI.
+func (s *State) syncedDocs() map[string]syncedDoc {
+	out := map[string]syncedDoc{}
+	for path, doc := range s.servers.docs {
+		if svc := s.servers.services[doc.key]; svc != nil && doc.file.lspVersion > 0 {
+			out[s.fileURI(path)] = syncedDoc{svc, doc.file.lspVersion}
+		}
+	}
+	return out
+}

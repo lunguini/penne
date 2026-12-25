@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -11,7 +12,27 @@ import (
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/livemd"
 	"github.com/lunguini/penne/internal/markdown"
+	"github.com/lunguini/penne/internal/search"
 )
+
+// A link's target lists the project's files when its request runs, not on
+// the loop the source is made on.
+func TestMarkdownLinkCompletionListsFilesOffTheLoop(t *testing.T) {
+	t.Parallel()
+	d := markdownWorkspace(t, "# Guide\n\nSee [it](")
+	s := d.State()
+	f := s.currentFile()
+	lists, list := 0, s.projectFiles()
+	s.fileList = func() []search.File { lists++; return list() }
+	source := s.markdownSource(f.openFile, f.doc.Cursor())
+	if lists != 0 {
+		t.Fatalf("the project's files were listed %d time(s) on the loop", lists)
+	}
+	got, err := source(context.Background(), completionRequest{text: f.doc.Text(), version: f.lspVersion, pos: f.doc.Cursor()})
+	if err != nil || lists != 1 || len(got.items) == 0 {
+		t.Fatalf("listed %d time(s), %d items, %v", lists, len(got.items), err)
+	}
+}
 
 func TestMarkdownCompletionAt(t *testing.T) {
 	t.Parallel()

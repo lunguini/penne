@@ -37,8 +37,9 @@ func (e *Events) take(name string, ps []Param) {
 	}
 }
 
-// EventsIn is the events of source, a component in lang.
-func EventsIn(lang, source string) (e Events) {
+// EventsIn is the events of source, a component in lang, with l its lines
+// and nested ranges when the caller has them.
+func EventsIn(lang, source string, l Lines) (e Events) {
 	if !syntax.Holds(lang) {
 		return e
 	}
@@ -48,16 +49,16 @@ func EventsIn(lang, source string) (e Events) {
 			e.take(name, ps)
 		}
 	}()
-	lines := strings.Split(source, "\n")
-	for _, n := range syntax.NestedIn(lang, lines).Nested {
+	l = l.of(lang, source)
+	for _, n := range l.Nested.Nested {
 		if !scripts[n.Lang] {
 			continue
 		}
-		text := syntax.Mask(lines, n)
+		text := syntax.Mask(l.Lines, n)
 		if !strings.Contains(text, "mit") && !strings.Contains(text, "defineModel") { // emit, $emit, defineEmits, emits
 			continue
 		}
-		s := newNestedSteps(lines, n)
+		s := newNestedSteps(l.Lines, n)
 		if s.root != nil {
 			e.read(s, s.root, &sent)
 		}

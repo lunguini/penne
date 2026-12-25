@@ -48,7 +48,7 @@ func (r *Resolver) Missing(file string, pos buffer.Pos, unit string) (Missing, b
 	if m.has(use.Name) {
 		return Missing{}, false
 	}
-	if _, bound := symbols.Binding(m.lang, m.text, pos, use.Name); bound {
+	if _, bound := symbols.Binding(m.lang, m.text, pos, use.Name, m.Module, m.scanned()); bound {
 		return Missing{}, false
 	}
 	out := Missing{Name: use.Name, Function: use.Called || event != nil}

@@ -40,8 +40,9 @@ type Import struct {
 // every one of its names).
 type Export struct{ Name, Local, From string }
 
-// ReadModule reads source, a file in lang (Script tells which can be read).
-func ReadModule(lang, source string) Module {
+// ReadModule reads source, a file in lang (Script tells which can be read),
+// with l its lines and nested ranges when the caller has them.
+func ReadModule(lang, source string, l Lines) Module {
 	m := Module{Declared: map[string]buffer.Pos{}}
 	if !syntax.Holds(lang) {
 		s := newSteps(lang, source)
@@ -49,15 +50,16 @@ func ReadModule(lang, source string) Module {
 		m.read(s)
 		return m
 	}
-	lines, first := strings.Split(source, "\n"), true
-	for _, n := range syntax.NestedIn(lang, lines).Nested {
+	l = l.of(lang, source)
+	first := true
+	for _, n := range l.Nested.Nested {
 		if n.Expr || !scripts[n.Lang] {
 			continue
 		}
 		if first {
 			m.Script, first = n.Start, false
 		}
-		s := newNestedSteps(lines, n)
+		s := newNestedSteps(l.Lines, n)
 		m.read(s)
 		s.release()
 	}

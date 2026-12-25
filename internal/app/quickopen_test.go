@@ -589,6 +589,27 @@ func TestHighlightRuns(t *testing.T) {
 	}
 }
 
+// A file told apart by its folder keeps its name's matched letters accented.
+func TestQuickRowAccentsAMatchedNameUnderItsFolder(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	h := quickHit{quickCandidate: quickCandidate{label: "src/login/index.vue"}, name: "login/index.vue", pos: []int{10, 12, 14}}
+	var name strings.Builder
+	for _, r := range s.quickRow(0, h, false, false).Runs {
+		if r.Text == "  " { // the folder's own part follows
+			break
+		}
+		if r.Style.Bold {
+			name.WriteString("[" + r.Text + "]")
+		} else {
+			name.WriteString(r.Text)
+		}
+	}
+	if got := name.String(); got != "login/[i]n[d]e[x].vue" {
+		t.Fatalf("the name's runs = %s", got)
+	}
+}
+
 // Symbols follow the language chosen for a file, not its name: a .h file
 // set to C++ outlines its class, in the index and in the open file.
 func TestSymbolsFollowTheChosenLanguage(t *testing.T) {

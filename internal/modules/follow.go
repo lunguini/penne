@@ -51,9 +51,16 @@ func (r *Resolver) module(file string) *moduleRead {
 	}
 	if m.text, m.ok = r.text(file); m.ok {
 		m.lines = strings.Split(m.text, "\n")
-		m.Module, m.nested = symbols.ReadModule(m.lang, m.text), syntax.NestedIn(m.lang, m.lines)
+		m.nested = syntax.NestedIn(m.lang, m.lines)
+		m.Module = symbols.ReadModule(m.lang, m.text, m.scanned())
 	}
 	return m
+}
+
+// scanned is the file as symbols' questions take it, its lines and nested
+// ranges, read once here.
+func (m *moduleRead) scanned() symbols.Lines {
+	return symbols.Lines{Lines: m.lines, Nested: m.nested}
 }
 
 // Line is line i of file, one read here ("" for another).

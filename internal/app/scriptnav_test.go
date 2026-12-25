@@ -18,6 +18,42 @@ import (
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 )
 
+// A request about the caret walks none of the project's files on the loop:
+// its .vue files and Global components are picked when it runs, once.
+func TestAScriptAskPicksTheProjectsFilesWhenItRuns(t *testing.T) {
+	t.Parallel()
+	files := maps.Clone(vueShop)
+	files["src/components.d.ts"] = "declare module 'vue' { export interface GlobalComponents { ItemCard: typeof import('./ItemCard.vue') } }\n"
+	d := launch(t, restoreRoot(t, files), withVueServers(lsptest.New(), lsptest.New()))
+	openAll(t, d, "src/main.ts")
+	s := d.State()
+	waitFor(t, d, "the project's files", func(s *State) bool {
+		return s.symbolFiles().files["src/App.vue"] != "" && s.symbolFiles().files["src/components.d.ts"] != ""
+	})
+	f := s.currentFile()
+	a := s.scriptAsk(f.openFile, f.doc.Cursor())
+	if a == nil {
+		t.Fatal("no request for a script")
+	}
+	if len(a.vue) != 0 || len(a.r.Globals) != 0 {
+		t.Fatalf("picked on the loop: %v %v", a.vue, a.r.Globals)
+	}
+	a.under(context.Background())
+	names := make([]string, len(a.vue))
+	for i, f := range a.vue {
+		names[i] = f.Rel
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"App.vue", "ItemCard.vue"}) || !slices.Equal(a.r.Globals, []string{s.symbolFiles().files["src/components.d.ts"]}) {
+		t.Fatalf("picked: %v %v", names, a.r.Globals)
+	}
+	vue := a.vue
+	a.under(context.Background())
+	if &a.vue[0] != &vue[0] {
+		t.Error("picked again")
+	}
+}
+
 // vueShop is a Vue project as people write them: a store that returns its
 // state, an aliased path, a component with an event.
 var vueShop = map[string]string{

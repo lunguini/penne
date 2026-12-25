@@ -231,30 +231,32 @@ func (s *State) usageRow(t navigationTarget, digits int, r kit.ListRow, kinds ma
 }
 
 // codeRuns is text, a piece of a line whose byte 0 is the line's byte at,
-// in the colors of the line's spans, with [from, to) bold.
+// in the colors of the line's spans (resolved as renderRange does, a style
+// a run and never a byte), with [from, to) bold.
 func codeRuns(text string, at int, spans []syntax.Span, kinds map[syntax.Kind]lipgloss.Style, from, to int) []layout.Run {
-	cuts := []int{0, from, to, len(text)}
-	styles := make([]layout.TextStyle, len(text))
-	for i := range styles {
-		styles[i].Role = layout.TextCode
-		styles[i].Bold = i >= from && i < to
-	}
+	cuts, styled := []int{0, from, to, len(text)}, make([]styRun, 0, len(spans))
 	for _, sp := range spans {
 		st, ok := kinds[sp.Kind]
 		a, z := min(max(sp.Start-at, 0), len(text)), min(max(sp.End-at, 0), len(text))
 		if !ok || a >= z {
 			continue
 		}
-		cuts = append(cuts, a, z)
-		for i := a; i < z; i++ {
-			styles[i].Fg, styles[i].Italic, styles[i].Underline = st.GetForeground(), st.GetItalic(), st.GetUnderline()
-		}
+		cuts, styled = append(cuts, a, z), append(styled, styRun{start: a, end: z, style: st, styled: true})
 	}
 	slices.Sort(cuts)
+	slices.SortFunc(styled, func(a, b styRun) int { return a.start - b.start })
 	var runs []layout.Run
+	next := 0 // the styled run holding a cut, or the first one after it
 	for i, a := range cuts[:len(cuts)-1] {
 		if z := cuts[i+1]; a < z {
-			runs = append(runs, layout.Run{Text: text[a:z], Style: styles[a]})
+			style := layout.TextStyle{Role: layout.TextCode, Bold: a >= from && a < to}
+			for next < len(styled) && styled[next].end <= a {
+				next++
+			}
+			if next < len(styled) && styled[next].start <= a {
+				style.Fg, style.Italic, style.Underline = styled[next].style.GetForeground(), styled[next].style.GetItalic(), styled[next].style.GetUnderline()
+			}
+			runs = append(runs, layout.Run{Text: text[a:z], Style: style})
 		}
 	}
 	return runs

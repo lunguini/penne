@@ -79,7 +79,7 @@ func (r *Resolver) Definition(file string, pos buffer.Pos) (Place, bool) {
 	if strings.HasPrefix(after, ":") && (before == "" || strings.HasSuffix(before, "{") || strings.HasSuffix(before, ",")) {
 		return Place{}, false // a property's name
 	}
-	if to, ok := symbols.Binding(m.lang, m.text, at, word); ok {
+	if to, ok := symbols.Binding(m.lang, m.text, at, word, m.Module, m.scanned()); ok {
 		if i, ok := m.ImportAt(to, ""); ok {
 			return r.Import(file, i)
 		}
@@ -122,7 +122,7 @@ func (r *Resolver) Declared(p Place) (Place, bool) {
 	if after := strings.TrimLeft(line[end:], " \t"); start == end || after != "" && !strings.ContainsRune(",}/", rune(after[0])) {
 		return p, false // not worth a parse
 	}
-	at, ok := symbols.Shorthand(m.lang, m.text, buffer.Pos{Line: p.At.Line, Col: start})
+	at, ok := symbols.Shorthand(m.lang, m.text, buffer.Pos{Line: p.At.Line, Col: start}, m.scanned())
 	if !ok {
 		return p, false
 	}
@@ -141,7 +141,7 @@ func (r *Resolver) Shorthand(p Place) bool {
 	if !m.ok {
 		return false
 	}
-	_, ok := symbols.Shorthand(m.lang, m.text, p.At)
+	_, ok := symbols.Shorthand(m.lang, m.text, p.At, m.scanned())
 	return ok
 }
 
@@ -161,7 +161,7 @@ func (r *Resolver) GivenBack(p Place) bool {
 			}
 		}
 	}
-	at, ok := symbols.Shorthand(m.lang, m.text, p.At)
+	at, ok := symbols.Shorthand(m.lang, m.text, p.At, m.scanned())
 	return m.members[p.At] || ok && m.members[at]
 }
 
@@ -297,7 +297,7 @@ func (r *Resolver) event(file string, pos buffer.Pos) (child, name string, ok bo
 func (r *Resolver) events(file string) symbols.Events {
 	m := r.module(file)
 	if !m.evented {
-		m.events, m.evented = symbols.EventsIn(m.lang, m.text), true
+		m.events, m.evented = symbols.EventsIn(m.lang, m.text, m.scanned()), true
 	}
 	return m.events
 }

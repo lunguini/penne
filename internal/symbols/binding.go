@@ -13,31 +13,35 @@ import (
 // Binding is where name, used at pos in source (JavaScript or TypeScript),
 // is declared: by the innermost block, function or loop around pos that
 // declares it, up to the file's top level, whose imports count. In a
-// component's template the script's top level declares it, unless an
-// element's v-for or slot may.
-func Binding(lang, source string, pos buffer.Pos, name string) (buffer.Pos, bool) {
+// component's template the script's top level declares it (m, the file's
+// module as ReadModule read it; none, and it is read here), unless an
+// element's v-for or slot may; with l its lines and nested ranges when the
+// caller has them.
+func Binding(lang, source string, pos buffer.Pos, name string, m Module, l Lines) (buffer.Pos, bool) {
 	if !syntax.Holds(lang) {
 		s := newSteps(lang, source)
 		defer s.release()
 		return s.binding(pos, name)
 	}
-	lines := strings.Split(source, "\n")
-	found := syntax.NestedIn(lang, lines)
-	in, nested := found.At(pos)
+	l = l.of(lang, source)
+	if m.Declared == nil {
+		m = ReadModule(lang, source, l)
+	}
+	in, nested := l.Nested.At(pos)
 	if nested {
-		s := newNestedSteps(lines, in)
+		s := newNestedSteps(l.Lines, in)
 		at, ok := s.binding(pos, name) // in a template, a handler's own parameter
 		s.release()
 		if ok {
 			return at, true
 		}
 	}
-	for _, n := range found.Nested {
-		if in.Expr && slices.Contains(words(n.Binds(syntax.Mask(lines, n))), name) {
+	for _, n := range l.Nested.Nested {
+		if in.Expr && slices.Contains(words(n.Binds(syntax.Mask(l.Lines, n))), name) {
 			return buffer.Pos{}, false
 		}
 	}
-	at, ok := ReadModule(lang, source).Declared[name]
+	at, ok := m.Declared[name]
 	return at, ok
 }
 
@@ -135,9 +139,10 @@ func (s *steps) declared(n *gotreesitter.Node, keep func(*gotreesitter.Node)) {
 }
 
 // Shorthand is where the name at pos is declared, when what is there is an
-// object's property that takes its name from a variable: return { login }.
-func Shorthand(lang, source string, pos buffer.Pos) (buffer.Pos, bool) {
-	s := newStepsAt(lang, source, pos)
+// object's property that takes its name from a variable: return { login };
+// with l the file's lines and nested ranges when the caller has them.
+func Shorthand(lang, source string, pos buffer.Pos, l Lines) (buffer.Pos, bool) {
+	s := newStepsIn(lang, source, pos, l)
 	defer s.release()
 	if s.root == nil {
 		return buffer.Pos{}, false
