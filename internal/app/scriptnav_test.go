@@ -28,7 +28,7 @@ func TestAScriptAskPicksTheProjectsFilesWhenItRuns(t *testing.T) {
 	openAll(t, d, "src/main.ts")
 	s := d.State()
 	waitFor(t, d, "the project's files", func(s *State) bool {
-		return s.symbolFiles().files["src/App.vue"] != "" && s.symbolFiles().files["src/components.d.ts"] != ""
+		return s.symbolFiles().list.get().files["src/App.vue"] != "" && s.symbolFiles().list.get().files["src/components.d.ts"] != ""
 	})
 	f := s.currentFile()
 	a := s.scriptAsk(f.openFile, f.doc.Cursor())
@@ -44,7 +44,7 @@ func TestAScriptAskPicksTheProjectsFilesWhenItRuns(t *testing.T) {
 		names[i] = f.Rel
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"App.vue", "ItemCard.vue"}) || !slices.Equal(a.r.Globals, []string{s.symbolFiles().files["src/components.d.ts"]}) {
+	if !slices.Equal(names, []string{"App.vue", "ItemCard.vue"}) || !slices.Equal(a.r.Globals, []string{s.symbolFiles().list.get().files["src/components.d.ts"]}) {
 		t.Fatalf("picked: %v %v", names, a.r.Globals)
 	}
 	vue := a.vue

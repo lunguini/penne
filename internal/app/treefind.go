@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +45,36 @@ type treeFindSnapshot struct {
 	source        []flatui.TreeNode
 	dirs, ignored map[string]bool
 	allowed       map[string]bool
+}
+
+// files are the files the tree lists in its section i of n (a tree of one
+// has no node for it), in order, those git ignores too.
+func (t treeFindSnapshot) files(i, n int) iter.Seq[string] {
+	nodes := t.source
+	if n > 1 {
+		nodes = nil
+		if i < len(t.source) {
+			nodes = t.source[i].Children
+		}
+	}
+	return func(yield func(string) bool) {
+		var walk func([]flatui.TreeNode) bool
+		walk = func(nodes []flatui.TreeNode) bool {
+			for _, node := range nodes {
+				switch {
+				case strings.HasSuffix(node.ID, placeholderSuffix):
+				case t.dirs[node.ID]:
+					if !walk(node.Children) {
+						return false
+					}
+				case !yield(node.ID):
+					return false
+				}
+			}
+			return true
+		}
+		walk(nodes)
+	}
 }
 
 type treeFindBranch struct {

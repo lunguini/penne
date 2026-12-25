@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -55,25 +56,39 @@ func cloneStringMap(values map[string]string) map[string]string {
 	return copy
 }
 
+// languageChoices are the languages chosen: for files, by path, and for
+// extensions.
+type languageChoices struct{ files, extensions map[string]string }
+
+// languageChoices is a copy of them, to read off the loop.
+func (s *State) languageChoices() languageChoices {
+	return languageChoices{maps.Clone(s.restore.languages), maps.Clone(s.settings.cfg.LanguageExtensions)}
+}
+
 // languageFor resolves the only language used for a path in the app:
 // file choice, extension setting, then detection.
 func (s *State) languageFor(path string) (name, source string) {
-	if name, exists := s.restore.languages[path]; exists {
+	return languageChoices{s.restore.languages, s.settings.cfg.LanguageExtensions}.of(path)
+}
+
+// of is languageFor with these choices.
+func (c languageChoices) of(path string) (name, source string) {
+	if name, exists := c.files[path]; exists {
 		if canonical, ok := syntax.ResolveLanguage(name); ok {
 			return canonical, "file"
 		}
 	}
 	if ext := filepath.Ext(path); ext != "" {
-		if name, exists := s.settings.cfg.LanguageExtensions[strings.ToLower(ext)]; exists {
+		if name, exists := c.extensions[strings.ToLower(ext)]; exists {
 			if canonical, ok := syntax.ResolveLanguage(name); ok {
 				return canonical, "extension"
 			}
 		}
 	}
-	return s.detectedLanguage(path), "detect"
+	return detectedLanguage(path), "detect"
 }
 
-func (s *State) detectedLanguage(path string) string {
+func detectedLanguage(path string) string {
 	name, ok := syntax.Language(path)
 	if !ok {
 		return syntax.PlainText

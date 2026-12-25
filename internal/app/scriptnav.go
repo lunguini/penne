@@ -31,10 +31,10 @@ type scriptAsk struct {
 	r     *modules.Resolver
 	file  string // on disk
 	at    buffer.Pos
-	roots []string // the workspace's folder, by each of its names
+	roots []string      // the workspace's folder, by each of its names
+	files *symbolLister // the project's, listed by pick
 	vue   []search.File
 	open  map[string]buffer.Text // the open files' texts, by path on disk
-	files map[string]string      // the project's files, by path in the workspace and on disk
 }
 
 // scriptAsk is a request about at in f; nil when f is no script, or not the
@@ -45,7 +45,7 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 	}
 	root := s.rootAbs()
 	sources := s.navigationSources()
-	a := &scriptAsk{file: filepath.Clean(onDisk(root, f.path)), at: at, roots: []string{root}, open: sources, files: s.symbolFiles().files}
+	a := &scriptAsk{file: filepath.Clean(onDisk(root, f.path)), at: at, roots: []string{root}, open: sources, files: s.symbolFiles().list}
 	a.r = &modules.Resolver{Root: s.languageRoot(f.path), Text: func(file string) (string, bool) {
 		text, ok := sources[file]
 		if !ok {
@@ -61,7 +61,10 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 // walk of every file of the project, so not on the loop (under and naming
 // call it, once).
 func (a *scriptAsk) pick() {
-	for rel, abs := range a.files {
+	if a.files == nil {
+		return
+	}
+	for rel, abs := range a.files.get().files {
 		switch {
 		case strings.HasSuffix(rel, ".vue"):
 			one := search.File{Rel: path.Base(rel), Path: filepath.Clean(abs)}

@@ -83,7 +83,7 @@ type quickOpen struct {
 	places          map[string]place // choosing between these (choosePlace), not going to a file
 	compared        string           // choosing what to compare this file with (compare.go)
 	query           flatui.TextField
-	candidates      []quickCandidate
+	candidates      func() []quickCandidate // listed when first called, off the loop
 	catalog         quickCatalog
 
 	hits       []quickHit // file results, kept separate to preserve Quick Open ranking
@@ -160,11 +160,11 @@ type quickCatalog struct {
 	commands []quickCommand
 	settings []quickSetting
 	actions  []quickAction
-	symbols  []quickSymbolSource // the project's definitions (nil: not indexed yet)
-	launched []string            // State.launched
-	current  string              // the current file, for ":" ("": none)
-	lines    int                 // its lines
-	cells    bool                // in a terminal, which has no menus to show the ways around
+	symbols  func() []quickSymbolSource // the project's definitions (nil: not indexed yet)
+	launched []string                   // State.launched
+	current  string                     // the current file, for ":" ("": none)
+	lines    int                        // its lines
+	cells    bool                       // in a terminal, which has no menus to show the ways around
 }
 
 type quickRank struct {
@@ -265,10 +265,12 @@ func (s *State) openQuickMode(mode quickMode) {
 	q.stale, q.pending = false, false
 	q.query = flatui.TextField{}
 	q.query.InsertText(quickPrefixes[mode])
-	q.candidates = s.quickCandidates()
+	files := s.quickFiles()
+	q.candidates = files.all()
 	q.catalog = s.quickCatalog()
 	q.cursor, q.top = 0, 0
-	result := rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.filesOnly())
+	result := rankQuickEntries(files.first(quickLimit), // nothing is typed yet
+		q.catalog, q.query.Value, q.filesOnly())
 	q.hits, q.entries, q.message = result.hits, result.entries, result.message
 	q.rankedQ = q.query.Value
 	// Enter on the empty query goes back to the previous file.
@@ -520,14 +522,14 @@ func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, me
 		if !s.unsavedStructureNow(fx) {
 			return nil, "Reading unsaved files' symbols…", false
 		}
-		sources := mergeServerSymbols(s.projectQuickSymbolSources(), s.serverSymbolSources(needle, fx))
+		own, server := s.projectQuickSymbolSources(), s.serverSymbolSources(needle, fx)
 		catalog := q.catalog
 		return func() quickRank {
-			return quickRank{entries: append(rankQuickSymbols(sources, needle, true), quickTextEntry(catalog, needle)...)}
+			return quickRank{entries: append(rankQuickSymbols(mergeServerSymbols(own(), server), needle, true), quickTextEntry(catalog, needle)...)}
 		}, "", false
 	}
 	candidates, catalog := q.candidates, q.catalog
-	return func() quickRank { return rankQuickEntries(candidates, catalog, input, places) }, "", false
+	return func() quickRank { return rankQuickEntries(candidates(), catalog, input, places) }, "", false
 }
 
 func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
@@ -544,7 +546,7 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 		selected = q.pendingKey
 		oldCursor, oldTop = q.pendingCursor, q.pendingTop
 	}
-	q.candidates = s.quickCandidates()
+	q.candidates = s.quickFiles().all()
 	if q.symbolMode() != quickGeneral {
 		s.rerank(fx)
 		return
@@ -594,7 +596,7 @@ func (s *State) freshQuick(fx flatte.Effects[State]) bool {
 		s.rerank(fx)
 		return false
 	}
-	q.ranked(rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.filesOnly()), q.query.Value)
+	q.ranked(rankQuickEntries(q.candidates(), q.catalog, q.query.Value, q.filesOnly()), q.query.Value)
 	return true
 }
 

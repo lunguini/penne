@@ -215,12 +215,12 @@ func TestEveryRootIsNamedInGoToFile(t *testing.T) {
 	s.openQuick()
 	root := filepath.Base(s.rootAbs())
 	for _, want := range []string{root + ": a.txt", filepath.Base(lib) + ": x.txt"} {
-		if !slices.ContainsFunc(s.quick.candidates, func(c quickCandidate) bool { return c.label == want }) {
+		if !slices.ContainsFunc(s.quick.candidates(), func(c quickCandidate) bool { return c.label == want }) {
 			t.Fatalf("go to file lacks %q", want)
 		}
 	}
-	if i := slices.IndexFunc(s.quick.candidates, func(c quickCandidate) bool { return c.label == root+": a.txt" }); s.quick.candidates[i].path != "a.txt" {
-		t.Fatalf("the workspace's file opens as %q", s.quick.candidates[i].path)
+	if i := slices.IndexFunc(s.quick.candidates(), func(c quickCandidate) bool { return c.label == root+": a.txt" }); s.quick.candidates()[i].path != "a.txt" {
+		t.Fatalf("the workspace's file opens as %q", s.quick.candidates()[i].path)
 	}
 	s.selectTreeID(lib + "/x.txt")
 	d.Send(key(flatte.KeyDown))

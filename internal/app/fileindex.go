@@ -24,7 +24,7 @@ const indexStale = time.Minute
 // and the project's symbols. It is one walk off the loop over the trees
 // that have unread folders, its files arriving in batches; a tree read
 // whole needs none. Where the tree has read a folder, the tree's entries
-// are the truth (indexedFiles leaves the index's out).
+// are the truth (unlistedFiles leaves the index's out).
 type fileIndex struct {
 	scope   *flatte.Scope
 	roots   []string            // the trees indexed (rootID, or an added folder's path)
@@ -189,14 +189,9 @@ func (ix *fileIndex) status() string {
 	return ""
 }
 
-// indexedFiles are root's indexed files the tree does not list (their
-// folder is not read in it), less those Files ▸ Hide leaves out.
-func (s *State) indexedFiles(root string) iter.Seq[string] {
-	return unlistedFiles(root, s.index.files[root], s.settings.cfg.Files.Hide, s.dirs, s.pending)
-}
-
-// unlistedFiles is indexedFiles over what it reads: root's indexed files,
-// the patterns that hide, and the tree's folders, those not read pending.
+// unlistedFiles are root's indexed files the tree does not list (their folder
+// is not read in it), less those the patterns in hide leave out: dirs are the
+// tree's folders, those not read yet in unread.
 func unlistedFiles(root string, files, hide []string, dirs, unread map[string]bool) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		top := ""

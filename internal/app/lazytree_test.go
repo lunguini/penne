@@ -39,7 +39,7 @@ func smallBudget(d *deps) { d.scanBudget = 6 }
 
 func candidatePaths(s *State) []string {
 	var out []string
-	for _, c := range s.quickCandidates() {
+	for _, c := range s.quickFiles().all()() {
 		out = append(out, c.path)
 	}
 	slices.Sort(out)

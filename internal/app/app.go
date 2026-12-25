@@ -1279,7 +1279,7 @@ func (s *State) graft(id string, listing directoryListing, err error) {
 	if f := s.folderOf(id); f != nil {
 		in = &f.entries
 	}
-	if e := findEntry(in, id); e != nil {
+	if e := ownEntry(in, id); e != nil {
 		e.Pending = false
 		e.Children = nil
 		if err == nil {
@@ -1314,6 +1314,24 @@ func findEntry(e *workspace.Entry, path string) *workspace.Entry {
 		c := &e.Children[i]
 		if c.Path == path || strings.HasPrefix(path, c.Path+"/") {
 			return findEntry(c, path)
+		}
+	}
+	return nil
+}
+
+// ownEntry is findEntry to change what it finds: the lists on the way to it
+// are copied, as a look at the tree off the loop reads those there were.
+func ownEntry(e *workspace.Entry, path string) *workspace.Entry {
+	if e.Path == path {
+		return e
+	}
+	for i, c := range e.Children {
+		if c.Path == path || strings.HasPrefix(path, c.Path+"/") {
+			if findEntry(&c, path) == nil {
+				return nil
+			}
+			e.Children = slices.Clone(e.Children)
+			return ownEntry(&e.Children[i], path)
 		}
 	}
 	return nil

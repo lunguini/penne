@@ -40,8 +40,8 @@ func TestScanFillsTreeAndHeader(t *testing.T) {
 	f := d.Settle()
 	flatest.AssertGoldenFrame(t, "testdata/initial.golden", f)
 	s := d.State()
-	if s.scanning || s.scanErr != nil || len(s.quickCandidates()) != 6 || len(s.index.roots) != 0 {
-		t.Fatalf("scan state: scanning=%v err=%v files=%d index=%v", s.scanning, s.scanErr, len(s.quickCandidates()), s.index.roots)
+	if s.scanning || s.scanErr != nil || len(s.quickFiles().all()()) != 6 || len(s.index.roots) != 0 {
+		t.Fatalf("scan state: scanning=%v err=%v files=%d index=%v", s.scanning, s.scanErr, len(s.quickFiles().all()()), s.index.roots)
 	}
 }
 

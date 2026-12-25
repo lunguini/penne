@@ -86,7 +86,7 @@ func minute(d *flatest.Driver[State]) {
 func TestAQuietWindowLooksAtFewFiles(t *testing.T) {
 	t.Parallel()
 	d, _, c := quietWindow(t)
-	files := d.State().treeWatch.symbols.files
+	files := d.State().treeWatch.symbols.list.get().files
 	c.reset()
 	minute(d)
 	looks := int(time.Minute / treeWatchEvery)
@@ -96,8 +96,8 @@ func TestAQuietWindowLooksAtFewFiles(t *testing.T) {
 	if n := c.files["f00.go"]; n != looks {
 		t.Errorf("the changed file was looked at %d times in %d looks", n, looks)
 	}
-	if reflect.ValueOf(files).Pointer() != reflect.ValueOf(d.State().treeWatch.symbols.files).Pointer() {
-		t.Error("the project's files were worked out again, on the loop, though nothing changed")
+	if reflect.ValueOf(files).Pointer() != reflect.ValueOf(d.State().treeWatch.symbols.list.get().files).Pointer() {
+		t.Error("the project's files were worked out again though nothing changed")
 	}
 	if c.updates > 200 { // ticks and what they found; each is a frame
 		t.Errorf("%d updates in a quiet minute", c.updates)

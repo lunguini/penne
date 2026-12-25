@@ -3,6 +3,7 @@ package syntax
 import (
 	"bytes"
 	"strings"
+	"sync"
 
 	"github.com/odvcencio/gotreesitter"
 
@@ -212,6 +213,17 @@ func partRanges(lang string, p part, base int) []gotreesitter.HighlightRange {
 	if (string(p.text) == "as" || string(p.text) == "else") && p.before == "" { // the host's own words
 		return []gotreesitter.HighlightRange{{StartByte: uint32(base + p.start), EndByte: uint32(base + p.end), Capture: "keyword"}}
 	}
+	var out []gotreesitter.HighlightRange
+	for _, r := range readParts.captures(lang, p) {
+		r.StartByte += uint32(base + p.start)
+		r.EndByte += uint32(base + p.start)
+		out = append(out, r)
+	}
+	return out
+}
+
+// partCaptures is partRanges' captures, counted from p's text.
+func partCaptures(lang string, p part) []gotreesitter.HighlightRange {
 	code := make([]byte, 0, len(p.before)+len(p.text)+len(p.after)+1)
 	code = append(append(append(append(code, p.before...), p.text...), p.after...), '\n')
 	var rs []gotreesitter.HighlightRange
@@ -235,8 +247,56 @@ func partRanges(lang string, p part, base int) []gotreesitter.HighlightRange {
 		if from >= to {
 			continue
 		}
-		r.StartByte, r.EndByte = uint32(base+p.start+from), uint32(base+p.start+to)
+		r.StartByte, r.EndByte = uint32(from), uint32(to)
 		out = append(out, r)
 	}
 	return out
+}
+
+const (
+	partMemoText = 256  // the longest part kept: an expression, not a script
+	partMemoSize = 2048 // the parts kept, twice over
+)
+
+// partMemo keeps the captures of the parts read last. A template has
+// hundreds of expressions, each a parse of its own, and a key typed in one
+// of them has the whole chunk read again.
+type partMemo struct {
+	mu         sync.Mutex
+	now, older map[partKey][]gotreesitter.HighlightRange
+	parsed     int // parts that were read (tests)
+}
+
+type partKey struct{ lang, before, after, text string }
+
+var readParts partMemo
+
+// captures is partCaptures, shared: not to be written to.
+func (m *partMemo) captures(lang string, p part) []gotreesitter.HighlightRange {
+	if len(p.text) > partMemoText {
+		return partCaptures(lang, p)
+	}
+	key := partKey{lang, p.before, p.after, string(p.text)}
+	m.mu.Lock()
+	rs, ok := m.now[key]
+	if !ok {
+		rs, ok = m.older[key]
+	}
+	m.mu.Unlock()
+	if !ok {
+		rs = partCaptures(lang, p)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !ok {
+		m.parsed++
+	}
+	if len(m.now) >= partMemoSize {
+		m.older, m.now = m.now, nil
+	}
+	if m.now == nil {
+		m.now = map[partKey][]gotreesitter.HighlightRange{}
+	}
+	m.now[key] = rs
+	return rs
 }

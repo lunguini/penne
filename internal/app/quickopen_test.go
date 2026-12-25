@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -740,14 +739,14 @@ func TestProjectSymbolIndexFirstPassIsNotRestarted(t *testing.T) {
 	fx := flatte.Effects[State]{} // the passes started are not run
 	s.startProjectSymbolIndex(fx)
 	index := &s.projectSymbols
-	generation, pending := index.generation, maps.Clone(index.pending)
-	if index.ready || len(pending) != 2 {
+	generation := index.generation
+	if index.ready || !index.running || index.relist {
 		t.Fatalf("the first pass: %+v", index)
 	}
 	s.syncProjectSymbolIndex(nil, fx)
 	s.syncProjectSymbolIndex([]string{"a.go"}, fx)
-	if index.generation != generation || index.pending["b.go"] != pending["b.go"] || index.pending["a.go"] == pending["a.go"] {
-		t.Fatalf("restarted: generation %d (was %d), pending %v (was %v)", index.generation, generation, index.pending, pending)
+	if index.generation != generation || !index.relist || len(index.pending) != 1 || index.pending["a.go"] == 0 {
+		t.Fatalf("restarted: generation %d (was %d), pending %v, listed again %v", index.generation, generation, index.pending, index.relist)
 	}
 }
 

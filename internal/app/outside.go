@@ -317,13 +317,15 @@ func (s *State) openFound(look linkSearch, links []term.Link, fx flatte.Effects[
 func (s *State) choosePlace(found []place) {
 	s.openQuick()
 	q := &s.quick
-	q.candidates, q.places = nil, map[string]place{}
+	var candidates []quickCandidate
+	q.places = map[string]place{}
 	for _, p := range found {
 		p.onDisk = true
-		q.candidates = append(q.candidates, quickCandidate{path: p.path, label: p.path})
+		candidates = append(candidates, quickCandidate{path: p.path, label: p.path})
 		q.places[p.path] = p
 	}
-	result := rankQuickEntries(q.candidates, q.catalog, "", true)
+	q.candidates = func() []quickCandidate { return candidates }
+	result := rankQuickEntries(candidates, q.catalog, "", true)
 	q.hits, q.entries, q.message, q.rankedQ, q.cursor, q.top = result.hits, result.entries, result.message, "", 0, 0
 }
 
