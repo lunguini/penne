@@ -113,6 +113,12 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		}
 		return s.changeMenu(n)
 	}
+	if n, ok := rowOf(base, historyRowPrefix); ok {
+		if !other {
+			v = s.paneView(s.pane)
+		}
+		return historyMenu(v.shownHistory(), n)
+	}
 	switch {
 	case other:
 		return nil
@@ -625,7 +631,9 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 			s.comparePair(filePair{first, second}, fx)
 			break
 		}
-		s.pickCompared(s.tabNamed(arg))
+		s.pickCompared(s.tabNamed(arg), fx)
+	case actHistoryOpen, actHistoryCompare, actHistoryCopy:
+		s.historyAction(act, arg, fx)
 	case actCompareClipboard:
 		s.compareClipboard(s.tabNamed(arg), false, fx)
 	case actReview:

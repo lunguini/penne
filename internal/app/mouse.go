@@ -227,5 +227,5 @@ func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.waitClick(m.Target, fx) || s.diskClick(m.Target, fx) || s.largeClick(m.Target, fx) || s.removedClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.reviewBarClick(m.Target, fx) || s.historyClick(m.Target, fx) || s.outputClick(m.Target, fx) || s.diffClick(m.Target, fx) || s.changesClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.waitClick(m.Target, fx) || s.diskClick(m.Target, fx) || s.largeClick(m.Target, fx) || s.removedClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.reviewBarClick(m.Target, fx) || s.historyClick(m, fx) || s.outputClick(m.Target, fx) || s.diffClick(m.Target, fx) || s.changesClick(m.Target, fx))
 }

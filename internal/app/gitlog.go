@@ -579,7 +579,7 @@ func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.focusEditor()
 	case isRune(k, '/') && !naming || primary(k) && k.Rune == 'f' && !k.Mod.Contains(flatte.ModShift):
 		l.field = idLogQuery
-	case primary(k) && k.Mod.Contains(flatte.ModAlt) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'c' || k.Rune == 'C'):
+	case isCopyHash(k):
 		if c, ok := s.selectedCommit(); ok {
 			fx.SetClipboard(c.Hash)
 		}

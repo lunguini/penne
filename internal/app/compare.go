@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/vcs"
@@ -213,8 +215,12 @@ func (s *State) compareWith(fx flatte.Effects[State]) {
 		s.comparePair(p, fx)
 		return
 	}
+	if hl := s.shownHistory(); hl != nil && !hl.local && s.focused() == PaneEditor {
+		s.compareChosen(hl, fx)
+		return
+	}
 	if path := s.compareTarget(); path != "" {
-		s.pickCompared(path)
+		s.pickCompared(path, fx)
 		return
 	}
 	s.notice = "Choose a file to compare"
@@ -229,9 +235,13 @@ func (s *State) compareFiles(left, path string, fx flatte.Effects[State]) {
 	s.openDiff(path, fileRevPrefix+onDisk(s.rootAbs(), left), false, fx)
 }
 
-// pickCompared asks, in the launcher, which file to compare path with: the
-// open ones first, then the project's.
-func (s *State) pickCompared(path string) {
+// comparedCommits is how many of a file's last commits it can be compared
+// with by name; its history has them all.
+const comparedCommits = 20
+
+// pickCompared asks, in the launcher, what to compare path with: a file, the
+// open ones first, or itself on a branch or in a commit that changed it.
+func (s *State) pickCompared(path string, fx flatte.Effects[State]) {
 	s.openQuick()
 	q := &s.quick
 	q.compared = path
@@ -245,7 +255,55 @@ func (s *State) pickCompared(path string) {
 		}
 		return 1
 	})
+	q.catalog = quickCatalog{actions: s.comparedBranches(path)}
 	q.ranked(rankQuickEntries(q.candidates, q.catalog, "", true), "")
+	file, generation := onDisk(s.root, path), q.generation
+	flatte.Latest(fx, "compare.commits",
+		func(ctx context.Context) ([]vcs.CommitInfo, error) {
+			return vcs.History(ctx, file, 0, 0, comparedCommits)
+		},
+		func(s *State, commits []vcs.CommitInfo, _ error) { // no repository, no commits
+			q := &s.quick
+			if !q.open || q.compared != path || q.generation < generation || len(commits) == 0 {
+				return
+			}
+			actions := slices.Clone(q.catalog.actions)
+			for _, c := range commits {
+				detail := c.Short() + " · " + c.Author + " · " + c.When.Format(time.DateOnly)
+				actions = append(actions, quickAction{
+					kind: quickEntryRevision, group: "Commits", id: c.Hash, label: c.Summary, detail: detail,
+					text: quickDisplayText(c.Summary, detail, ""), icon: layout.IconClock,
+				})
+			}
+			q.catalog.actions = actions
+			s.rerankKept(fx)
+		})
+}
+
+// comparedBranches are the branches path can be compared with: those of the
+// repository it is in.
+func (s *State) comparedBranches(path string) []quickAction {
+	info := &s.branches.info
+	if info.Top == "" || !inTree(onDisk(s.root, path), info.Top) {
+		return nil
+	}
+	var out []quickAction
+	add := func(prefix string, list []vcs.Branch) {
+		for _, b := range list {
+			detail := ""
+			if b.Current {
+				detail = "Current branch"
+			}
+			out = append(out, quickAction{
+				kind: quickEntryRevision, group: "Branches", id: prefix + b.Name, label: b.Name, detail: detail,
+				text: quickDisplayText(b.Name, detail, ""), icon: layout.IconBranch,
+			})
+		}
+	}
+	add(refsLocal, info.Local)
+	add(refsRemote, info.Followed)
+	add(refsRemote, info.Remote)
+	return out
 }
 
 // compareClipboard asks for the clipboard's text to compare path with, or
