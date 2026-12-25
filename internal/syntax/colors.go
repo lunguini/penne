@@ -38,6 +38,7 @@ type Colors struct {
 	host     *host // set for a language that holds others: each chunk then starts in a state of it
 	lastMade int   // chunks the last Edit rebuilt (tests)
 	restated int   // chunks an edit elsewhere made start in another state (tests)
+	asked    int   // chunks read because their ranges were asked for (tests)
 	snaps    int   // edits that ended a chunk at an old boundary (tests)
 }
 
@@ -52,8 +53,10 @@ type entry struct {
 	Chunk  // Hash is computed when first needed (hashed)
 	hashed bool
 	state  hostState // what of a host file the chunk starts in
-	spans  [][]Span  // the chunk's colors, or until fresh, those carried over from before an edit
-	fresh  bool      // spans are this chunk's own highlight
+	nested []Nested  // the ranges of a host file in it, once held
+	held   bool
+	spans  [][]Span // the chunk's colors, or until fresh, those carried over from before an edit
+	fresh  bool     // spans are this chunk's own highlight
 }
 
 // hash is entry k's hash, computed on first use: most chunks of a huge
@@ -210,7 +213,9 @@ func (c *Colors) replace(t Lines, a, j int, made []Chunk, carry func(int) []Span
 		e := entry{Chunk: ch, hashed: true, state: st}
 		if c.host != nil {
 			e.Hash ^= st.hash()
-			st = c.host.scan(st, t, ch.Start, ch.End, nil)
+			f := &findings{} // read on the way: typing asks for them several times a key
+			st = c.host.scan(st, t, ch.Start, ch.End, f)
+			e.nested, e.held = f.nested, true
 		}
 		if spans, ok := c.cache[e.Hash]; ok {
 			e.spans, e.fresh = spans, true
@@ -240,7 +245,7 @@ func (c *Colors) replace(t Lines, a, j int, made []Chunk, carry func(int) []Span
 		// that. They keep their old colors until highlighted again.
 		for k := a + len(news); k < len(c.ents) && c.ents[k].state != st; k++ {
 			e := &c.ents[k]
-			e.state, e.hashed, e.fresh = st, false, false
+			e.state, e.hashed, e.fresh, e.nested, e.held = st, false, false, nil, false
 			st = c.host.scan(st, t, e.Start, e.End, nil)
 			c.restated++
 		}
@@ -393,9 +398,14 @@ func (c *Colors) NestedAt(pos buffer.Pos) (Nested, bool) {
 	if c.host == nil || k < 0 {
 		return Nested{}, false
 	}
-	e, f := &c.ents[k], &findings{}
-	c.host.scan(e.state, c.text, e.Start, e.End, f)
-	n, ok := nestedAt(f.nested, buffer.Pos{Line: pos.Line - e.Start, Col: pos.Col})
+	e := &c.ents[k]
+	if !e.held {
+		f := &findings{}
+		c.host.scan(e.state, c.text, e.Start, e.End, f)
+		e.nested, e.held = f.nested, true
+		c.asked++
+	}
+	n, ok := nestedAt(e.nested, buffer.Pos{Line: pos.Line - e.Start, Col: pos.Col})
 	n.Start.Line += e.Start
 	n.End.Line += e.Start
 	return n, ok

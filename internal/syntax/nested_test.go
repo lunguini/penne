@@ -398,3 +398,62 @@ func BenchmarkVueRestate(b *testing.B) {
 		c.Edit(sliceLines(lines), 0, 1, 1)
 	}
 }
+
+// vuePage is a component whose template has n expressions, each its own.
+func vuePage(n int) []string {
+	lines := []string{"<template>", "  <div>"}
+	for i := range n {
+		lines = append(lines, fmt.Sprintf("    <p :id=\"memoId%d\">text</p>", i))
+	}
+	return append(lines, "  </div>", "</template>")
+}
+
+// A key typed in one of a template's expressions has that one read again,
+// not the hundred beside it, and asks where the nested ranges are without
+// another reading of the chunk.
+func TestTypingReadsOnlyTheExpressionTyped(t *testing.T) {
+	lines := vuePage(100)
+	c := NewColorsForLanguage("a.vue", lineSlice(lines), "vue")
+	color := func() int {
+		was := readParts.parsed
+		jobs := c.Want(0, 600)
+		c.Apply(jobs, RunJobsForLanguage("a.vue", "vue", jobs, nil))
+		return readParts.parsed - was
+	}
+	if n := color(); n < 100 {
+		t.Fatalf("%d expressions read at first", n)
+	}
+	for k := range 3 {
+		lines = slices.Clone(lines)
+		lines[50] = strings.Replace(lines[50], "memoId", "memoIdx", 1)
+		c.Edit(lineSlice(lines), 50, 51, 51)
+		at := buffer.Pos{Line: 50, Col: 12}
+		for range 5 {
+			if got := c.LanguageAt(at); got != "typescript" {
+				t.Fatalf("key %d: %s at the expression", k, got)
+			}
+		}
+		if n := color(); n != 1 {
+			t.Errorf("key %d: %d expressions read", k, n)
+		}
+	}
+	if c.asked != 0 {
+		t.Errorf("the chunk was read %d times more", c.asked)
+	}
+	fresh := NewColorsForLanguage("a.vue", lineSlice(lines), "vue")
+	jobs := fresh.Want(0, 600)
+	fresh.Apply(jobs, RunJobsForLanguage("a.vue", "vue", jobs, nil))
+	for i := range lines {
+		if !slices.Equal(c.Line(i), fresh.Line(i)) {
+			t.Fatalf("line %d: %v, afresh %v", i, c.Line(i), fresh.Line(i))
+		}
+		for col := range len(lines[i]) + 1 {
+			at := buffer.Pos{Line: i, Col: col}
+			a, aok := c.NestedAt(at)
+			b, bok := fresh.NestedAt(at)
+			if a != b || aok != bok {
+				t.Fatalf("%v: %+v, afresh %+v", at, a, b)
+			}
+		}
+	}
+}
