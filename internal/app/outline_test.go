@@ -124,8 +124,7 @@ func TestOutlineKeysFilterAndJump(t *testing.T) {
 	d.Send(key(flatte.KeyEnd))
 
 	// Tab reaches the Outline as it does the other panes.
-	s.focus.Select(int(PaneEditor))
-	d.Send(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift})
+	s.focus.Select(int(PaneTree))
 	d.Send(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift})
 	if s.focused() != PaneOutline {
 		t.Fatalf("Tab focus = %v, want the Outline", s.focused())
