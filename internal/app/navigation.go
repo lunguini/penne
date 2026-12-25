@@ -429,24 +429,6 @@ func (s *State) findUsages(fx flatte.Effects[State]) {
 		}}, fx)
 }
 
-// syncedDoc is a document a server has open: its service, and the version it
-// was last given.
-type syncedDoc struct {
-	svc     *languageService
-	version int32
-}
-
-// syncedDocs are the documents the servers have open, by URI.
-func (s *State) syncedDocs() map[string]syncedDoc {
-	out := map[string]syncedDoc{}
-	for path, doc := range s.servers.docs {
-		if svc := s.servers.services[doc.key]; svc != nil && doc.file.lspVersion > 0 {
-			out[s.fileURI(path)] = syncedDoc{svc, doc.file.lspVersion}
-		}
-	}
-	return out
-}
-
 // wordUnderCaret is the word at doc's caret; none without a doc, as where a
 // page or a file still loading shows.
 func wordUnderCaret(doc *editor.View) (string, buffer.Pos, bool) {
