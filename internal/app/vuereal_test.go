@@ -358,7 +358,6 @@ func TestVueRealMoves(t *testing.T) {
 		t.Log(s.notice)
 		s.focus.Select(int(PaneTree))
 		d.Send(flatte.MenuEvent{ID: mUndo})
-		answerUndo(t, d, 0)
 		waitFor(t, d, "Undo", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Undo") })
 		for name, want := range before {
 			if got := readFile(t, root, name); got != want {
@@ -380,7 +379,7 @@ func moveThrough(t *testing.T, d *flatest.Driver[State], id, folder string) {
 		if s.notice != "" && s.fileOp == nil && s.renamePreview == nil {
 			t.Fatalf("no preview: %q", s.notice)
 		}
-		return s.renamePreview != nil
+		return s.renamePreview != nil && len(s.renamePreview.rows) > 0
 	})
 	d.Send(key(flatte.KeyEnter))
 	waitFor(t, d, "the change", func(s *State) bool { return idle(s) && s.notice != "" })

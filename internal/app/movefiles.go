@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,11 +19,12 @@ import (
 
 // A file or folder renamed or moved in Files takes its imports with it: the
 // language servers say, before it moves, what they would change (startMove,
-// lsp.Service.WillMove), the user looks at that first when other files
-// change (renamepreview.go), and the changes are made in the files once it
-// is moved (mendImports). It is one change with the move, which one Undo
-// takes back (changeSet.move). A server that fails, or is late, or is not
-// there, keeps no file from moving: what was not updated is said.
+// lsp.Service.WillMove), the user agrees to that in the rename preview
+// (renamepreview.go), and the changes are made in the files once it is moved
+// (mendImports). It is one change with the move, which one Undo takes back
+// unasked (changeSet.move): both are made, or neither. While a server is slow
+// the wait can be ended, and when one fails the move is offered without the
+// imports.
 
 // importsBudget is how long the servers have (deps.importsBudget): time for
 // one that is started for the question to read the project.
@@ -78,8 +80,12 @@ type follower struct {
 	shown   lsp.ShownFile
 }
 
-// startMove renames or moves the file of op, asking the servers about its
-// imports first.
+// errTaken is a move to a name that is there already: the move itself says it.
+var errTaken = errors.New("that name already exists")
+
+// startMove renames or moves the file of op: it asks the servers about its
+// imports, and the user about what they answer (renamepreview.go), first.
+// Every way to move a file in Files comes through here, but Undo's.
 func (s *State) startMove(op *treeOperation, fx flatte.Effects[State]) {
 	op.mend = &mending{}
 	if s.settings.cfg.Files.UpdateImports == config.UpdateImportsNever {
@@ -94,53 +100,71 @@ func (s *State) startMove(op *treeOperation, fx flatte.Effects[State]) {
 		s.runTreeOperation(op, fx)
 		return
 	}
-	s.fileOp = op
-	says := "Looking for the imports of " + pathBase(op.from) + "…"
-	s.renameWait.start(fx, "files.imports.wait", navigationPatience, "", func(s *State) { s.notice = says })
-	budget, writes := s.deps.importsBudget, s.shared().writes
-	root := s.root
+	given, giveUp := context.WithCancel(context.Background())
+	s.fileOp, op.giveUp = op, giveUp
+	s.renameWait.start(fx, "files.imports.wait", navigationPatience, "", func(s *State) {
+		if s.fileOp == op && !op.running && s.activeOverlay() == overlayNone {
+			s.renamePreview = &renamePreviewState{open: true, moving: op, waiting: true, pane: s.pane, oldName: pathBase(op.from), newName: op.target()}
+		}
+	})
+	budget, writes, root := s.deps.importsBudget, s.shared().writes, s.root
 	flatte.Latest(fx, "files.imports", func(ctx context.Context) (lsp.WorkspaceEdit, error) {
+		if to, err := os.Lstat(move.To); err == nil {
+			if from, err := os.Lstat(move.From); err == nil && !os.SameFile(from, to) {
+				return lsp.WorkspaceEdit{}, errTaken
+			}
+		}
 		ctx, cancel := context.WithTimeout(ctx, budget)
 		defer cancel()
+		defer context.AfterFunc(given, cancel)()
 		return importEdits(ctx, followers, move)
 	}, func(s *State, edit lsp.WorkspaceEdit, err error) {
-		if s.fileOp != op || errors.Is(err, context.Canceled) {
-			return // given up (stopMove), or another workspace
-		}
-		s.importsWaited(says)
-		if s.root != root {
+		switch {
+		case s.fileOp != op || op.running:
+			return // given up, or moved without waiting
+		case s.root != root:
+			s.waitedForImports()
 			s.dropMove(op)
-			return
-		}
-		op.mend.missed = missedWords(err)
-		if len(edit.Files) == 0 {
+		case errors.Is(err, errTaken), err == nil && len(edit.Files) == 0:
+			s.waitedForImports()
 			s.runTreeOperation(op, fx)
-			return
+		case len(edit.Files) == 0:
+			s.offerMove(op, missedWords(err))
+		default:
+			op.mend.missed = missedWords(err)
+			s.planMove(op, edit, writes, fx)
 		}
-		s.planMove(op, move, edit, writes, fx)
 	})
 }
 
-// importsWaited ends the wait that says so.
-func (s *State) importsWaited(says string) {
+// waitedForImports ends the wait for them, and the panel that says so.
+func (s *State) waitedForImports() {
 	s.renameWait.stop()
-	if s.notice == says {
-		s.notice = ""
+	if p := s.renamePreview; p != nil && p.waiting {
+		s.renamePreview = nil
 	}
 }
 
-// stopMove gives up a move whose imports are being looked for; it reports
-// whether there was one.
-func (s *State) stopMove(fx flatte.Effects[State]) bool {
+// offerMove says that the imports of op's file could not be looked up, and
+// offers to move it anyway.
+func (s *State) offerMove(op *treeOperation, reason string) {
+	s.waitedForImports()
+	s.dropMove(op)
+	s.closeOverlay()
+	s.renamePreview = &renamePreviewState{open: true, moving: op, failed: reason, pane: s.pane, oldName: pathBase(op.from), newName: op.target()}
+}
+
+// stopMove gives up a move whose imports are being looked for.
+func (s *State) stopMove() {
 	op := s.fileOp
 	if op == nil || op.mend == nil || op.running {
-		return false
+		return
 	}
-	flatte.Cancel(fx, "files.imports")
-	s.renameWait.stop()
-	s.notice = ""
+	if op.giveUp != nil {
+		op.giveUp()
+	}
+	s.waitedForImports()
 	s.dropMove(op)
-	return true
 }
 
 func (s *State) dropMove(op *treeOperation) {
@@ -283,25 +307,21 @@ func entryAt(entry workspace.Entry, path string) *workspace.Entry {
 	return at
 }
 
-// planMove reads the files that change with op, and then moves it, or shows
-// the changes first.
-func (s *State) planMove(op *treeOperation, move lsp.FileMove, edit lsp.WorkspaceEdit, writes uint64, fx flatte.Effects[State]) {
-	stale := func(s *State, reason string) { // without the imports
-		op.mend.missed = reason
-		s.runTreeOperation(op, fx)
-	}
+// planMove reads the files that change with op, and shows the changes; with
+// the setting Always, and all of them known, it moves at once.
+func (s *State) planMove(op *treeOperation, edit lsp.WorkspaceEdit, writes uint64, fx flatte.Effects[State]) {
 	inputs, unread := s.editInputs(edit, s.treePath(op.root, op.from))
 	if unread != "" {
-		stale(s, unread+" is not loaded")
+		s.offerMove(op, unread+" is not loaded")
 		return
 	}
 	flatte.Latest(fx, "files.imports", func(ctx context.Context) ([]renamePreviewRead, error) { return readEdits(ctx, inputs) },
 		func(s *State, reads []renamePreviewRead, err error) {
-			if s.fileOp != op || errors.Is(err, context.Canceled) {
+			if s.fileOp != op || op.running {
 				return
 			}
 			if err != nil {
-				stale(s, err.Error())
+				s.offerMove(op, sayLine(err.Error()))
 				return
 			}
 			files, changed := s.editsRead(reads)
@@ -311,16 +331,13 @@ func (s *State) planMove(op *treeOperation, move lsp.FileMove, edit lsp.Workspac
 				}
 			}
 			if changed != "" {
-				stale(s, changed+" meanwhile")
+				s.offerMove(op, changed+" meanwhile")
 				return
 			}
+			s.waitedForImports()
 			p := &renamePreviewState{open: true, moving: op, root: s.rootAbs(), pane: s.pane, writes: writes,
 				oldName: pathBase(op.from), newName: op.target(), files: files, rows: previewRows(files, false)}
-			outside := slices.ContainsFunc(files, func(f renamePreviewFile) bool {
-				disk := s.diskPath(f.path)
-				return disk != move.From && !pathWithin(move.From, disk)
-			})
-			if !outside || s.settings.cfg.Files.UpdateImports == config.UpdateImportsAlways {
+			if s.settings.cfg.Files.UpdateImports == config.UpdateImportsAlways && op.mend.missed == "" {
 				s.applyMove(p, fx)
 				return
 			}
@@ -333,23 +350,76 @@ func (s *State) planMove(op *treeOperation, move lsp.FileMove, edit lsp.Workspac
 // leaveImports moves the file and changes no import.
 func (s *State) leaveImports(fx flatte.Effects[State]) {
 	op := s.renamePreview.moving
-	s.closeRenamePreview()
+	if op.giveUp != nil {
+		op.giveUp()
+	}
+	s.renameWait.stop()
+	s.renamePreview = nil
 	op.mend = &mending{}
-	s.runPreviewed(op, fx)
+	if s.canMoveNow(op) {
+		s.runTreeOperation(op, fx)
+	}
 }
 
-// applyMove moves the file of p's preview, with the changes ticked in it.
-func (s *State) applyMove(p *renamePreviewState, fx flatte.Effects[State]) {
-	p.moving.mend.edit, p.moving.mend.targets = p.chosen()
-	s.runPreviewed(p.moving, fx)
-}
-
-func (s *State) runPreviewed(op *treeOperation, fx flatte.Effects[State]) {
+// canMoveNow reports whether op can still be done, and says when not.
+func (s *State) canMoveNow(op *treeOperation) bool {
 	if s.root != op.stateRoot || !s.treeRootLive(op.root) || s.fileOp != nil && s.fileOp != op {
 		s.notice = "Files changed meanwhile: " + pathBase(op.from) + " was not moved"
+		return false
+	}
+	return true
+}
+
+// applyMove moves the file of p's preview with the changes ticked in it. A
+// file that is not as it was shown stops all of it.
+func (s *State) applyMove(p *renamePreviewState, fx flatte.Effects[State]) {
+	op := p.moving
+	if !s.canMoveNow(op) {
 		return
 	}
-	s.runTreeOperation(op, fx)
+	edit, targets := p.chosen()
+	plan := func(s *State) (steps []changeStep, reason string) {
+		for _, file := range p.files {
+			if stale := s.editStaleSince(file); stale != "" {
+				return nil, stale + " meanwhile"
+			}
+		}
+		for _, fe := range edit.Files {
+			fe.Version = nil // targets has the versions
+			st, _, reason := s.planFileEdit(fe, editBase{writes: p.writes, targets: targets, label: op.label()}, fx)
+			if reason != "" {
+				return nil, reason
+			}
+			steps = append(steps, st)
+		}
+		return steps, ""
+	}
+	refuse := func(s *State, reason string) {
+		s.dropMove(op)
+		s.notice = pathBase(op.from) + " was not moved: " + reason
+	}
+	steps, reason := plan(s)
+	if reason != "" {
+		refuse(s, reason)
+		return
+	}
+	op.mend.edit, op.mend.targets = edit, targets
+	s.fileOp = op
+	flatte.Latest(fx, "files.imports", func(context.Context) ([]string, error) { return staleOnDisk(steps), nil },
+		func(s *State, stale []string, _ error) {
+			if s.fileOp != op || op.running {
+				return
+			}
+			if _, reason := plan(s); reason != "" {
+				refuse(s, reason)
+			} else if len(stale) > 0 {
+				refuse(s, filepath.Base(stale[0])+" changed on disk meanwhile")
+			} else if s.canMoveNow(op) {
+				s.runTreeOperation(op, fx)
+			} else {
+				s.dropMove(op)
+			}
+		})
 }
 
 // mendImports makes the changes of the move op, which m tells of, in the
@@ -377,6 +447,16 @@ func (s *State) mendImports(op *treeOperation, m *fileMove, fx flatte.Effects[St
 		done(s, nil, mend.missed)
 		return
 	}
+	back := func(s *State, reason string) { // the user agreed to both or none
+		set.files = nil
+		s.moveBack(set, fx, func(s *State, why string) {
+			if why != "" {
+				done(s, nil, reason)
+				return
+			}
+			s.notice = pathBase(op.from) + " was not moved: " + reason
+		})
+	}
 	base := editBase{writes: s.shared().writes, targets: map[string]editExpectation{}, label: set.name}
 	names := s.moveIn(m, fx).names
 	for path, expected := range mend.targets {
@@ -391,15 +471,14 @@ func (s *State) mendImports(op *treeOperation, m *fileMove, fx flatte.Effects[St
 		fe.URI, fe.Version = s.fileURI(names(s.uriPath(fe.URI))), nil // targets has the versions
 		st, file, reason := s.planFileEdit(fe, base, fx)
 		if reason != "" {
-			done(s, nil, reason)
+			back(s, reason)
 			return
 		}
 		steps, set.files = append(steps, st), append(set.files, file)
 	}
 	s.runSteps(set.name, steps, fx, func(s *State, err error) {
 		if err != nil {
-			set.files = nil
-			done(s, nil, err.Error())
+			back(s, err.Error())
 			return
 		}
 		for i, c := range set.files {

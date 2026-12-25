@@ -100,6 +100,9 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 	if s.railDrag.hold.held {
 		s.dropRailButton(m, fx)
 	}
+	if s.treeDrag.hold.held {
+		s.dropTreeRow(m, fx)
+	}
 	if s.termMouse != flatte.MouseNone {
 		s.terminalMouse(m, s.termMouse)
 	}
@@ -145,6 +148,8 @@ func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.dragGlass(m)
 	case s.railDrag.hold.held:
 		s.dragRailButton(m)
+	case s.treeDrag.hold.held:
+		s.dragTreeRow(m, fx)
 	case s.tabDrag.hold.held:
 		if m.Button == flatte.MouseLeft {
 			s.dragTab(m, fx)

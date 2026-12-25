@@ -430,6 +430,9 @@ func (s *State) canEditMenu(id string) bool {
 	if s.focused() == PaneTree && (id == mUndo || id == mRedo) {
 		return s.fileOp == nil && s.lastMove(id == mRedo) != nil
 	}
+	if s.focused() == PaneTree && (id == mCut || id == mPaste) {
+		return s.canCutTree(id == mPaste)
+	}
 	if s.focused() != PaneEditor || !s.currentFile().ready() {
 		return false
 	}
@@ -478,6 +481,14 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	}
 	if s.focused() == PaneTree && (id == mUndo || id == mRedo) {
 		s.askStep(s.lastMove(id == mRedo), id == mRedo, nil, fx)
+		return
+	}
+	if s.focused() == PaneTree && id == mCut {
+		s.cutTree()
+		return
+	}
+	if s.focused() == PaneTree && id == mPaste {
+		s.pasteTree(fx)
 		return
 	}
 	if id == mUndo && s.reviewSession() != "" {

@@ -147,6 +147,9 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 	if ghost := s.railGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
+	if ghost := s.treeGhost(g, pal); ghost != nil {
+		kids = append(kids, ghost)
+	}
 	root := layout.Col{Children: kids}
 	pointer := flatte.PointerShapeDefault
 	if s.terms.hover != nil {
@@ -157,7 +160,7 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 		pointer = flatte.PointerShapeGrabbing
 	case s.tabDrag.hold.held:
 		pointer = flatte.PointerShapeHand
-	case s.railDrag.hold.moved, s.draggedTab() != nil:
+	case s.railDrag.hold.moved, s.treeDrag.hold.moved, s.draggedTab() != nil:
 		pointer = flatte.PointerShapeGrabbing
 	}
 	return flatte.Frame{Root: root, Title: s.title(), Translucency: glassAmount(s.settings.cfg.Appearance), Theme: s.settings.frameTheme(g),
@@ -797,6 +800,9 @@ func (s *State) treeRow(row flatui.TreeRow, prefix, cursor string, g, focused bo
 	if s.ignored[row.ID] || placeholder {
 		r.TitleColor = ignoredStyle().Color
 	}
+	if s.dropsInto(row.ID) {
+		r.Selected, r.Active = true, true
+	}
 	// Changed in git: a file's name in the change's color and its letter
 	// after it. A folder with changes in it has only a dot after its name in
 	// a window, so that the changed files are what stands out.
@@ -841,6 +847,9 @@ func (s *State) treeRow(row flatui.TreeRow, prefix, cursor string, g, focused bo
 		default:
 			r.Icon, r.IconColor = fileIcon(row.Label), s.fileIconColor(row.Label)
 		}
+	}
+	if s.treeCut != "" && row.ID == s.treeCut {
+		r.TitleColor, r.Italic = ignoredStyle().Color, true
 	}
 	if s.treeEdit != nil && s.treeEdit.kind == treeRename && s.treeEdit.target == row.ID {
 		r.Field = s.treeEdit.name.Layout(idTreeEditName, focused && !s.treeEdit.committing)

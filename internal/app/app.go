@@ -212,6 +212,8 @@ type State struct {
 	prompt            prompt
 	renamePreview     *renamePreviewState
 	mover             movePicker // where to move a file (moveto.go)
+	treeDrag          treeDrag   // a row of Files held down (treemove.go)
+	treeCut           string     // the row of Files cut there, for a paste to move
 	madeFile          string     // a file just made in Files, which the servers hear of once it is open
 	docInfo           docInfo
 	columnDrag        columnDrag
@@ -976,6 +978,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.cancelRailDrag()
 		return
 	}
+	if s.treeDrag.hold.held && k.Key == flatte.KeyEscape && k.Mod == 0 {
+		s.treeDrag = treeDrag{}
+		return
+	}
 	if s.settings.recording != "" && s.settingsShown() { // a chord being recorded is never run
 		s.recordShortcut(k, fx)
 		return
@@ -1124,6 +1130,10 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	switch {
+	case s.treeCut != "" && k.Key == flatte.KeyEscape && k.Mod == 0:
+		s.treeCut = ""
+	case s.treeCut != "" && k.Mod == flatte.ModCtrl && k.Rune == 'v' && !s.inWindow(): // a terminal keeps ⌘V to itself
+		s.editMenu(mPaste, fx)
 	case isRune(k, 'k'):
 		tree.MoveUp()
 	case isRune(k, 'j'):

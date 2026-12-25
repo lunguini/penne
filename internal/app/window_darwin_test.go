@@ -191,7 +191,6 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		"find-window":              {"dark"},
 		"find-window-narrow":       {"light"},
 		"main-imported-theme":      {"light"},
-		"move-preview":             {"dark"},
 		"move-to":                  {"light"},
 		"pull-diff":                {"dark"},
 		"pull-review":              {"light"},
@@ -1085,7 +1084,7 @@ func designSurfaces() []designSurface {
 			d, _, _ := openWeb(t)
 			s := d.State()
 			typeRename(t, d, "src/cart.ts", "basket.ts")
-			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil })
+			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
 			svc := s.servicesHere()[0]
 			svc.busy, svc.works = true, []lsp.Progress{{Title: "Indexing", Percent: 40}}
 			svc.questions = []lsp.ServerMessage{{Text: "Reload the workspace?", Actions: []string{"Reload", "Later"}, Choose: func(string) {}}}

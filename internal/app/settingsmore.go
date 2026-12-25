@@ -312,7 +312,7 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 		settingDef{key: keyHideAdd, group: "files", section: "Hidden", name: "Hide files and folders",
 			about:   "A name pattern, like *.log or .DS_Store, or a path's end, like build/out.",
 			control: func() layout.Node { return settingInputAction(add, keyHideAdd, addSuffix, "Add") }},
-		settingDef{key: keyUpdateImports, group: "files", section: "Refactoring", name: "Update imports when files move", about: "A file or folder renamed or moved in Files: show the imports that change in other files first, change them at once, or leave them.", also: "rename refactor path",
+		settingDef{key: keyUpdateImports, group: "files", section: "Refactoring", name: "Update imports when files move", about: "A file or folder renamed or moved in Files: show the imports that change and ask, change them at once, or leave them.", also: "rename refactor path",
 			control: func() layout.Node { return s.choiceOf(keyUpdateImports) }, changed: fc.UpdateImports != "", reset: func() { fc.UpdateImports = "" }},
 		settingDef{key: keyGitColors, group: "files", section: "Git", name: "Git status colors", about: "Changed files' names in their change's color. Off: the letter after a name still says it.",
 			control: func() layout.Node { return switchOf(keyGitColors, !fc.NoGitColors) }, changed: fc.NoGitColors, reset: func() { fc.NoGitColors = false }},

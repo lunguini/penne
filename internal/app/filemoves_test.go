@@ -228,6 +228,10 @@ var movedCases = map[string]struct {
 			s.agents.opinions = []restore.Opinion{{Review: "a", Found: []restore.Mistake{{Path: path, Says: "x"}}}}
 		},
 		func(s *State) string { return s.agents.opinions[0].Found[0].Path }},
+	"a row cut or dragged in Files": {
+		tie: func(s *State, path string) { s.treeCut = path },
+		at:  func(s *State) string { return s.treeCut },
+	},
 	"a failed commit's output": {
 		func(s *State, path string) { s.commit.failedTop = onDisk(s.rootAbs(), path) },
 		func(s *State) string { return namedIn(s, s.commit.failedTop) }},

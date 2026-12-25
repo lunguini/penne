@@ -212,6 +212,9 @@ func pathFollowers() []pathFollower {
 			}
 		}},
 		{name: "Files", window: (*State).moveTree},
+		{name: "a row cut or dragged in Files", window: func(s *State, m *windowMove) {
+			s.treeCut, s.treeDrag = m.names(s.treeCut), treeDrag{}
+		}},
 	}
 }
 

@@ -25,7 +25,7 @@ const (
 	idRenamePreview       = "rename.preview"
 	idRenamePreviewApply  = "rename.preview.apply"
 	idRenamePreviewCancel = "rename.preview.cancel"
-	idRenamePreviewLeave  = "rename.preview.leave" // move the file, and leave the imports
+	idRenamePreviewLeave  = "rename.preview.leave" // move the file without its imports
 	idRenamePreviewVue    = "rename.preview.vue"
 	idRenamePreviewAlso   = "rename.preview.also"
 	idRenameAlsoCheck     = "rename.preview.also.check"
@@ -42,6 +42,8 @@ const (
 type renamePreviewState struct {
 	open          bool
 	moving        *treeOperation // it is of a file that moves, with these changes (movefiles.go)
+	waiting       bool           // the imports are being looked for
+	failed        string         // or could not be, and why
 	root          string
 	pane          int
 	origin        *openFile
@@ -290,7 +292,14 @@ func renameOccurrences(text buffer.Text, edits []lsp.TextEdit) []renamePreviewOc
 	return out
 }
 
-func (s *State) closeRenamePreview() { s.renamePreview = nil }
+// closeRenamePreview leaves everything as it is; a move whose imports are
+// being looked for is given up.
+func (s *State) closeRenamePreview() {
+	if p := s.renamePreview; p != nil && p.waiting {
+		s.stopMove()
+	}
+	s.renamePreview = nil
+}
 
 func (p *renamePreviewState) fileIncluded(i int) bool {
 	if i < 0 || i >= len(p.files) || len(p.files[i].occurrences) == 0 {
@@ -310,14 +319,14 @@ func renameOccurrenceCheckID(f, o int) string {
 
 func (s *State) renamePreviewView(frameW int) []layout.Node {
 	p := s.renamePreview
-	if p == nil || !p.open || len(p.rows) == 0 {
+	if p == nil || !p.open || len(p.rows) == 0 && p.moving == nil {
 		return nil
 	}
 	anchor, over, room := "", false, frameW-8
 	if p.pane >= 0 && p.pane < len(s.panes) {
 		v := s.paneView(p.pane)
 		anchor, over = v.id(idEditorBody), true
-		if v.body.W > 0 {
+		if v.body.W > 0 && p.moving == nil { // a move is of no code there
 			room = min(room, v.body.W-2) // within the code view
 		}
 	}
@@ -345,12 +354,33 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 			{Text: " → ", Style: layout.TextStyle{Role: layout.TextSubtle}},
 			{Text: p.newName, Style: layout.TextStyle{Role: layout.TextCode}},
 		}, Truncate: true},
-		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: "Apply", Default: true},
-		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true},
+	}
+	var buttons layout.Node
+	if p.moving == nil {
+		header = append(header, layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: "Apply", Default: true},
+			layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true})
+	} else {
+		buttons = p.moveButtons(verb, s.inWindow())
 	}
 	footer, notes := "↵ Apply · Esc Cancel · Space Toggle", []layout.Node{total}
 	if p.moving != nil {
-		notes = append(notes, kit.ListRow{ID: idRenamePreviewLeave, Title: verb + " and leave the imports", Meta: applyKeys(s.inWindow()), Active: true, Plain: true}.Layout())
+		says := ""
+		switch {
+		case p.waiting:
+			footer, notes, says = "", nil, "Looking for its imports…"
+		case p.failed != "":
+			footer, notes, says = "", nil, "Its imports could not be looked up: "+p.failed
+		default:
+			footer = "Space Toggle"
+			if p.moving.mend.missed != "" {
+				says = "Some imports could not be looked up: " + p.moving.mend.missed
+			}
+		}
+		if says != "" {
+			note := total
+			note.Text, note.Wrap = says, true
+			notes = append(notes, note)
+		}
 	}
 	if len(p.outside) > 0 {
 		note := total
@@ -363,8 +393,21 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	}
 	width := panelWidth(room+8, true, renameColumns, renamePoints) // a bound in points, which a terminal does not have
 	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header, Children: notes,
-		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer}.Layout()
+		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer, Preview: buttons}.Layout()
 	return []layout.Node{panel}
+}
+
+// moveButtons are the answers to a move's preview: with the imports, unless
+// there are none to show, without them, or not at all.
+func (p *renamePreviewState) moveButtons(verb string, g bool) layout.Node {
+	leave := layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewLeave}, Label: verb + " Without Updating  " + applyKeys(g)}
+	buttons := []layout.Node{leave, layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true}}
+	if len(p.rows) > 0 {
+		buttons = append([]layout.Node{layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: verb + " and Update Imports", Default: true}}, buttons...)
+	}
+	base, inset := layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}, layout.Col{NodeBase: layout.NodeBase{H: layout.MenuInsetSize(), NoPadding: true}}
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), NoPadding: true}, Children: []layout.Node{inset,
+		layout.Fit{Preferred: layout.Row{NodeBase: base, Children: buttons}, Fallback: layout.Col{NodeBase: base, Children: buttons}}, inset}}
 }
 
 func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
@@ -442,6 +485,7 @@ func (s *State) renamePreviewKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		exclude(false)
 	case k.Key == flatte.KeyCharacter && k.Rune == ' ' && k.Mod == 0:
 		p.checkEvent(p.cursor, k)
+	case p.moving != nil: // answered by its own keys alone
 	default:
 		s.closeRenamePreview()
 		return
@@ -560,8 +604,10 @@ func (s *State) applyRenamePreview(fx flatte.Effects[State]) {
 		return
 	}
 	if p.moving != nil {
-		s.closeRenamePreview()
-		s.applyMove(p, fx)
+		if len(p.rows) > 0 { // else there is nothing to agree to yet
+			s.renamePreview = nil
+			s.applyMove(p, fx)
+		}
 		return
 	}
 	if s.rootAbs() != p.root || s.pane != p.pane || s.files[p.origin.path] != p.origin || p.origin.doc.Version() != p.originVersion {

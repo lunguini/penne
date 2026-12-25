@@ -61,6 +61,7 @@ type treeOperation struct {
 	folder    string                    // made for it to go in, below root ("": it is there)
 	mend      *mending                  // a rename's or a move's imports (movefiles.go); nil: Undo's own
 	running   bool                      // it is being done on disk
+	giveUp    func()                    // ends the look for its imports
 	done      func(s *State, err error) // hears of it at its end
 }
 
@@ -233,7 +234,7 @@ func (s *State) treeEditKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	if e.committing {
 		if k.Key == flatte.KeyEscape {
-			s.stopMove(fx)
+			s.stopMove()
 		}
 		return true
 	}

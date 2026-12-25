@@ -23,7 +23,7 @@ type Files struct {
 	LineBlame bool `json:"lineBlame,omitempty"`
 	// UpdateImports is what becomes of the imports of a file or folder that
 	// is renamed or moved: UpdateImportsAlways, UpdateImportsNever, or "" to
-	// show those that change in other files first.
+	// show those that change and ask.
 	UpdateImports string `json:"updateImports,omitempty"`
 }
 

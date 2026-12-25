@@ -87,6 +87,7 @@ func (s *State) mouseTreeArea(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 					s.focus.Select(int(PaneTree))
 				}
 			}
+			s.holdTreeRow(id, s.dirs[id] && !project && !again, m)
 		} else if id, ok := strings.CutPrefix(m.Target, treePinPrefix); ok {
 			s.selectTreeID(id)
 		}

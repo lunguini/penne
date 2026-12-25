@@ -14,8 +14,10 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 )
 
@@ -104,12 +106,12 @@ func TestRenamingAFileMendsItsImports(t *testing.T) {
 	d, root, fake := openWeb(t)
 	s := d.State()
 	typeRename(t, d, "src/cart.ts", "basket.ts")
-	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil })
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
 	if _, err := os.Stat(filepath.Join(root, "src/cart.ts")); err != nil {
 		t.Fatal("moved before the user said so")
 	}
 	frame := frameText(d.Frame())
-	for _, want := range []string{"Rename cart.ts → basket.ts", "2 changes in 2 files", "main.ts", "home.ts", "Rename and leave the imports"} {
+	for _, want := range []string{"Rename cart.ts → basket.ts", "2 changes in 2 files", "main.ts", "home.ts", "Rename and Update Imports", "Rename Without Updating", "Cancel"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("the preview lacks %q:\n%s", want, frame)
 		}
@@ -128,9 +130,6 @@ func TestRenamingAFileMendsItsImports(t *testing.T) {
 
 	s.focus.Select(int(PaneTree))
 	d.Send(flatte.MenuEvent{ID: mUndo})
-	if q := answerUndo(t, d, 0); q.Title != "Undo Rename cart.ts → basket.ts in 2 files?" {
-		t.Errorf("asked %q", q.Title)
-	}
 	waitFor(t, d, "Undo", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Undo") })
 	hasImport(t, root, "src/main.ts", "./cart")
 	hasImport(t, root, "src/pages/home.ts", "../cart")
@@ -138,12 +137,10 @@ func TestRenamingAFileMendsItsImports(t *testing.T) {
 		t.Error("not back, or there is more to undo")
 	}
 	d.Send(flatte.MenuEvent{ID: mRedo})
-	answerUndo(t, d, 0)
 	waitFor(t, d, "Redo", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Redo") })
 	hasImport(t, root, "src/main.ts", "./basket")
 	readFile(t, root, "src/basket.ts")
 	d.Send(flatte.MenuEvent{ID: mUndo})
-	answerUndo(t, d, 0)
 	waitFor(t, d, "Undo again", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Undo") })
 	hasImport(t, root, "src/main.ts", "./cart")
 }
@@ -168,7 +165,7 @@ func TestMovingAFileToAFolder(t *testing.T) {
 	}
 	typeText(d, "lib")
 	d.Send(key(flatte.KeyEnter))
-	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil })
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
 	if frame := frameText(d.Frame()); !strings.Contains(frame, "Move cart.ts → src/lib") {
 		t.Errorf("the preview:\n%s", frame)
 	}
@@ -185,7 +182,6 @@ func TestMovingAFileToAFolder(t *testing.T) {
 	openAll(t, d, "src/main.ts")
 	s.focus.Select(int(PaneEditor))
 	d.Send(flatte.MenuEvent{ID: mUndo})
-	answerUndo(t, d, 0)
 	waitFor(t, d, "Undo", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Undo") })
 	hasImport(t, root, "src/main.ts", "./cart")
 	hasImport(t, root, "src/cart.ts", "./tax")
@@ -203,11 +199,16 @@ func TestMovingAFileToAFolder(t *testing.T) {
 		t.Errorf("no folder to make:\n%s", frame)
 	}
 	clickTarget(t, d, moverRowPrefix+"0")
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 }) // its own import alone
+	if _, err := os.Stat(filepath.Join(root, "src/views")); err == nil {
+		t.Error("the folder is made before the user said so")
+	}
+	clickTarget(t, d, idRenamePreviewApply)
 	waitFor(t, d, "the move", func(s *State) bool { return idle(s) && s.renamePreview == nil && strings.HasPrefix(s.notice, "Move") })
 	if s.notice != "Move pages → src/views/main: 1 file" {
 		t.Errorf("said %q", s.notice)
 	}
-	hasImport(t, root, "src/views/main/pages/home.ts", "../../../cart") // its own alone: nothing to look at first
+	hasImport(t, root, "src/views/main/pages/home.ts", "../../../cart")
 }
 
 // A folder typed that is there, though Files does not list it, is moved to;
@@ -266,7 +267,7 @@ func TestWhetherImportsAreUpdated(t *testing.T) {
 			s.settings.cfg.Files.UpdateImports = c.setting
 			typeRename(t, d, "src/cart.ts", "basket.ts")
 			if c.setting == "" {
-				waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil })
+				waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
 				if name == "leave imports" {
 					clickTarget(t, d, idRenamePreviewLeave)
 				} else {
@@ -289,59 +290,354 @@ func TestWhetherImportsAreUpdated(t *testing.T) {
 	}
 }
 
-// A server that is late, refuses, or is not there keeps no file from being
-// renamed, and Penne says that its imports are as they were; a file no
-// server follows is renamed without a word.
+// A server that is late, refuses or stops: Penne says that the imports could
+// not be looked up and offers to move anyway, by key or button; nothing has
+// moved until then. Without a server, or one that follows no files, the file
+// moves at once.
 func TestAFileMovesWithoutItsServer(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		file, says string
-		set        func(*lsptest.Server) testOption
+		file, asks, says string
+		set              func(*lsptest.Server) testOption
 	}{
-		"late": {"src/cart.ts", "Renamed cart.ts; imports were not updated: the language server did not answer in time", func(fake *lsptest.Server) testOption {
+		"late": {file: "src/cart.ts", asks: "the language server did not answer in time", set: func(fake *lsptest.Server) testOption {
 			fake.WillRename = func(ctx context.Context, _ *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
 			return func(d *deps) { d.importsBudget = 300 * time.Millisecond }
 		}},
-		"refuses": {"src/cart.ts", "Renamed cart.ts; imports were not updated: no project", func(fake *lsptest.Server) testOption {
+		"refuses": {file: "src/cart.ts", asks: "no project", set: func(fake *lsptest.Server) testOption {
 			fake.WillRename = func(context.Context, *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
 				return nil, &protocolError{"no project"}
 			}
 			return func(*deps) {}
 		}},
-		"missing": {"src/cart.ts", "Renamed cart.ts; imports were not updated: there is no language server for them", func(*lsptest.Server) testOption {
-			return func(d *deps) { d.lspFind = func(string) (string, bool) { return "", false } }
-		}},
-		"stops": {"src/cart.ts", "Renamed cart.ts; imports were not updated: ", func(fake *lsptest.Server) testOption {
+		"stops": {file: "src/cart.ts", asks: ":", set: func(fake *lsptest.Server) testOption {
 			fake.WillRename = func(context.Context, *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
 				fake.Crash()
 				return &protocol.WorkspaceEdit{}, nil
 			}
 			return func(*deps) {}
 		}},
-		"does not follow": {"src/cart.ts", "", func(fake *lsptest.Server) testOption {
+		"missing": {file: "src/cart.ts", says: "Renamed cart.ts; imports were not updated: there is no language server for them", set: func(*lsptest.Server) testOption {
+			return func(d *deps) { d.lspFind = func(string) (string, bool) { return "", false } }
+		}},
+		"does not follow": {file: "src/cart.ts", set: func(fake *lsptest.Server) testOption {
 			fake.Follows, fake.FollowsFolders = nil, nil
 			return func(*deps) {}
 		}},
-		"another file": {"src/lib/note.txt", "", func(*lsptest.Server) testOption { return func(*deps) {} }},
+		"nothing to change": {file: "src/cart.ts", set: func(fake *lsptest.Server) testOption {
+			fake.WillRename = func(context.Context, *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
+				return &protocol.WorkspaceEdit{}, nil
+			}
+			return func(*deps) {}
+		}},
+		"another file": {file: "src/lib/note.txt", set: func(*lsptest.Server) testOption { return func(*deps) {} }},
+	} {
+		for _, answer := range []string{"key", "mouse", "escape", "always"} {
+			if c.asks == "" && answer != "key" {
+				continue
+			}
+			t.Run(name+" "+answer, func(t *testing.T) {
+				t.Parallel()
+				root := restoreRoot(t, webFiles)
+				fake := webServer(&root)
+				option := c.set(fake)
+				d := launch(t, root, withLanguageServer(fake, "typescript"), option)
+				d.Resize(140, 40)
+				s := d.State()
+				if answer == "always" {
+					s.settings.cfg.Files.UpdateImports = config.UpdateImportsAlways
+				}
+				typeRename(t, d, c.file, "renamed.x")
+				if c.asks != "" {
+					waitFor(t, d, "the offer", func(s *State) bool { return s.renamePreview != nil && s.renamePreview.failed != "" })
+					frame := frameText(d.Frame())
+					if !strings.Contains(frame, "could not be looked up") || !strings.Contains(s.renamePreview.failed+":", c.asks) || strings.Contains(frame, "Update Imports ]") {
+						t.Errorf("asks %q:\n%s", s.renamePreview.failed, frame)
+					}
+					readFile(t, root, c.file)
+					d.Send(key(flatte.KeyEnter)) // agrees to nothing
+					if s.renamePreview == nil {
+						t.Fatal("Enter moved it")
+					}
+					switch answer {
+					case "mouse":
+						clickTarget(t, d, idRenamePreviewLeave)
+					case "escape":
+						d.Send(key(flatte.KeyEscape))
+						d.Settle()
+						readFile(t, root, c.file)
+						if s.renamePreview != nil || s.fileOp != nil || s.treeEdit != nil {
+							t.Error("still at it")
+						}
+						return
+					default:
+						d.Send(altKeyOf(flatte.KeyEnter))
+					}
+				}
+				waitFor(t, d, "the rename", func(s *State) bool { return idle(s) && s.treeEdit == nil && s.renamePreview == nil })
+				d.Settle()
+				if !strings.HasPrefix(s.notice, c.says) || c.says == "" && s.notice != "" {
+					t.Errorf("said %q, want %q", s.notice, c.says)
+				}
+				readFile(t, root, filepath.ToSlash(filepath.Join(filepath.Dir(c.file), "renamed.x")))
+				hasImport(t, root, "src/main.ts", "./cart")
+			})
+		}
+	}
+}
+
+func altKeyOf(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k, Mod: flatte.ModAlt} }
+
+// While a slow server is asked, a panel says so: the move can be given up, or
+// made without waiting; the answer that comes later changes nothing.
+func TestWaitingForTheImports(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]func(*testing.T, *flatest.Driver[State]){
+		"escape":       func(_ *testing.T, d *flatest.Driver[State]) { d.Send(key(flatte.KeyEscape)) },
+		"cancel":       func(t *testing.T, d *flatest.Driver[State]) { clickTarget(t, d, idRenamePreviewCancel) },
+		"without key":  func(_ *testing.T, d *flatest.Driver[State]) { d.Send(altKeyOf(flatte.KeyEnter)) },
+		"without them": func(t *testing.T, d *flatest.Driver[State]) { clickTarget(t, d, idRenamePreviewLeave) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			root := restoreRoot(t, webFiles)
-			fake := webServer(&root)
-			option := c.set(fake)
-			d := launch(t, root, withLanguageServer(fake, "typescript"), option)
-			typeRename(t, d, c.file, "renamed.x")
-			waitFor(t, d, "the rename", func(s *State) bool { return idle(s) && s.treeEdit == nil })
-			d.Settle()
-			if s := d.State(); !strings.HasPrefix(s.notice, c.says) || c.says == "" && s.notice != "" {
-				t.Errorf("said %q, want %q", s.notice, c.says)
+			d, root, _ := openWeb(t)
+			s := d.State()
+			typeRename(t, d, "src/cart.ts", "basket.ts") // the driver asks no one until it settles
+			if !s.renameWait.waiting() {
+				t.Error("nothing will say so")
 			}
-			readFile(t, root, filepath.ToSlash(filepath.Join(filepath.Dir(c.file), "renamed.x")))
+			s.renameWait.stop() // shown now
+			s.renamePreview = &renamePreviewState{open: true, moving: s.fileOp, waiting: true, pane: s.pane, oldName: "cart.ts", newName: "basket.ts"}
+			if frame := frameText(d.Frame()); !strings.Contains(frame, "Looking for its imports…") || strings.Contains(frame, "Update Imports") {
+				t.Errorf("the wait:\n%s", frame)
+			}
+			answer(t, d)
+			d.Settle()
+			waitFor(t, d, "the end", func(s *State) bool { return idle(s) && s.renamePreview == nil && s.treeEdit == nil })
+			d.Settle()
+			_, err := os.Stat(filepath.Join(root, "src/basket.ts"))
+			if moved := strings.HasPrefix(name, "without"); moved != (err == nil) {
+				t.Errorf("moved: %v", err == nil)
+			}
 			hasImport(t, root, "src/main.ts", "./cart")
 		})
+	}
+}
+
+// A file that changes on disk, in its editor or is opened while the preview
+// shows: nothing moves and nothing is changed, and Penne says which.
+func TestAMoveWhoseFilesChanged(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change func(*testing.T, *flatest.Driver[State], string)
+		says   string
+	}{
+		"on disk": {func(t *testing.T, _ *flatest.Driver[State], root string) {
+			if err := os.WriteFile(filepath.Join(root, "src/main.ts"), []byte("// new\n"+webFiles["src/main.ts"]), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "cart.ts was not moved: main.ts changed on disk meanwhile"},
+		"in the editor": {func(_ *testing.T, d *flatest.Driver[State], _ string) {
+			s := d.State()
+			s.replaceInFile(s.files["src/pages/home.ts"], []editor.Replacement{{Text: "// new\n"}}, firstFx(s))
+		}, "cart.ts was not moved: home.ts changed meanwhile"},
+		"opened": {func(t *testing.T, d *flatest.Driver[State], _ string) {
+			d.State().openTab("src/main.ts", true, firstFx(d.State()))
+		}, "cart.ts was not moved: main.ts opened meanwhile"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d, root, _ := openWeb(t)
+			s := d.State()
+			openAll(t, d, "src/tax.ts", "src/pages/home.ts")
+			typeRename(t, d, "src/cart.ts", "basket.ts")
+			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+			p := s.renamePreview
+			c.change(t, d, root)
+			s.renamePreview = p
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the refusal", func(s *State) bool { return idle(s) && s.notice != "" })
+			if s.notice != c.says {
+				t.Errorf("said %q, want %q", s.notice, c.says)
+			}
+			readFile(t, root, "src/cart.ts")
+			hasImport(t, root, "src/main.ts", "./cart")
+			hasImport(t, root, "src/pages/home.ts", "../cart")
+		})
+	}
+}
+
+// Changes that cannot be made once the file has moved (one is read-only, and
+// the user says no) bring it back.
+func TestAMoveWhoseImportsCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	d, root, _ := openWeb(t)
+	if err := os.Chmod(filepath.Join(root, "src/main.ts"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	typeRename(t, d, "src/cart.ts", "basket.ts")
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+	d.Send(key(flatte.KeyEnter))
+	answerUndo(t, d, 1)
+	waitFor(t, d, "the way back", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "cart.ts was not moved") })
+	readFile(t, root, "src/cart.ts")
+	hasImport(t, root, "src/pages/home.ts", "../cart")
+	if s := d.State(); s.lastMove(false) != nil {
+		t.Error("there is a move to undo")
+	}
+}
+
+// A folder that is dragged stays open or shut as it was, and does not go
+// into itself.
+func TestDraggingAFolder(t *testing.T) {
+	t.Parallel()
+	d, root, _ := openWeb(t)
+	s := d.State()
+	s.reveal("src/pages/home.ts")
+	s.reveal("src/lib/note.txt")
+	d.Settle()
+	send := func(id string, dx int, a flatte.MouseAction) {
+		t.Helper()
+		r, ok := frameLayout(d).Rects[treeRowPrefix+id]
+		if !ok {
+			t.Fatalf("%s is not shown:\n%s", id, frameText(d.Frame()))
+		}
+		d.Send(flatte.MouseEvent{X: r.X + 6 + dx, Y: r.Y, Button: flatte.MouseLeft, Action: a, Clicks: 1})
+	}
+	send("src/pages", 0, flatte.MousePress)
+	send("src/pages", 4, flatte.MouseMotion)
+	if !s.expanded("src/pages") {
+		t.Error("the press shut it")
+	}
+	send("src/pages/home.ts", 0, flatte.MouseMotion)
+	if s.treeDrag.on {
+		t.Error("it may go into itself")
+	}
+	send("src/lib", 0, flatte.MouseMotion)
+	if !s.treeDrag.on || !s.dropsInto("src/lib") || s.dropsInto("src/pages") {
+		t.Errorf("over lib: %+v", s.treeDrag)
+	}
+	send("src/lib", 0, flatte.MouseRelease)
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+	clickTarget(t, d, idRenamePreviewApply)
+	waitFor(t, d, "the change", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Move pages") })
+	hasImport(t, root, "src/lib/pages/home.ts", "../../cart")
+}
+
+// Unticked changes stay out; with none ticked the file still moves.
+func TestAMoveWithSomeOfItsImports(t *testing.T) {
+	t.Parallel()
+	d, root, _ := openWeb(t)
+	typeRename(t, d, "src/cart.ts", "basket.ts")
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: ' '}) // main.ts
+	clickTarget(t, d, idRenamePreviewApply)
+	waitFor(t, d, "the change", func(s *State) bool { return idle(s) && strings.Contains(s.notice, "1 file") })
+	hasImport(t, root, "src/main.ts", "./cart")
+	hasImport(t, root, "src/pages/home.ts", "../basket")
+	readFile(t, root, "src/basket.ts")
+}
+
+// Dragged onto a folder, or a file in one, and cut and pasted there, a file
+// is asked about as when it is renamed; let go where it is, or with Escape,
+// it stays.
+func TestMovingByHand(t *testing.T) {
+	t.Parallel()
+	rectOf := func(t *testing.T, d *flatest.Driver[State], id string) layout.Rect {
+		t.Helper()
+		r, ok := frameLayout(d).Rects[id]
+		if !ok {
+			t.Fatalf("%s is not shown:\n%s", id, frameText(d.Frame()))
+		}
+		return r
+	}
+	drag := func(t *testing.T, d *flatest.Driver[State], onto string, let bool) {
+		t.Helper()
+		from, to := rectOf(t, d, treeRowPrefix+"src/cart.ts"), rectOf(t, d, treeRowPrefix+onto)
+		at := func(x, y int, a flatte.MouseAction) flatte.MouseEvent {
+			return flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: a, Clicks: 1}
+		}
+		d.Send(at(from.X+6, from.Y, flatte.MousePress))
+		d.Send(at(from.X+9, from.Y, flatte.MouseMotion))
+		d.Send(at(to.X+6, to.Y, flatte.MouseMotion))
+		if let {
+			d.Send(at(to.X+6, to.Y, flatte.MouseRelease))
+		}
+	}
+	cut := func(t *testing.T, d *flatest.Driver[State], onto string, paste flatte.Event) {
+		t.Helper()
+		s := d.State()
+		s.selectTreeID("src/cart.ts")
+		d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'x', Mod: flatte.ModCtrl})
+		if s.treeCut != "src/cart.ts" {
+			t.Fatalf("cut %q", s.treeCut)
+		}
+		s.selectTreeID(onto)
+		d.Send(paste)
+	}
+	for name, c := range map[string]struct {
+		do func(*testing.T, *flatest.Driver[State])
+		to string // the import main.ts has after ("": nothing moves)
+	}{
+		"onto a folder": {func(t *testing.T, d *flatest.Driver[State]) { drag(t, d, "src/lib", true) }, "./lib/cart"},
+		"onto a file":   {func(t *testing.T, d *flatest.Driver[State]) { drag(t, d, "src/pages/home.ts", true) }, "./pages/cart"},
+		"where it is":   {func(t *testing.T, d *flatest.Driver[State]) { drag(t, d, "src/tax.ts", true) }, ""},
+		"escape": {func(t *testing.T, d *flatest.Driver[State]) {
+			drag(t, d, "src/lib", false)
+			d.Send(key(flatte.KeyEscape))
+			r := rectOf(t, d, treeRowPrefix+"src/lib")
+			d.Send(flatte.MouseEvent{X: r.X + 6, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+		}, ""},
+		"cut and pasted": {func(t *testing.T, d *flatest.Driver[State]) {
+			cut(t, d, "src/lib", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'v', Mod: flatte.ModCtrl})
+		}, "./lib/cart"},
+		"from the menu": {func(t *testing.T, d *flatest.Driver[State]) {
+			cut(t, d, "src/pages/home.ts", flatte.MenuEvent{ID: mPaste})
+		}, "./pages/cart"},
+		"cut and let be": {func(t *testing.T, d *flatest.Driver[State]) {
+			cut(t, d, "src/lib", key(flatte.KeyEscape))
+			d.Send(flatte.MenuEvent{ID: mPaste})
+		}, ""},
+	} {
+		for _, window := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: " terminal", true: " window"}[window], func(t *testing.T) {
+				t.Parallel()
+				d, root, _ := openWeb(t)
+				s := d.State()
+				if window {
+					inWindow(d)
+					if name == "cut and pasted" {
+						return // ⌘V is the menu's there
+					}
+				}
+				s.reveal("src/pages/home.ts")
+				s.reveal("src/lib/note.txt")
+				s.focus.Select(int(PaneTree))
+				d.Settle()
+				c.do(t, d)
+				d.Settle()
+				if c.to == "" {
+					if s.renamePreview != nil || s.fileOp != nil || s.treeDrag.hold.held {
+						t.Error("it moves")
+					}
+					readFile(t, root, "src/cart.ts")
+					return
+				}
+				waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+				readFile(t, root, "src/cart.ts")
+				d.Send(key(flatte.KeyEnter))
+				waitFor(t, d, "the change", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Move cart.ts") })
+				hasImport(t, root, "src/main.ts", c.to)
+				s.focus.Select(int(PaneTree))
+				d.Send(flatte.MenuEvent{ID: mUndo})
+				waitFor(t, d, "Undo", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Undo") })
+				hasImport(t, root, "src/main.ts", "./cart")
+				readFile(t, root, "src/cart.ts")
+			})
+		}
 	}
 }
 
@@ -376,7 +672,7 @@ func TestImportsInAFileWithUnsavedEdits(t *testing.T) {
 	typeText(d, "x")
 	d.Settle()
 	typeRename(t, d, "src/cart.ts", "basket.ts")
-	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil })
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
 	d.Send(key(flatte.KeyEnter))
 	waitFor(t, d, "the change", func(s *State) bool { return idle(s) && strings.Contains(s.notice, "2 files") })
 	f := s.files["src/main.ts"]
@@ -464,7 +760,7 @@ func TestMovingAGoPackage(t *testing.T) {
 	d, root := openShop(t, true)
 	s := d.State()
 	typeRename(t, d, "cart", "basket")
-	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil })
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
 	d.Send(key(flatte.KeyEnter))
 	waitFor(t, d, "the change", func(s *State) bool { return idle(s) && strings.Contains(s.notice, "files") })
 	if text := readFile(t, root, "basket/cart.go"); !strings.HasPrefix(text, "package basket\n") {
@@ -473,7 +769,6 @@ func TestMovingAGoPackage(t *testing.T) {
 	goVet(t, root)
 	s.focus.Select(int(PaneTree))
 	d.Send(flatte.MenuEvent{ID: mUndo})
-	answerUndo(t, d, 0)
 	waitFor(t, d, "Undo", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Undo") })
 	if text := readFile(t, root, "cart/cart.go"); !strings.HasPrefix(text, "package cart\n") {
 		t.Errorf("the package is not back:\n%s", text)

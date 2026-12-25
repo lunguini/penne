@@ -193,17 +193,8 @@ func (s *State) chooseMove(i int, fx flatte.Effects[State]) {
 	} else {
 		op.folder = folder
 	}
-	op.to = pathJoin(folder, pathBase(q.from))
 	s.closeMover()
-	switch {
-	case s.root != q.stateRoot || !s.treeRootLive(q.root) || s.fileOp != nil:
-		s.notice = "Files changed meanwhile: " + pathBase(q.from) + " was not moved"
-		return
-	case s.targetOpen(q.root, op.to, q.from):
-		s.notice = "A file with that name is already open"
-		return
-	}
-	s.startMove(op, fx)
+	s.moveTo(op, folder, fx)
 }
 
 func (s *State) moverPanel(frameW int, g bool, _ *theme.Palette) layout.Node {

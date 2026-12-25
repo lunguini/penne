@@ -862,7 +862,8 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 }
 
 // askStep is stepWholeChange for set, f being the file it was asked in (nil:
-// in Files). A move with no other change is taken back at once.
+// in Files). A move is taken back with its imports at once, unless a file changed since
+// has to keep its own.
 func (s *State) askStep(set *changeSet, redo bool, f *openFile, fx flatte.Effects[State]) {
 	verb, root := "Undo", s.root
 	if redo {
@@ -875,7 +876,7 @@ func (s *State) askStep(set *changeSet, redo bool, f *openFile, fx flatte.Effect
 				return
 			}
 			p := s.planChange(set, redo, stale, fx)
-			if len(p.steps) == 0 && set.move != nil && set.move.undone == redo {
+			if set.move != nil && set.move.undone == redo && (len(p.steps) == 0 || len(p.stale) == 0) {
 				s.runChange(verb+" "+set.name, set, redo, p, fx, func(bool) {})
 				return
 			}
