@@ -1,0 +1,8 @@
+{
+	"name": "TSX",
+	"extensions": [".tsx"],
+	"languageId": "typescriptreact",
+	"extends": "typescript",
+	"tags": true,
+	"testFiles": ["*.test.tsx", "*.spec.tsx", "setupTests.tsx"]
+}

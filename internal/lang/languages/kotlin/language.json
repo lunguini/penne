@@ -1,0 +1,19 @@
+{
+	"name": "Kotlin",
+	"extensions": [".kt", ".kts"],
+	"extends": "_braces",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"server": {
+		"command": "kotlin-lsp",
+		"args": ["--stdio"],
+		"install": "brew install JetBrains/utils/kotlin-lsp",
+		"needsProject": true
+	},
+	"testFiles": ["*Test.kt", "*Tests.kt"]
+}

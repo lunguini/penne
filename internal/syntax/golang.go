@@ -6,7 +6,7 @@ import (
 	"github.com/odvcencio/gotreesitter"
 )
 
-// goPass resolves the hints Penne's Go query (queries/go.scm) leaves for
+// goPass resolves the hints Penne's Go query (its highlights.scm) leaves for
 // what a query cannot decide on its own:
 //
 //   - @variable.operand, a selector's left side, is a package when it is

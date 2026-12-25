@@ -97,6 +97,7 @@ type settingsState struct {
 	// loaded: the file was read at startup; checking: it is being read
 	// again.
 	loaded, checking bool
+	languages        languagesRead // the user's own languages (languagefolders.go)
 	shell, cmd       flatui.TextField
 	// size and codeSize are the text sizes in points; font and codeFont
 	// the families.
@@ -346,18 +347,29 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 		s.settings.path = p
 		if peer := s.settingsPeer(); peer != nil { // another window read it: one load (sharedsettings.go)
 			s.settingsLoaded(settingsRead{cfg: peer.disk, stamp: peer.stamp}, nil, fx)
-			s.settings.fileErr = peer.fileErr
+			s.settings.fileErr, s.settings.languages = peer.fileErr, peer.languages
+			s.settings.languages.reading = false // that is the peer's
 			return
 		}
 	}
+	type read struct {
+		settings  settingsRead
+		languages languagesRead
+	}
 	flatte.Go(fx, "settings.load",
-		func(context.Context) (settingsRead, error) {
+		func(context.Context) (read, error) {
 			if pathErr != nil {
-				return settingsRead{}, pathErr
+				return read{}, pathErr
 			}
-			return readSettingsFile(p)
+			r, err := readSettingsFile(p)
+			return read{r, readLanguages(p)}, err
 		},
-		func(s *State, r settingsRead, err error) { s.settingsLoaded(r, err, fx) })
+		func(s *State, r read, err error) {
+			if r.languages.loaded { // before any file is opened
+				s.useLanguages(r.languages, fx)
+			}
+			s.settingsLoaded(r.settings, err, fx)
+		})
 }
 
 // settingsLoaded applies the settings file as first read.
@@ -692,7 +704,7 @@ func (s *State) settingDefinitions() []settingDef {
 		about:   "Files ending in it open in the language you choose, unless a file has its own choice.",
 		control: func() layout.Node { return settingInputAction(addExt, keyLanguageAdd, addPickSuffix, "Language…") }})
 	defs = append(defs, s.extensionSettings()...)
-	return append(append(defs, s.serverSettings()...), s.formatSettings()...)
+	return append(append(append(defs, s.languageFolderSettings()...), s.serverSettings()...), s.formatSettings()...)
 }
 
 // openSettingsFile opens the settings file in the editor, or shows it in

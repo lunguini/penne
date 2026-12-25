@@ -1,0 +1,6 @@
+{
+	"name": "Svelte",
+	"extensions": [".svelte"],
+	"extends": "_component",
+	"node": true
+}

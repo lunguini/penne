@@ -169,7 +169,7 @@ func inspectTree(lang, source string, mode inspectMode, tab int) (st Structure, 
 		inspectNested(&st, lang, source, folds, tab)
 		return st, true
 	}
-	entry := grammars.DetectLanguageByName(lang)
+	entry := syntax.Grammar(lang)
 	if entry == nil {
 		return Structure{}, false
 	}
@@ -197,7 +197,7 @@ func inspectTree(lang, source string, mode inspectMode, tab int) (st Structure, 
 		}
 	}
 	if folds {
-		st.Folds = foldables(tree, entry, []byte(source), tab, mode == inspectInner)
+		st.Folds = foldables(lang, tree, entry, []byte(source), tab, mode == inspectInner)
 	}
 	return st, true
 }
@@ -261,7 +261,7 @@ func HasTags(lang string) bool {
 	if syntax.Holds(lang) {
 		return true // its scripts have
 	}
-	entry := grammars.DetectLanguageByName(lang)
+	entry := syntax.Grammar(lang)
 	if entry == nil || !taggedLanguages[entry.Name] {
 		return false
 	}

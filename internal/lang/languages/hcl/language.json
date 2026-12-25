@@ -1,0 +1,5 @@
+{
+	"name": "HCL",
+	"extensions": [".hcl", ".tf", ".tfvars"],
+	"comments": {"lineComment": "#", "blockComment": ["/*", "*/"]}
+}

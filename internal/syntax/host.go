@@ -695,16 +695,8 @@ func attributeLang(st hostState, name, value string) string {
 	return st.lang
 }
 
-// langNames are the names a tag gives languages that are not the grammars'.
-var langNames = map[string]string{
-	"ts": "typescript", "js": "javascript", "jsx": "javascript", "babel": "javascript", "ecmascript": "javascript",
-	"mjs": "javascript", "postcss": "css", "pcss": "css", "yml": "yaml", "md": "markdown", "htm": "html",
-}
-
+// namedLang is the language a tag names, plainLang for none known.
 func namedLang(name string) string {
-	if to, ok := langNames[name]; ok {
-		return to
-	}
 	if canonical, ok := ResolveLanguage(name); ok && canonical != PlainText {
 		return canonical
 	}

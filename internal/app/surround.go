@@ -22,39 +22,11 @@ type surroundTemplate struct {
 // own, the usual pairs and those an enabled pack adds, a region comment
 // in the language's comment, and a tag in markup.
 func (s *State) surroundTemplates(lang string) []surroundTemplate {
-	var language []surroundTemplate
-	switch templateLanguage(lang) {
-	case "go":
-		language = []surroundTemplate{
-			{"if…", "if ${1:condition} {\n\t$EXPR\n}$0", true},
-			{"if err != nil", "if err != nil {\n\t$EXPR\n}$0", true},
-			{"for…", "for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$EXPR\n}$0", true},
-			{"func…", "func ${1:name}() {\n\t$EXPR\n}$0", true},
-			{"block {}", "{\n\t$EXPR\n}$0", true},
-		}
-	case "typescript":
-		language = []surroundTemplate{
-			{"if…", "if (${1:condition}) {\n\t$EXPR\n}$0", true},
-			{"try / catch", "try {\n\t$EXPR\n} catch (${1:error}) {\n\t$0\n}", true},
-			{"for…", "for (let ${1:i} = 0; $1 < ${2:n}; $1++) {\n\t$EXPR\n}$0", true},
-			{"function…", "function ${1:name}($2) {\n\t$EXPR\n}$0", true},
-		}
-	case "python":
-		language = []surroundTemplate{
-			{"if…", "if ${1:condition}:\n\t$EXPR\n$0", true},
-			{"try / except", "try:\n\t$EXPR\nexcept ${1:Exception} as ${2:error}:\n\t$0", true},
-			{"with…", "with ${1:context}:\n\t$EXPR\n$0", true},
-			{"for…", "for ${1:item} in ${2:items}:\n\t$EXPR\n$0", true},
-		}
-	case "rust":
-		language = []surroundTemplate{
-			{"if…", "if ${1:condition} {\n\t$EXPR\n}$0", true},
-			{"loop", "loop {\n\t$EXPR\n}$0", true},
-			{"block {}", "{\n\t$EXPR\n}$0", true},
-		}
+	about := described(lang)
+	var templates []surroundTemplate
+	for _, t := range about.SurroundTemplates {
+		templates = append(templates, surroundTemplate{t.Label, string(t.Body), true})
 	}
-
-	templates := append([]surroundTemplate(nil), language...)
 	templates = append(templates,
 		surroundTemplate{"quotes \"\"", "\"${1:$EXPR}\"$0", false},
 		surroundTemplate{"parentheses ()", "(${1:$EXPR})$0", false},
@@ -81,8 +53,7 @@ func (s *State) surroundTemplates(lang string) []surroundTemplate {
 			indentExpr: true,
 		})
 	}
-	switch strings.ToLower(lang) {
-	case "html", "xml", "jsx", "tsx":
+	if about.Tags {
 		templates = append(templates, surroundTemplate{"HTML/XML tag", "<${1:tag}>$EXPR</$1>$0", false})
 	}
 	return templates

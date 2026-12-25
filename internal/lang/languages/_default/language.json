@@ -1,0 +1,13 @@
+// What a language has that says nothing else of it: every language starts from this one.
+{
+	// What a line ends with to be followed by a deeper one, and what goes back.
+	"brackets": [["{", "}"], ["[", "]"], ["(", ")"]],
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]},
+		{"open": "`", "close": "`", "notIn": ["string", "comment"]}
+	]
+}

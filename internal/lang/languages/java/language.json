@@ -1,0 +1,16 @@
+{
+	"name": "Java",
+	"extensions": [".java"],
+	"extends": "_braces",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"strings": {"endOnLine": true, "multiline": ["\"\"\""]},
+	// ${workspaceData} is a folder of the server's own for each workspace.
+	"server": {"command": "jdtls", "args": ["-data", "${workspaceData}"], "install": "brew install jdtls", "needsProject": true},
+	"testFiles": ["*Test.java", "*Tests.java", "*IT.java"]
+}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/syntax"
@@ -205,21 +207,12 @@ func (s *State) projectUsesNode(root string) bool {
 	for i := range s.panes {
 		for _, tab := range s.panes[i].tabs {
 			f := s.files[tab.path]
-			if f != nil && f.ready() && s.languageRoot(f.path) == root && nodeLanguage(f.lang) {
+			if f != nil && f.ready() && s.languageRoot(f.path) == root && lang.For(f.lang).Node {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-func nodeLanguage(lang string) bool {
-	switch lang {
-	case "javascript", "typescript", "tsx", "vue", "svelte":
-		return true
-	default:
-		return false
-	}
 }
 
 // restartLanguage drops the current service so the next sync picks up a
@@ -653,13 +646,7 @@ func (s *State) serverSettings() []settingDef {
 				also: "lsp language server " + lang})
 			continue
 		}
-		description := "Select the server Penne uses for " + syntax.DisplayName(lang) + "."
-		switch lang {
-		case "python":
-			description = "ty is a native Rust type checker with a full language server. Pyright is the previous Node-based server."
-		case "bash":
-			description = "ShellCheck supplies shell diagnostics without Node. The optional Bash Language Server needs Node.js."
-		}
+		description := cmp.Or(described(lang).ServerChoices.About, "Select the server Penne uses for "+syntax.DisplayName(lang)+".")
 		defs = append(defs, settingDef{key: serverChoiceKey(lang), group: "languages", section: "Language servers",
 			name: syntax.DisplayName(lang) + " server", about: description,
 			control: func() layout.Node { return s.choiceOf(serverChoiceKey(lang)) }, changed: c.LanguageServerChoices[lang] != "",
@@ -695,8 +682,8 @@ func (s *State) serverRow(name string) (about string, actions []string) {
 				about += " Requires Node.js (available)."
 			} else {
 				about += " Requires Node.js (missing)."
-				if name == "yaml-language-server" {
-					about += " YAML has no schema completion without this server."
+				if more := lsp.ServerNamed(name).About; more != "" {
+					about += " " + more
 				}
 			}
 		} else {
@@ -772,12 +759,8 @@ func (s *State) serverExplicitlySelected(name string) bool {
 
 // installHint is the built-in table's install command for name.
 func installHint(name string) string {
-	for _, lang := range lsp.ServerLanguages(name) {
-		for _, option := range lsp.ServerOptions(lang) {
-			if option.Server.Command == name && option.Server.Install != "" {
-				return "Install it with: " + option.Server.Install
-			}
-		}
+	if install := lsp.ServerNamed(name).Install; install != "" {
+		return "Install it with: " + install
 	}
 	return ""
 }

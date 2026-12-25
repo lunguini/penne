@@ -11,4 +11,5 @@ rule:
     regex: ^atomic\.
   inside: {kind: source_file}
 ignores:
+  - internal/lang/lang.go # the languages are one table of the program, as the grammars' registry: one settings folder, read by every window
   - "**/*_test.go"

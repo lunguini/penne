@@ -29,7 +29,7 @@ type followedFile struct {
 }
 
 var followedFiles = []followedFile{
-	{name: "x.md", line: "# Here **it** is", rest: "line", mark: "line "},
+	{name: "x.md", line: "# Here **it** is", rest: "line\n# A section of its own, so that a fold of the one before hides little", mark: "line "},
 	{name: "x.go", line: "func Here() {", rest: "\tprintln()\n\tprintln()\n}", mark: "var _ = "},
 }
 

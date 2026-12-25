@@ -8,6 +8,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // fileKind is what a file's name says it is: its icon and that icon's hue
@@ -42,6 +43,8 @@ func kindOf(p string) fileKind {
 	}
 	k, ok := kindExtensions[name[i+1:]]
 	switch stem := name[:i]; {
+	case !ok && lang.Now().Claimed(p) != "": // of a language of the user's own
+		return fileKind{icon: layout.IconCode, hue: layout.ColorSlate}
 	case !ok:
 		return fileKind{icon: layout.IconFile}
 	case k.code && isTestName(stem):

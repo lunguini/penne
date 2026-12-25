@@ -425,6 +425,7 @@ var pathsHeld = map[string]string{
 	"app.restoring.dir":              "the workspace's own folder or file, or Penne's",
 	"app.serverInfo.path":            "the workspace's own folder or file, or Penne's",
 	"app.settingsState.path":         "the workspace's own folder or file, or Penne's",
+	"app.languagesRead.dir":          "the workspace's own folder or file, or Penne's",
 	"app.space.file":                 "the workspace's own folder or file, or Penne's",
 	"app.switchTarget.root":          "the workspace's own folder or file, or Penne's",
 	"app.commitState.failedTop":      "a failed commit's output",

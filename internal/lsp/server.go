@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"os"
@@ -10,15 +11,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/shellenv"
 )
 
 // Server is how a language's server is launched and configured: the
 // program, its arguments, and the settings it is given when it asks for its
 // configuration (a server's own options; gopls, for one, sends no semantic
-// tokens unless its semanticTokens option is on). Add a language to Servers
-// here once its file language and launch policy are known; a user's own
-// table (config.Settings' LanguageServers) is consulted first.
+// tokens unless its semanticTokens option is on). A language's server is
+// described in its folder (internal/lang); a user's own table
+// (config.Settings' LanguageServers) is consulted first.
 type Server struct {
 	Command      string
 	Args         []string
@@ -38,6 +40,7 @@ type Server struct {
 	// Extensions are the files (".vue") a plugin makes it answer for beyond
 	// those it says itself that it follows when they move.
 	Extensions []string
+	About      string // what Settings adds of it
 }
 
 // ServerOption is a built-in server a language can use. ID is persisted in
@@ -49,41 +52,28 @@ type ServerOption struct {
 	Legacy bool // an old default kept for users who already installed it
 }
 
-// Servers is the built-in language-to-server table, by Penne's canonical
-// language names (syntax.ResolveLanguage).
-// Each is a plain stdio command that works with the workspace root and its
-// defaults. JavaScript and TypeScript use Node; native servers are preferred
-// for the other languages where one is maintained.
-var Servers = map[string]Server{
-	"go":         {Command: "gopls", Args: []string{"serve"}, Settings: map[string]any{"semanticTokens": true}, Install: "go install golang.org/x/tools/gopls@latest"},
-	"typescript": typescriptServer,
-	"tsx":        typescriptServer,
-	"javascript": typescriptServer,
-	"python":     tyServer,
-	"rust":       {Command: "rust-analyzer", Install: "rustup component add rust-analyzer", NeedsProject: true},
-	"c":          clangdServer,
-	"cpp":        clangdServer,
-	"markdown":   {Command: "marksman", Args: []string{"server"}, Install: "brew install marksman"},
-	"toml":       tombiServer,
-	"json":       {Command: "vscode-json-language-server", Args: []string{"--stdio"}, Install: "npm i -g vscode-langservers-extracted", RequiresNode: true},
-	"vue":        vueServer,
-	"yaml":       {Command: "yaml-language-server", Args: []string{"--stdio"}, Install: "npm i -g yaml-language-server", RequiresNode: true},
-	"lua":        {Command: "lua-language-server", Install: "brew install lua-language-server"},
-	"zig":        {Command: "zls", Install: "brew install zls"},
-	"java":       {Command: "jdtls", Args: []string{"-data", WorkspaceData}, Install: "brew install jdtls", NeedsProject: true},
-	"kotlin":     {Command: "kotlin-lsp", Args: []string{"--stdio"}, Install: "brew install JetBrains/utils/kotlin-lsp", NeedsProject: true},
+// serverOf is d as it is launched.
+func serverOf(d *lang.Server) Server {
+	if d == nil {
+		return Server{}
+	}
+	return Server{Command: d.Command, Args: slices.Clone(d.Args), Settings: d.Settings, Install: d.Install,
+		RequiresNode: d.NeedsNode, NeedsProject: d.NeedsProject, Init: d.Init, Sections: d.Sections, About: d.About}
 }
 
-// serverChoices are selectable built-ins whose default is not the previous
-// default. Old installs are marked so the app can preserve them on upgrade.
-var serverChoices = map[string][]ServerOption{
-	"python": {
-		{ID: "pyright-langserver", Label: "Pyright (Node)", Server: pyrightServer, Legacy: true},
-	},
-	"bash": {
-		{ID: "none", Label: "ShellCheck (no language server)"},
-		{ID: "bash-language-server", Label: "Bash Language Server (Node)", Server: bashServer, Legacy: true},
-	},
+// Languages are the languages with a built-in server, sorted.
+func Languages() []string {
+	return described(func(l *lang.Language) bool { return l.Server != nil })
+}
+
+func described(has func(*lang.Language) bool) (ids []string) {
+	langs := lang.Now()
+	for _, id := range langs.Names() {
+		if has(langs.For(id)) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // WorkspaceData in a server's arguments is a folder of its own for the
@@ -105,48 +95,23 @@ func (s Server) UsesWorkspaceData() bool {
 	return slices.ContainsFunc(s.Args, func(a string) bool { return strings.Contains(a, WorkspaceData) })
 }
 
-var (
-	typescriptServer = Server{Command: "typescript-language-server", Args: []string{"--stdio"}, Install: "npm i -g typescript-language-server typescript", RequiresNode: true,
-		// One tsserver, not a second one for syntax beside it: that one answers
-		// while the project loads, and takes a name to its import, not to its
-		// definition.
-		Init: map[string]any{"tsserver": map[string]any{"useSyntaxServer": "never"}}}
-	vueServer     = Server{Command: VueServer, Args: []string{"--stdio"}, Install: "npm i -D @vue/language-server", RequiresNode: true, Sections: true}
-	pyrightServer = Server{Command: "pyright-langserver", Args: []string{"--stdio"}, Install: "npm i -g pyright", RequiresNode: true}
-	bashServer    = Server{Command: "bash-language-server", Args: []string{"start"}, Install: "npm i -g bash-language-server", RequiresNode: true}
-	tyServer      = Server{Command: "ty", Args: []string{"server"}, Install: "curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh"}
-	tombiServer   = Server{Command: "tombi", Args: []string{"lsp", "--quiet"}, Install: "brew install tombi"}
-	clangdServer  = Server{Command: "clangd", Install: "xcode-select --install"}
-)
-
 // ServerOptions lists the built-in choices for language. A language with a
 // single built-in has one option whose ID is its command.
-func ServerOptions(language string) []ServerOption {
-	options, selectable := serverChoices[language]
-	if selectable {
-		var out []ServerOption
-		if server, ok := Servers[language]; ok {
-			label := server.Command
-			if language == "python" {
-				label = "ty (Rust)"
-			}
-			out = append(out, ServerOption{ID: server.Command, Label: label, Server: server})
-		}
-		return append(out, slices.Clone(options)...)
+func ServerOptions(language string) (options []ServerOption) {
+	l := lang.For(language)
+	if d := l.Server; d != nil {
+		options = append(options, ServerOption{ID: d.Command, Label: cmp.Or(d.Label, d.Command), Server: serverOf(d)})
 	}
-	server, ok := Servers[language]
-	if !ok {
-		return nil
+	for _, c := range l.ServerChoices.Others {
+		options = append(options, ServerOption{ID: c.ID, Label: c.Label, Legacy: c.Legacy, Server: serverOf(c.Server)})
 	}
-	return []ServerOption{{ID: server.Command, Label: server.Command, Server: server}}
+	return options
 }
 
-// ServerOptionFor finds language's selected option. Server is copied so
-// callers can safely add workspace-specific arguments.
+// ServerOptionFor finds language's selected option.
 func ServerOptionFor(language, id string) (ServerOption, bool) {
 	for _, option := range ServerOptions(language) {
 		if option.ID == id {
-			option.Server.Args = slices.Clone(option.Server.Args)
 			return option, true
 		}
 	}
@@ -164,103 +129,57 @@ func DefaultServerOption(language string) string {
 
 // ServerChoiceLanguages lists languages with a selectable built-in.
 func ServerChoiceLanguages() []string {
-	langs := make([]string, 0, len(serverChoices))
-	for lang := range serverChoices {
-		langs = append(langs, lang)
-	}
-	slices.Sort(langs)
-	return langs
+	return described(func(l *lang.Language) bool { return len(l.ServerChoices.Others) > 0 })
 }
 
 // ServerNames lists every known built-in program once, sorted.
 func ServerNames() []string {
-	seen := map[string]bool{}
-	for lang := range Servers {
-		for _, option := range ServerOptions(lang) {
+	var names []string
+	for _, language := range lang.Now().Names() {
+		for _, option := range ServerOptions(language) {
 			if option.Server.Command != "" {
-				seen[option.Server.Command] = true
+				names = append(names, option.Server.Command)
 			}
 		}
-	}
-	for _, lang := range ServerChoiceLanguages() {
-		for _, option := range ServerOptions(lang) {
-			if option.Server.Command != "" {
-				seen[option.Server.Command] = true
-			}
-		}
-	}
-	names := make([]string, 0, len(seen))
-	for name := range seen {
-		names = append(names, name)
 	}
 	slices.Sort(names)
-	return names
+	return slices.Compact(names)
 }
 
 // ServerLanguages lists the languages that know server name, sorted.
-func ServerLanguages(name string) []string {
-	var langs []string
-	for lang := range Servers {
-		for _, option := range ServerOptions(lang) {
+func ServerLanguages(name string) (languages []string) {
+	for _, language := range lang.Now().Names() {
+		if slices.ContainsFunc(ServerOptions(language), func(o ServerOption) bool { return o.Server.Command == name }) {
+			languages = append(languages, language)
+		}
+	}
+	return languages
+}
+
+// ServerNamed is the built-in server whose program is name, of the first
+// language that has it.
+func ServerNamed(name string) Server {
+	for _, language := range ServerLanguages(name) {
+		for _, option := range ServerOptions(language) {
 			if option.Server.Command == name {
-				langs = append(langs, lang)
-				break
+				return option.Server
 			}
 		}
 	}
-	for _, lang := range ServerChoiceLanguages() {
-		if slices.Contains(langs, lang) {
-			continue
-		}
-		for _, option := range ServerOptions(lang) {
-			if option.Server.Command == name {
-				langs = append(langs, lang)
-				break
-			}
-		}
-	}
-	slices.Sort(langs)
-	return langs
+	return Server{}
 }
 
 // ServerRequiresNode reports whether a known server program runs on Node.
-func ServerRequiresNode(name string) bool {
-	for lang := range Servers {
-		for _, option := range ServerOptions(lang) {
-			if option.Server.Command == name && option.Server.RequiresNode {
-				return true
-			}
-		}
-	}
-	for lang := range serverChoices {
-		for _, option := range ServerOptions(lang) {
-			if option.Server.Command == name && option.Server.RequiresNode {
-				return true
-			}
-		}
-	}
-	return false
-}
+func ServerRequiresNode(name string) bool { return ServerNamed(name).RequiresNode }
 
-// languageIDs are the LSP language identifiers that differ from Penne's
-// canonical names (a server picks how to parse a document by it).
-var languageIDs = map[string]string{
-	"tsx": "typescriptreact", "bash": "shellscript",
-}
-
-// LanguageID is the LSP language identifier for a canonical language name.
-func LanguageID(language string) string {
-	if id, ok := languageIDs[language]; ok {
-		return id
-	}
-	return language
-}
+// LanguageID is the LSP language identifier for a canonical language name (a
+// server picks how to parse a document by it).
+func LanguageID(language string) string { return cmp.Or(lang.For(language).LanguageID, language) }
 
 // ConfigFor is the built-in server for language; its arguments are a copy.
 func ConfigFor(language string) (Server, bool) {
-	config, ok := Servers[language]
-	config.Args = append([]string(nil), config.Args...)
-	return config, ok
+	d := lang.For(language).Server
+	return serverOf(d), d != nil
 }
 
 // FindExecutable looks for command on PATH, then in shellenv.ToolDirs,

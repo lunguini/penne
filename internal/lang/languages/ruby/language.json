@@ -1,0 +1,7 @@
+{
+	"name": "Ruby",
+	"extensions": [".rb"],
+	"comments": {"lineComment": "#"},
+	"strings": {"single": true},
+	"testFiles": ["*_test.rb", "*_spec.rb", "test_*.rb"]
+}

@@ -1,0 +1,4 @@
+{
+	"extensions": [".nim", ".nims"],
+	"folding": {"offSide": true}
+}

@@ -4,6 +4,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // scripts are the extensions a script's or a component's test may have, and
@@ -14,7 +16,7 @@ var scripts = []string{".vue", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".s
 // "level" of level_test.go. ok is false for a file that is no test.
 func Subject(p string) (stem string, ok bool) {
 	name := path.Base(p)
-	for _, pattern := range names[path.Ext(name)] {
+	for _, pattern := range lang.Now().Tests(path.Ext(name)) {
 		before, after, any := strings.Cut(pattern, "*")
 		if stem, ok = strings.CutPrefix(name, before); !any || !ok {
 			continue

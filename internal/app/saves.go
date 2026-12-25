@@ -180,6 +180,7 @@ func (s *State) fileSaved(f *openFile, path string, version uint64, saved worksp
 	s.problemsSaved(f, fx)
 	s.reblameFile(f, fx)                          // its blame is asked again, now that git can name its lines
 	s.settingsFileSaved(onDisk(s.root, path), fx) // the settings file applies at once
+	s.languageFileSaved(onDisk(s.root, path), fx) // and a language's
 	if f.path == path {                           // else renamed since, its target too
 		f.target = saved.Target
 	}

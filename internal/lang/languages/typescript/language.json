@@ -1,0 +1,42 @@
+{
+	"name": "TypeScript",
+	"extensions": [".ts", ".mts", ".cts"],
+	"extends": "_braces",
+	"strings": {"endOnLine": true, "backtick": "template", "regex": true, "single": true},
+	// One tsserver, not a second one for syntax beside it: that one answers while the project loads,
+	// and takes a name to its import, not to its definition.
+	"server": {
+		"command": "typescript-language-server",
+		"args": ["--stdio"],
+		"install": "npm i -g typescript-language-server typescript",
+		"needsNode": true,
+		"init": {"tsserver": {"useSyntaxServer": "never"}},
+		"addCalls": true
+	},
+	"node": true,
+	"templates": {
+		"log": "console.log($1);$0",
+		"fn": "function ${1:name}($2) {\n\t$0\n}"
+	},
+	"postfixTemplates": {
+		"if": "if ($EXPR) {\n\t$0\n}",
+		"not": "!$EXPR$0",
+		"var": "let ${1:v} = $EXPR;$0",
+		"const": "const ${1:v} = $EXPR;$0",
+		"log": "console.log($EXPR);$0",
+		"return": "return $EXPR;$0"
+	},
+	"surroundTemplates": [
+		{"label": "if…", "body": "if (${1:condition}) {\n\t$EXPR\n}$0"},
+		{"label": "try / catch", "body": "try {\n\t$EXPR\n} catch (${1:error}) {\n\t$0\n}"},
+		{"label": "for…", "body": "for (let ${1:i} = 0; $1 < ${2:n}; $1++) {\n\t$EXPR\n}$0"},
+		{"label": "function…", "body": "function ${1:name}($2) {\n\t$EXPR\n}$0"}
+	],
+	"keywords": [
+		"async", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+		"delete", "do", "else", "enum", "export", "extends", "finally", "for", "function", "if", "import", "in",
+		"interface", "let", "new", "of", "return", "switch", "throw", "try", "typeof", "var", "void", "while",
+		"with", "yield"
+	],
+	"testFiles": ["*.test.ts", "*.spec.ts", "vitest.setup.ts", "vitestSetup.ts", "setupTests.ts", "jest.setup.ts"]
+}

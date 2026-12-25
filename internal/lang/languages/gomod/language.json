@@ -1,0 +1,5 @@
+{
+	"name": "Go Module",
+	"filenames": ["go.mod", "go.work"],
+	"indent": {"tabsOnly": true}
+}

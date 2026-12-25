@@ -11,6 +11,7 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars"
 
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -35,42 +36,48 @@ func Inspect(lang, source string, tab int) Structure {
 	return inspect(lang, source, inspectFolds, tab)
 }
 
-// foldables are the ranges of lines a fold can hide: what lang's fold query
+// foldables are the ranges of lines a fold can hide: what name's fold query
 // captures (syntax.FoldQuery), or without one what the indentation shows.
 // Everywhere a run of imports folds, one of line comments, a block comment,
 // and what is between a region's markers. A start line keeps its widest
 // range, so a chevron folds the construct that begins there. In a tree with
 // errors the indentation helps the query out, but not for inner, an
 // expression in a template.
-func foldables(tree *gotreesitter.Tree, entry *grammars.LangEntry, source []byte, tab int, inner bool) []Fold {
+// name is the language, which another's grammar (entry) may read.
+func foldables(name string, tree *gotreesitter.Tree, entry *grammars.LangEntry, source []byte, tab int, inner bool) []Fold {
 	root, lang := tree.RootNode(), entry.Language()
 	if root == nil {
-		return indentFolds(entry.Name, source, tab)
+		return indentFolds(name, source, tab)
 	}
-	t, offside := newFoldText(entry.Name, source, tab), syntax.Offside(entry.Name)
+	t, offside := newFoldText(name, source, tab), syntax.Offside(name)
 	t.broken = root.HasErrorOrMissing()
 	folds := t.asides(root, lang)
-	q := foldQuery(entry)
+	q := foldQuery(name, entry)
 	if q == nil {
 		return settled(append(folds, t.indented(offside)...))
 	}
 	found := t.branches(t.captured(q, root, lang, offside))
 	if t.broken && !inner {
-		folds = append(folds, t.scanned(entry.Name)...)
+		folds = append(folds, t.scanned(name)...)
 		found = t.mended(found, offside)
 	}
 	return settled(append(folds, found...))
 }
 
-// foldQueries are those compiled so far, by language: nil for a language
-// without one that compiles.
-var foldQueries sync.Map // of func() *gotreesitter.Query
+// foldKey is a fold query as it was written at a revision of the language
+// folders (lang.Set.Revision): one changed in the user's is compiled again.
+type foldKey struct{ lang, revision string }
 
-func foldQuery(entry *grammars.LangEntry) *gotreesitter.Query {
-	q, ok := foldQueries.Load(entry.Name)
+// foldQueries are those compiled so far: nil for a language without one
+// that compiles.
+var foldQueries sync.Map // of func() *gotreesitter.Query, by foldKey
+
+func foldQuery(name string, entry *grammars.LangEntry) *gotreesitter.Query {
+	key := foldKey{name, lang.Now().Revision()}
+	q, ok := foldQueries.Load(key)
 	if !ok {
-		q, _ = foldQueries.LoadOrStore(entry.Name, sync.OnceValue(func() *gotreesitter.Query {
-			source, ok := syntax.FoldQuery(entry.Name)
+		q, _ = foldQueries.LoadOrStore(key, sync.OnceValue(func() *gotreesitter.Query {
+			source, ok := syntax.FoldQuery(name)
 			if !ok {
 				return nil
 			}

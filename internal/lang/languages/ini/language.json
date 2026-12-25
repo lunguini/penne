@@ -1,0 +1,13 @@
+{
+	"name": "INI",
+	"extensions": [".ini", ".cfg", ".conf"],
+	"filenames": [".npmrc"],
+	"comments": {"lineComment": "#"},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	]
+}

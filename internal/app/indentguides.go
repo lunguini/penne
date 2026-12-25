@@ -44,7 +44,7 @@ func guideStylesOf(p *theme.Palette) (quiet, strong color.Color) {
 func (v paneView) guidesOn() bool {
 	s, f := v.state, v.file
 	return !s.settings.cfg.Editor.NoIndentGuides && f.ready() && !f.light() && !v.live() && !v.softWrap() &&
-		syntax.IndentFor(f.lang).Opens != ""
+		syntax.IndentFor(f.lang).Any()
 }
 
 // indentGuides are the guides of each line in lines (those in view): a

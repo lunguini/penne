@@ -1,46 +1,11 @@
 package syntax
 
-import "strings"
+import (
+	"slices"
+	"strings"
 
-// lexicon is what the line-bound check of a language needs to know: its
-// literals that run over lines (the check gives up near them) and the
-// quirks that make a line's quotes unreliable.
-type lexicon struct {
-	// multi are the texts that open a comment or string running over
-	// several lines; one before the caret leaves the answer to the parse.
-	multi []string
-	// tick says what a backtick is: a raw string of its own line (Go), a
-	// template (JavaScript: not read here) or nothing.
-	tick tickKind
-	// directive: a line starting with # is a preprocessor line, whose
-	// <angle> names read as strings.
-	directive bool
-	// slash: a lone "/" may start a regular expression holding any quote.
-	slash bool
-}
-
-type tickKind int
-
-const (
-	tickNone tickKind = iota
-	tickRaw
-	tickTemplate
+	"github.com/lunguini/penne/internal/lang"
 )
-
-// lexicons are the languages whose double and single quoted strings end on
-// their line (Rust, the shell, SQL and Ruby run them over lines), so the
-// text before the caret on its line says whether it is in a comment or a
-// string, unless a multi-line construct comes first.
-var lexicons = map[string]lexicon{
-	"go":         {multi: []string{"/*"}, tick: tickRaw},
-	"c":          {multi: []string{"/*", `R"`}, directive: true},
-	"cpp":        {multi: []string{"/*", `R"`}, directive: true},
-	"java":       {multi: []string{"/*", `"""`}},
-	"python":     {multi: []string{`"""`, `'''`}},
-	"javascript": {multi: []string{"/*"}, tick: tickTemplate, slash: true},
-	"typescript": {multi: []string{"/*"}, tick: tickTemplate, slash: true},
-	"tsx":        {multi: []string{"/*"}, tick: tickTemplate, slash: true},
-}
 
 // LiteralOnLine says what the character before the caret at byte column
 // col of line is in: InComment, InString, or "" for code, by reading the
@@ -52,9 +17,9 @@ var lexicons = map[string]lexicon{
 // 8-15 ms on a window cut through a function (see Enter's budget) against
 // microseconds here.
 func LiteralOnLine(language string, earlier []string, line string, col int) (kind string, ok bool) {
-	lang := strings.ToLower(strings.TrimSpace(language))
-	lx, listed := lexicons[lang]
-	if !listed || col <= 0 {
+	l := lang.For(language)
+	lx := lexicon{l.Strings, l.Comments.BlockComment}
+	if !lx.EndOnLine || col <= 0 {
 		return "", false
 	}
 	col = min(col, len(line))
@@ -66,16 +31,16 @@ func LiteralOnLine(language string, earlier []string, line string, col int) (kin
 	if lx.opensMany(line[:col]) { // its own backticks and quotes are read below
 		return "", false
 	}
-	if lx.directive && strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
+	if lx.Preprocessor && strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
 		return "", false
 	}
-	comment, _ := LineComment(lang)
+	comment := string(l.Comments.LineComment)
 	for i := 0; i < col; {
 		c := line[i]
 		switch {
 		case comment != "" && strings.HasPrefix(line[i:], comment):
 			return InComment, true
-		case c == '"' || c == '\'' || c == '`' && lx.tick == tickRaw:
+		case c == '"' || c == '\'' || c == '`' && lx.Backtick == lang.Raw:
 			end := closing(line, i)
 			if end < 0 {
 				return "", false // a string left open, or a digit separator
@@ -84,15 +49,22 @@ func LiteralOnLine(language string, earlier []string, line string, col int) (kin
 				return InString, true
 			}
 			i = end + 1
-		case c == '`' && lx.tick == tickTemplate:
+		case c == '`' && lx.Backtick == lang.Template:
 			return "", false
-		case c == '/' && lx.slash:
+		case c == '/' && lx.Regex:
 			return "", false
 		default:
 			i++
 		}
 	}
 	return "", true
+}
+
+// lexicon is what the check needs to know of a language: how its strings
+// read, and its block comment, which may run over lines too.
+type lexicon struct {
+	lang.Strings
+	block []string
 }
 
 // carries reports whether line holds what opens a literal running over
@@ -102,10 +74,10 @@ func (lx lexicon) carries(line string) bool {
 	if strings.HasSuffix(line, `\`) || lx.opensMany(line) {
 		return true
 	}
-	switch lx.tick {
-	case tickRaw:
+	switch lx.Backtick {
+	case lang.Raw:
 		return strings.Count(line, "`")%2 == 1
-	case tickTemplate:
+	case lang.Template:
 		return strings.Contains(line, "`")
 	}
 	return false
@@ -114,12 +86,8 @@ func (lx lexicon) carries(line string) bool {
 // opensMany reports whether text holds what opens a comment or string
 // running over lines.
 func (lx lexicon) opensMany(text string) bool {
-	for _, m := range lx.multi {
-		if strings.Contains(text, m) {
-			return true
-		}
-	}
-	return false
+	return len(lx.block) > 0 && strings.Contains(text, lx.block[0]) ||
+		slices.ContainsFunc(lx.Multiline, func(m string) bool { return strings.Contains(text, m) })
 }
 
 // closing is the index of the quote that ends the string opened at i, or

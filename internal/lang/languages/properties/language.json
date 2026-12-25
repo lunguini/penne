@@ -1,0 +1,14 @@
+{
+	"name": "Properties",
+	"extensions": [".properties", ".env"],
+	"filenames": [".env"],
+	"filenamePatterns": [".env.*"],
+	"comments": {"lineComment": "#"},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	]
+}

@@ -1,6 +1,7 @@
 package syntax
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,12 +12,12 @@ import (
 // their lines.
 func TestShippedFoldQueries(t *testing.T) {
 	t.Parallel()
-	files, err := foldFiles.ReadDir("folds/queries")
-	if err != nil {
-		t.Fatal(err)
+	files, err := filepath.Glob("../lang/languages/*/folds.scm")
+	if err != nil || len(files) == 0 {
+		t.Fatal("no queries", err)
 	}
 	for _, f := range files {
-		name := strings.TrimSuffix(f.Name(), ".scm")
+		name := filepath.Base(filepath.Dir(f))
 		if q, ok := FoldQuery(name); !ok || !strings.Contains(q, "@fold") {
 			t.Errorf("%s has no fold query: %q", name, q)
 		}

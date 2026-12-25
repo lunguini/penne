@@ -57,17 +57,20 @@ func TestPairsForLanguages(t *testing.T) {
 
 func TestIndentRules(t *testing.T) {
 	t.Parallel()
-	if in := IndentFor("go"); !in.Opening('{') || !in.Opening('(') || in.Opening(':') || !in.Labels || !in.Dedent('}') {
+	opens := func(lang string, lines ...string) bool {
+		return !slices.ContainsFunc(lines, func(l string) bool { return !IndentFor(lang).Opens(l) })
+	}
+	if in := IndentFor("go"); !opens("go", "if x {", "f(", "case x:", "\tdefault:") || in.Opens("x:") || in.Opens("") || !in.Dedent('}') {
 		t.Errorf("go: %+v", in)
 	}
-	if in := IndentFor("python"); !in.Opening(':') || in.Labels || !in.Dedent(')') {
+	if in := IndentFor("python"); !opens("python", "if x:", "f(") || !in.Dedent(')') {
 		t.Errorf("python: %+v", in)
 	}
-	if in := IndentFor("yaml"); !in.Opening(':') || in.Opening('{') || in.Dedent('}') {
+	if in := IndentFor("yaml"); !opens("yaml", "a:") || in.Opens("a: {") || in.Dedent('}') {
 		t.Errorf("yaml: %+v", in)
 	}
 	for _, lang := range []string{"", "plain", "markdown"} {
-		if in := IndentFor(lang); in.Opens != "" || in.Dedents != "" {
+		if in := IndentFor(lang); in.Any() || in.Opens("a {") || in.Dedent('}') {
 			t.Errorf("%q keeps the indent of its lines as they are: %+v", lang, in)
 		}
 	}

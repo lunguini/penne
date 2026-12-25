@@ -1,0 +1,208 @@
+# a call is added
+false
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
+true
+	= javascript python tsx typescript
+# a level
+"  " "  " "\t" "\t" "  " "\t" "   " "  " "\t" "  " "  " "\t" "    " "  " "\t" "\t" "  " "\t" "   " "  " "\t" "     " "  " "\t"
+	= yaml
+"\t" "  " "\t" "\t" "  " "\t" "   " "  " "\t" "\t" "  " "\t" "    " "  " "\t" "\t" "  " "\t" "   " "  " "\t" "     " "  " "\t"
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java javascript jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml tsx turtle twig typescript typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yuck zig
+"\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t" "\t"
+	= go gomod make
+# joins '
+false
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
+true
+	= bash javascript php python ruby tsx typescript
+# live templates
+
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
+def: "def ${1:name}($2):\n\t${0:pass}"
+main: "if __name__ == \"__main__\":\n\t${1:main()}$0"
+	= python
+fn: "function ${1:name}($2) {\n\t$0\n}"
+log: "console.log($1);$0"
+	= javascript tsx typescript
+fori: "for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}"
+forr: "for ${1:_}, ${2:v} := range ${3:xs} {\n\t$0\n}"
+iferr: "if err != nil {\n\t$FAIL\n}$0"
+main: "func main() {\n\t$0\n}"
+test: "func Test${1:Name}(t *testing.T) {\n\t$0\n}"
+	= go
+# means Node
+false
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram xml yaml yuck zig
+true
+	= javascript svelte tsx typescript vue
+# postfix templates
+
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
+const: "const ${1:v} = $EXPR;$0"
+if: "if ($EXPR) {\n\t$0\n}"
+log: "console.log($EXPR);$0"
+not: "!$EXPR$0"
+return: "return $EXPR;$0"
+var: "let ${1:v} = $EXPR;$0"
+	= javascript tsx typescript
+err: "if err := $EXPR; err != nil {\n\t$FAIL\n}$0"
+for: "for ${1:_}, ${2:v} := range $EXPR {\n\t$0\n}"
+forr: "for ${1:i} := len($EXPR) - 1; $1 >= 0; $1-- {\n\t$0\n}"
+if: "if $EXPR {\n\t$0\n}"
+nil: "if $EXPR == nil {\n\t$0\n}"
+nn: "if $EXPR != nil {\n\t$0\n}"
+not: "!$EXPR$0"
+return: "return $EXPR$0"
+var: "${1:v} := $EXPR$0"
+	= go
+for: "for ${1:item} in $EXPR:\n\t$0"
+if: "if $EXPR:\n\t$0"
+not: "not $EXPR$0"
+print: "print($EXPR)$0"
+return: "return $EXPR$0"
+	= python
+if: "if $EXPR {\n\t$0\n}"
+let: "let ${1:v} = $EXPR;$0"
+match: "match $EXPR {\n\t$0\n}"
+return: "return $EXPR;$0"
+	= rust
+# surround with
+if…: "if ${1:condition} {\n\t$EXPR\n}$0" true
+if err != nil: "if err != nil {\n\t$EXPR\n}$0" true
+for…: "for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$EXPR\n}$0" true
+func…: "func ${1:name}() {\n\t$EXPR\n}$0" true
+block {}: "{\n\t$EXPR\n}$0" true
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "// region\n\t$EXPR\n// endregion$0" true
+	= go
+if…: "if ${1:condition} {\n\t$EXPR\n}$0" true
+loop: "loop {\n\t$EXPR\n}$0" true
+block {}: "{\n\t$EXPR\n}$0" true
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "// region\n\t$EXPR\n// endregion$0" true
+	= rust
+if…: "if ${1:condition}:\n\t$EXPR\n$0" true
+try / except: "try:\n\t$EXPR\nexcept ${1:Exception} as ${2:error}:\n\t$0" true
+with…: "with ${1:context}:\n\t$EXPR\n$0" true
+for…: "for ${1:item} in ${2:items}:\n\t$EXPR\n$0" true
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "# region\n\t$EXPR\n# endregion$0" true
+	= python
+if…: "if (${1:condition}) {\n\t$EXPR\n}$0" true
+try / catch: "try {\n\t$EXPR\n} catch (${1:error}) {\n\t$0\n}" true
+for…: "for (let ${1:i} = 0; $1 < ${2:n}; $1++) {\n\t$EXPR\n}$0" true
+function…: "function ${1:name}($2) {\n\t$EXPR\n}$0" true
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "// region\n\t$EXPR\n// endregion$0" true
+	= javascript typescript
+if…: "if (${1:condition}) {\n\t$EXPR\n}$0" true
+try / catch: "try {\n\t$EXPR\n} catch (${1:error}) {\n\t$0\n}" true
+for…: "for (let ${1:i} = 0; $1 < ${2:n}; $1++) {\n\t$EXPR\n}$0" true
+function…: "function ${1:name}($2) {\n\t$EXPR\n}$0" true
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "// region\n\t$EXPR\n// endregion$0" true
+HTML/XML tag: "<${1:tag}>$EXPR</$1>$0" false
+	= tsx
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+	= "" plain unheard-of ada agda angular apex arduino asm authzed awk bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal csv cuda cue cylc d dart devicetree dhall diff disassembly djot dot doxygen dtd earthfile ebnf eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_rebase gitcommit gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe heex hlsl http hurl hyprlang janet jinja2 jq jsdoc json jsonnet julia just kconfig kdl ledger linkerscript liquid llvm lua luau markdown markdown_inline matlab mermaid meson mojo move nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst scala scheme smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yuck zig
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "# region\n\t$EXPR\n# endregion$0" true
+	= bash desktop dockerfile editorconfig git_config gitattributes gitignore hcl ini make nginx properties ruby toml yaml
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "-- region\n\t$EXPR\n-- endregion$0" true
+	= sql
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "/* region */\n\t$EXPR\n/* endregion */$0" true
+	= css
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "// region\n\t$EXPR\n// endregion$0" true
+	= c cpp java json5 kotlin less scss swift
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "<!-- region -->\n\t$EXPR\n<!-- endregion -->$0" true
+	= astro svelte vue
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "<!-- region -->\n\t$EXPR\n<!-- endregion -->$0" true
+HTML/XML tag: "<${1:tag}>$EXPR</$1>$0" false
+	= html xml
+# words a line ends with
+
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram xml yaml yuck zig
+and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield
+	= python
+async await break case catch class const continue debugger default delete do else enum export extends finally for function if import in interface let new of return switch throw try typeof var void while with yield
+	= javascript tsx typescript vue
+break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var
+	= go
+# settings
+languages.serverDownloads | Download language servers | A missing server is downloaded into Penne's own folder, nothing global, and kept up to date. Off: servers come from your PATH. | 
+languages.serverChoice.bash | Shell server | ShellCheck supplies shell diagnostics without Node. The optional Bash Language Server needs Node.js. | lsp language server node native bash
+languages.serverChoice.python | Python server | ty is a native Rust type checker with a full language server. Pyright is the previous Node-based server. | lsp language server node native python
+server:bash-language-server | bash-language-server | Shell. Not installed. Install it with: npm i -g bash-language-server Requires Node.js (missing). | lsp language server install update remove
+server:clangd | clangd | C, C++. Not installed. Install it with: xcode-select --install No Node.js required. | lsp language server install update remove
+server:gopls | gopls | Go. Not installed. Install it with: go install golang.org/x/tools/gopls@latest No Node.js required. | lsp language server install update remove
+server:jdtls | jdtls | Java. Not installed. Install it with: brew install jdtls No Node.js required. | lsp language server install update remove
+server:kotlin-lsp | kotlin-lsp | Kotlin. Not installed. Install it with: brew install JetBrains/utils/kotlin-lsp No Node.js required. | lsp language server install update remove
+server:lua-language-server | lua-language-server | Lua. Not installed. Install it with: brew install lua-language-server No Node.js required. | lsp language server install update remove
+server:marksman | marksman | Markdown. Not installed. Install it with: brew install marksman No Node.js required. | lsp language server install update remove
+server:pyright-langserver | pyright-langserver | Python. Not installed. Install it with: npm i -g pyright Requires Node.js (missing). | lsp language server install update remove
+server:rust-analyzer | rust-analyzer | Rust. Not installed. Install it with: rustup component add rust-analyzer No Node.js required. | lsp language server install update remove
+server:tombi | tombi | TOML. Not installed. Install it with: brew install tombi No Node.js required. | lsp language server install update remove
+server:ty | ty | Python. Not installed. Install it with: curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh No Node.js required. | lsp language server install update remove
+server:typescript-language-server | typescript-language-server | JavaScript, TSX, TypeScript. Not installed. Install it with: npm i -g typescript-language-server typescript Requires Node.js (missing). | lsp language server install update remove
+server:vscode-json-language-server | vscode-json-language-server | JSON. Not installed. Install it with: npm i -g vscode-langservers-extracted Requires Node.js (missing). | lsp language server install update remove
+server:vue-language-server | vue-language-server | Vue. Not installed. Install it with: npm i -D @vue/language-server Requires Node.js (missing). | lsp language server install update remove
+server:yaml-language-server | yaml-language-server | YAML. Not installed. Install it with: npm i -g yaml-language-server Requires Node.js (missing). YAML has no schema completion without this server. | lsp language server install update remove
+server:zls | zls | Zig. Not installed. Install it with: brew install zls No Node.js required. | lsp language server install update remove
+editor.formatOnSave:c | C | Format C files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save c
+editor.formatOnSave:cpp | C++ | Format C++ files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save cpp
+editor.formatOnSave:go | Go | Format Go files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save go
+editor.formatOnSave:java | Java | Format Java files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save java
+editor.formatOnSave:javascript | JavaScript | Format JavaScript files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save javascript
+editor.formatOnSave:json | JSON | Format JSON files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save json
+editor.formatOnSave:kotlin | Kotlin | Format Kotlin files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save kotlin
+editor.formatOnSave:lua | Lua | Format Lua files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save lua
+editor.formatOnSave:markdown | Markdown | Format Markdown files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save markdown
+editor.formatOnSave:python | Python | Format Python files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save python
+editor.formatOnSave:rust | Rust | Format Rust files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save rust
+editor.formatOnSave:toml | TOML | Format TOML files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save toml
+editor.formatOnSave:tsx | TSX | Format TSX files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save tsx
+editor.formatOnSave:typescript | TypeScript | Format TypeScript files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save typescript
+editor.formatOnSave:vue | Vue | Format Vue files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save vue
+editor.formatOnSave:yaml | YAML | Format YAML files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save yaml
+editor.formatOnSave:zig | Zig | Format Zig files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save zig
