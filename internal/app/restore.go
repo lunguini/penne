@@ -445,6 +445,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 	root := s.root
 	lang, _ := s.languageFor(path)
 	near := s.showsAt(path)
+	s.followLoading(fx)
 	type result struct {
 		l   loaded
 		doc editor.Doc
@@ -469,6 +470,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			return result{l, doc}, nil
 		},
 		func(s *State, r result, err error) {
+			defer s.followLoading(fx)
 			old, ok := s.files[path]
 			if s.root != root || !ok || !old.loading {
 				return // the workspace changed meanwhile

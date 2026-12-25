@@ -187,6 +187,11 @@ func (v paneView) extraCarets() []layout.Caret {
 	return out
 }
 
+// blankPage is a pane whose content is a few frames away.
+func blankPage() layout.Node {
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}}
+}
+
 func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	s, f := v.state, v.file
 	var content layout.Node
@@ -197,7 +202,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	case f.path == "" && s.onNewTab():
 		content = s.newTabPage(g, v.body.W)
 	case f.path == "" && s.restore.pending:
-		content = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}} // a file may be about to show
+		content = blankPage() // a file may be about to show
 	case f.path == "":
 		content = s.welcomeAt(g, v.body.W)
 	case v.settingsShown():
@@ -214,6 +219,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = s.outputPageAt(v, v.shownOutput())
 	case v.shownMerge() != nil:
 		content = s.mergeBodyAt(v, v.shownMerge(), p)
+	case f.loading && !s.slowLoad.says:
+		content = blankPage()
 	case f.loading:
 		content = note("Loading…")
 	case f.err != nil:

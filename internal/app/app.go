@@ -98,6 +98,7 @@ type State struct {
 	reloadCleanAfterCheck bool                                // a branch was switched during that: look again
 	treeEpoch             uint64                              // folder reads made before a file operation are stale
 	jumps                 map[string]place                    // where files being opened are to show, by path
+	slowLoad              slowLoad                            // a shown file is long in loading (editing.go)
 	paneBodies            map[int]layout.Rect                 // the other panes' bodies, by pane, from the last LayoutEvent
 	codeDrag              pointerHold                         // a selection drag in the code view
 	barDrag               bool                                // the editor's scroll bar is held

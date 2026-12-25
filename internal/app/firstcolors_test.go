@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -51,5 +52,37 @@ func TestFileShowsWithItsColours(t *testing.T) {
 		}
 		d.Advance(autosaveEvery) // what a restart restores
 		d.Close()
+	}
+}
+
+// A file that takes long says so; one that is there in a moment does not,
+// and nothing of it stays.
+func TestLongLoadSaysSo(t *testing.T) {
+	t.Parallel()
+	a := App(testState(t, restoreRoot(t, map[string]string{"a.go": "package a\n", "b.go": "package a\n"})))
+	said := map[string]bool{}
+	a.Tracer = flatte.UpdateTracer(func(name string) {
+		if path, ok := strings.CutPrefix(name, "file.load:"); ok { // about to land
+			said[path] = a.State.slowLoad.says
+		}
+	})
+	d := flatest.Start(a, 120)
+	defer d.Close()
+	d.Settle()
+	selectPath(t, d, "a.go")
+	d.Send(key(flatte.KeyEnter))
+	d.Advance(saysLoadingAfter) // the clock first, then the load
+	d.Send(key(flatte.KeyEscape)) // to Files
+	selectPath(t, d, "b.go")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if says, ok := said["a.go"]; !ok || !says {
+		t.Errorf("a long load is not said: %v", said)
+	}
+	if says, ok := said["b.go"]; !ok || says {
+		t.Errorf("a short one is: %v", said)
+	}
+	if l := &d.State().slowLoad; l.says || l.wait.waiting() {
+		t.Error("still waiting")
 	}
 }

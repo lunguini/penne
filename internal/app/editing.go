@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -210,15 +211,48 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	s.loadFile(path, fx)
 }
 
+// saysLoadingAfter is how long a shown file loads before its pane says so:
+// most are there in a few frames, and a word that comes and goes is a flicker.
+const saysLoadingAfter = 150 * time.Millisecond
+
+// slowLoad is the wait for that.
+type slowLoad struct {
+	wait pause
+	says bool
+}
+
+// followLoading starts the wait as a shown file starts to load, and ends it
+// once none does.
+func (s *State) followLoading(fx flatte.Effects[State]) {
+	loads := func(s *State) bool {
+		for i := range s.panes {
+			if s.panes[i].terminal() == nil && s.paneView(i).file.loading {
+				return true
+			}
+		}
+		return false
+	}
+	l := &s.slowLoad
+	switch {
+	case !loads(s):
+		l.wait.stop()
+		l.says = false
+	case !l.says:
+		l.wait.start(fx, "file.slow", saysLoadingAfter, "shown", func(s *State) { s.slowLoad.says = loads(s) })
+	}
+}
+
 // loadFile reads path off the loop into s.files, showing it if it is the
 // shown file. The latest load of a path wins; loads of other paths go on.
 func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 	root := s.root
 	lang, _ := s.languageFor(path)
 	near := s.showsAt(path)
+	s.followLoading(fx)
 	flatte.Latest(fx, "file.load:"+path,
 		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path, lang, near) },
 		func(s *State, l loaded, err error) {
+			defer s.followLoading(fx)
 			if s.root != root || !s.tabbed(path) {
 				return // the workspace changed, or the tab closed, while it loaded
 			}
