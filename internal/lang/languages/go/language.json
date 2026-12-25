@@ -10,7 +10,8 @@
 		"args": ["serve"],
 		"settings": {"semanticTokens": true},
 		"install": "go install golang.org/x/tools/gopls@latest",
-		"organizeImportsOnSave": true
+		"organizeImportsOnSave": true,
+		"movesFiles": "folders"
 	},
 	// $FAIL is the return that passes err on, with the function's other results.
 	"templates": {

@@ -5,16 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"time"
 
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
 	"github.com/lunguini/penne/internal/buffer"
-
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -117,17 +118,24 @@ func (s *Service) Follows(m FileMove) (follows, known bool) {
 	case err != nil:
 		return false, false
 	case c.name == goplsName:
-		return m.Dir || filepath.Ext(m.From) == ".go" && filepath.Dir(m.From) != filepath.Dir(m.To), true
+		return m.Dir, true
 	}
 	return c.willRename.match(m.From, m.Dir), true
+}
+
+// AnswersFor reports whether a plugin makes the server answer for path,
+// beyond its language's own files (Server.Extensions).
+func (s *Service) AnswersFor(path string) bool {
+	return slices.Contains(s.extensions, filepath.Ext(path))
 }
 
 // WillMove asks the server, before m, for the edits that keep what refers to
 // the moved files right; their places are in the files as they are, under
 // the names they have before the move. ErrMovesUnsupported: it has nothing
 // to do with it. shown is opened on the server for the question if it is not
-// open. It waits for a server that is starting until ctx is done. An edit
-// that comes with an error is what could be found.
+// open. It waits until ctx is done, which needs a deadline, for a server that
+// is starting, reads the project or is behind the files on disk. An edit that
+// comes with an error is what could be found.
 func (s *Service) WillMove(ctx context.Context, m FileMove, shown ShownFile) (WorkspaceEdit, error) {
 	c, err := s.whenRunning(ctx)
 	if err != nil {
@@ -146,11 +154,92 @@ func (s *Service) WillMove(ctx context.Context, m FileMove, shown ShownFile) (Wo
 			return WorkspaceEdit{}, err
 		}
 	}
-	result, err := callCopied[*protocol.WorkspaceEdit](ctx, c, protocol.MethodWorkspaceWillRenameFiles, &protocol.RenameFilesParams{Files: []protocol.FileRename{m.wire()}})
-	if err != nil || result == nil {
-		return WorkspaceEdit{}, err
+	for asked := time.Now(); ; {
+		result, err := callCopied[*protocol.WorkspaceEdit](ctx, c, protocol.MethodWorkspaceWillRenameFiles, &protocol.RenameFilesParams{Files: []protocol.FileRename{m.wire()}})
+		if err != nil {
+			return WorkspaceEdit{}, err
+		}
+		var edit WorkspaceEdit
+		if result != nil {
+			if edit, err = textChanges(*result); err != nil {
+				return edit, err
+			}
+		}
+		var again error
+		there, gone := s.onDisk(edit)
+		if gone != "" {
+			again = errors.New("the language server still names " + filepath.Base(gone) + ", which is gone")
+			if time.Since(asked) >= behindFor { // it may never hear of it
+				return there, again
+			}
+		} else if loads, doing := s.loading(); len(edit.Files) == 0 && loads {
+			// Nothing to change, or a project not read yet, which
+			// rust-analyzer answers in the same way.
+			again = context.DeadlineExceeded
+			if doing != "" {
+				again = errors.New("the language server is still at work: " + doing)
+			}
+		}
+		if again == nil {
+			return edit, nil
+		}
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return WorkspaceEdit{}, again
+			}
+			return WorkspaceEdit{}, ctx.Err()
+		case <-time.After(loadingAgain):
+		}
 	}
-	return textChanges(*result)
+}
+
+const (
+	// restsAfter is how long a server that started does nothing before it is
+	// taken to have read the project: its works come one after another.
+	restsAfter = 500 * time.Millisecond
+	// loadingAgain is how soon a server that reads it is asked again.
+	loadingAgain = 200 * time.Millisecond
+	// behindFor is how long one that names files which are gone has to hear of it.
+	behindFor = time.Second
+)
+
+// onDisk is e without the files that are neither open nor on disk, and one of
+// those ("": none): a server that watches the files itself hears late, or
+// never, of one moved just before.
+func (s *Service) onDisk(e WorkspaceEdit) (there WorkspaceEdit, gone string) {
+	there = e
+	there.Files = slices.DeleteFunc(slices.Clone(e.Files), func(f FileEdit) bool {
+		s.mu.Lock()
+		_, open := s.docs[f.URI]
+		s.mu.Unlock()
+		path := uri.URI(f.URI).FsPath()
+		if _, err := os.Lstat(path); open || !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+		gone = path
+		return true
+	})
+	return there, gone
+}
+
+// loading reports whether the server has not rested since it started, and
+// what it does (says.go).
+func (s *Service) loading() (loads bool, doing string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.restLocked()
+	if len(s.works) > 0 {
+		doing = s.works[0].Title
+	}
+	return !s.rested, doing
+}
+
+// restLocked notes a rest of the server as it ends, or is asked about.
+func (s *Service) restLocked() {
+	if len(s.works) == 0 && time.Since(s.idleSince) >= s.restsAfter {
+		s.rested = true
+	}
 }
 
 func (m FileMove) wire() protocol.FileRename {

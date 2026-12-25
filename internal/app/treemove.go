@@ -264,17 +264,18 @@ func (s *State) canCutTree(paste bool) bool {
 	return s.movable(id)
 }
 
-// cutTree marks the row at the cursor to be moved by the next paste in
-// Files; the system's clipboard keeps what it has.
-func (s *State) cutTree() { s.treeCut = s.filesTree().CursorID() }
+// cutTree marks row id of Files to be moved by the next paste there; the
+// system's clipboard keeps what it has.
+func (s *State) cutTree(id string) { s.treeCut = id }
 
-func (s *State) pasteTree(fx flatte.Effects[State]) {
+// pasteTree moves what was cut to row target.
+func (s *State) pasteTree(target string, fx flatte.Effects[State]) {
 	if s.fileOpBusy() { // what was cut stays so
 		return
 	}
 	id := s.treeCut
 	s.treeCut = ""
-	s.moveInto(id, s.filesTree().CursorID(), fx)
+	s.moveInto(id, target, fx)
 }
 
 // pasteItem is Paste in row id's menu.

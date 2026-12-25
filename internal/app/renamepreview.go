@@ -45,6 +45,7 @@ type renamePreviewState struct {
 	unasked       bool           // the setting answered for the user (Always)
 	waiting       bool           // the imports are being looked for
 	failed        string         // or could not be, and why
+	folders       string         // or are not, by this server, which follows a folder and not a file
 	root          string
 	pane          int
 	origin        *openFile
@@ -381,6 +382,8 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 		says("Looking for its imports…")
 	case p.failed != "":
 		says("Imports could not be looked up: " + p.failed)
+	case p.folders != "":
+		says(p.folders + " updates imports when a whole folder moves, not for one file. The package name in " + p.oldName + " and the code that uses it stay as they are.")
 	default:
 		says(p.changes())
 		footer = "Space Toggle"
@@ -431,7 +434,7 @@ func (p *renamePreviewState) buttons(verb string, g bool) layout.Node {
 	switch {
 	case p.moving == nil:
 		buttons = []layout.Node{apply}
-	case p.failed != "":
+	case p.failed != "" || p.folders != "":
 		leave.Label, leave.Default = verb+" Anyway", true
 		buttons = []layout.Node{leave}
 	case p.waiting:
@@ -646,7 +649,7 @@ func (s *State) applyRenamePreview(fx flatte.Effects[State]) {
 	}
 	if p.moving != nil {
 		switch {
-		case p.failed != "":
+		case p.failed != "" || p.folders != "":
 			s.leaveImports(fx)
 		case !p.waiting: // else there is nothing to agree to yet
 			s.renamePreview = nil

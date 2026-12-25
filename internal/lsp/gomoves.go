@@ -28,7 +28,6 @@ const (
 )
 
 var (
-	errGoFileMoved   = errors.New("gopls follows a folder that moves, not a single file")
 	errGoOtherModule = errors.New("its packages would leave their module")
 	errGoTooMany     = errors.New("the folder has too many packages")
 	errGoplsMoves    = errors.New("this gopls does not move packages")
@@ -42,11 +41,8 @@ type goPackage struct {
 }
 
 func (s *Service) moveGoPackages(ctx context.Context, m FileMove) (WorkspaceEdit, error) {
-	if !m.Dir {
-		if filepath.Ext(m.From) != ".go" || filepath.Dir(m.From) == filepath.Dir(m.To) {
-			return WorkspaceEdit{}, ErrMovesUnsupported
-		}
-		return WorkspaceEdit{}, errGoFileMoved
+	if !m.Dir { // it has nothing to say of one file (lang.MovesFolders)
+		return WorkspaceEdit{}, ErrMovesUnsupported
 	}
 	module, ok := goModule(filepath.Dir(m.From))
 	if !ok {

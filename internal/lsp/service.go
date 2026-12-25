@@ -165,8 +165,11 @@ type Service struct {
 	operations []FileOperation // done by the user, not told yet (filemoves.go)
 	repull     bool            // every open document's diagnostics are to be asked for
 	works      []Progress      // what the server is doing (says.go)
-	newsAt     time.Time       // when that was last told of
-	newsWaits  bool            // it will be again
+	idleSince  time.Time       // it started, or the last of them ended
+	rested     bool            // it did nothing for restsAfter since it started
+	restsAfter time.Duration
+	newsAt     time.Time // when that was last told of
+	newsWaits  bool      // it will be again
 	log        []LogLine
 	logWatched bool
 }
@@ -190,7 +193,7 @@ func NewService(server Server, root string, factory Factory) *Service {
 		only: server.For, fixAll: server.FixAll, watching: server.Watch,
 		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
 		docs: map[string]document{}, reopens: map[string]uint64{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
-		healthyRun: healthyRun, flushLimit: flushTimeout,
+		restsAfter: restsAfter, healthyRun: healthyRun, flushLimit: flushTimeout,
 	}
 }
 
@@ -356,7 +359,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 		return false, err
 	}
 	s.mu.Lock()
-	s.client = c
+	s.client, s.idleSince, s.rested = c, time.Now(), false
 	clear(s.synced)
 	s.signalLocked()
 	s.mu.Unlock()

@@ -59,3 +59,17 @@ func TestPartOfAServer(t *testing.T) {
 		t.Error("Penne's own changed")
 	}
 }
+
+// How a server follows files that move is one of two words.
+func TestAServerMovesFiles(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string]Moves{"go": MovesFolders, "typescript": MovesFiles, "vue": MovesFiles, "rust": MovesFiles, "python": ""} {
+		if s := Builtin().For(id).Server; s == nil || s.MovesFiles != want {
+			t.Errorf("%s's is %+v", id, s)
+		}
+	}
+	_, wrong := Read(fstest.MapFS{"brew/" + configFile: {Data: []byte(`{"server": {"command": "x", "movesFiles": "yes"}}`)}})
+	if len(wrong) != 1 {
+		t.Errorf("wrong: %v", wrong)
+	}
+}

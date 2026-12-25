@@ -11,7 +11,8 @@
 		"install": "npm i -g typescript-language-server typescript",
 		"needsNode": true,
 		"init": {"tsserver": {"useSyntaxServer": "never"}},
-		"addCalls": true
+		"addCalls": true,
+		"movesFiles": "files"
 	},
 	"node": true,
 	"templates": {

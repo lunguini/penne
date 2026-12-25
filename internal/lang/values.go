@@ -214,6 +214,13 @@ func (e Extension) wrong() error {
 	return nil
 }
 
+func (m Moves) wrong() error {
+	if m != MovesFiles && m != MovesFolders {
+		return errors.New(`"movesFiles" is "files" or "folders"`)
+	}
+	return nil
+}
+
 func (f Feature) wrong() error {
 	if !slices.Contains(Features, f) {
 		names := make([]string, len(Features))

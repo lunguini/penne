@@ -121,13 +121,13 @@ func (s *Service) progressed(params []byte, emit func(Event)) {
 	i := slices.IndexFunc(s.works, func(w Progress) bool { return w.token == token })
 	switch p.Value.Kind {
 	case "begin":
-		if i < 0 && len(s.works) < maxProgress {
+		if s.restLocked(); i < 0 && len(s.works) < maxProgress {
 			s.works = append(s.works, Progress{token: token, Percent: -1, Since: time.Now()})
 			i = len(s.works) - 1
 		}
 	case "end":
 		if i >= 0 {
-			s.works = slices.Delete(slices.Clone(s.works), i, i+1)
+			s.works, s.idleSince = slices.Delete(slices.Clone(s.works), i, i+1), time.Now()
 		}
 		s.mu.Unlock()
 		s.news(emit)

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,7 +52,7 @@ func TestAServerFollowsTheFilesItAskedFor(t *testing.T) {
 	service, _, events := startService(t, fake)
 	waitEvent(t, events, EventReady)
 	importer = uri.File(filepath.Join(service.root, "main.ts")).String()
-	writeTree(t, service.root, map[string]string{"a.ts": "let a\n"})
+	writeTree(t, service.root, map[string]string{"a.ts": "let a\n", "main.ts": "\n"})
 	at := func(name string) string { return filepath.Join(service.root, name) }
 	move := FileMove{From: at("a.ts"), To: at("lib/b.ts")}
 	edit, err := service.WillMove(t.Context(), move, ShownFile{Path: move.From, Language: "typescript"})
@@ -210,7 +211,7 @@ func TestGoplsMovesAFolderOfPackages(t *testing.T) {
 	}{
 		{FileMove{From: at("cmd"), To: at("bin"), Dir: true}, ErrMovesUnsupported},
 		{FileMove{From: at("cmd/main.go"), To: at("cmd/run.go")}, ErrMovesUnsupported},
-		{FileMove{From: at("cmd/main.go"), To: at("main.go")}, errGoFileMoved},
+		{FileMove{From: at("cmd/main.go"), To: at("main.go")}, ErrMovesUnsupported},
 		{FileMove{From: at("internal/shelf"), To: filepath.Join(filepath.Dir(root), "shelf"), Dir: true}, errGoOtherModule},
 	} {
 		if _, err := service.WillMove(ctx, c.move, ShownFile{}); !errors.Is(err, c.want) {
@@ -248,5 +249,141 @@ func TestTypeScriptMendsImports(t *testing.T) {
 		if text, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(name))); !strings.Contains(string(text), want) {
 			t.Errorf("%s: %q lacks %s", name, text, want)
 		}
+	}
+}
+
+// A server that names nothing while it loads the project is asked again until
+// it has; a quiet one's word is taken, and one still at it says so.
+func TestAMoveWaitsForAServerThatLoads(t *testing.T) {
+	t.Parallel()
+	start := func(t *testing.T) (*Service, *lsptest.Server, *atomic.Bool, FileMove) {
+		fake := lsptest.New()
+		fake.Follows = []string{"**/*.rs"}
+		loaded := &atomic.Bool{}
+		var root string
+		fake.WillRename = func(context.Context, *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
+			if !loaded.Load() {
+				return nil, nil //nolint:nilnil // as rust-analyzer answers
+			}
+			return &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{uri.File(filepath.Join(root, "main.rs")): {{Range: protoRange(0, 4, 0, 8), NewText: "new"}}}}, nil
+		}
+		service, _, events := startService(t, fake)
+		root = service.root
+		writeTree(t, root, map[string]string{"cart.rs": "\n", "main.rs": "mod cart;\n"})
+		waitEvent(t, events, EventReady)
+		return service, fake, loaded, FileMove{From: filepath.Join(root, "cart.rs"), To: filepath.Join(root, "new.rs")}
+	}
+	work := func(t *testing.T, fake *lsptest.Server, service *Service, kind string, n int) {
+		t.Helper()
+		if err := fake.Progress(t.Context(), "load", kind, "Loading", "", -1); err != nil {
+			t.Fatal(err)
+		}
+		testwait.Until(t, "the word of it", func() bool { return len(service.Progress()) == n })
+	}
+	slowStart := func(service *Service) { // however late the first word of it is
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		service.restsAfter, service.rested = time.Hour, false
+	}
+	t.Run("loads", func(t *testing.T) {
+		t.Parallel()
+		service, fake, loaded, move := start(t)
+		slowStart(service)
+		work(t, fake, service, "begin", 1)
+		go func() {
+			fake.WaitFor(t, "workspace/willRenameFiles", 2)
+			loaded.Store(true)
+		}()
+		if edit, err := service.WillMove(t.Context(), move, ShownFile{Path: move.From, Language: "rust"}); err != nil || len(edit.Files) != 1 {
+			t.Errorf("got %+v, %v", edit, err)
+		}
+	})
+	t.Run("quiet", func(t *testing.T) {
+		t.Parallel()
+		service, fake, _, move := start(t)
+		work(t, fake, service, "begin", 1)
+		work(t, fake, service, "end", 0)
+		if edit, err := service.WillMove(t.Context(), move, ShownFile{}); err != nil || len(edit.Files) != 0 {
+			t.Errorf("got %+v, %v", edit, err)
+		}
+		n := len(fake.Messages("workspace/willRenameFiles"))
+		if _, err := service.WillMove(t.Context(), move, ShownFile{}); err != nil || len(fake.Messages("workspace/willRenameFiles")) != n+1 {
+			t.Errorf("asked more than once of a server at rest: %v", err)
+		}
+	})
+	t.Run("never done", func(t *testing.T) {
+		t.Parallel()
+		service, fake, _, move := start(t)
+		slowStart(service)
+		work(t, fake, service, "begin", 1)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, err := service.WillMove(ctx, move, ShownFile{}); err == nil || !strings.Contains(err.Error(), "Loading") {
+			t.Errorf("got %v", err)
+		}
+	})
+}
+
+// A server that hears late of a file moved just before, and still names it
+// where it was, is asked again.
+func TestAMoveIsAskedAgainOfAServerBehindTheFiles(t *testing.T) {
+	t.Parallel()
+	for _, hears := range []bool{true, false} {
+		fake := lsptest.New()
+		fake.Follows = []string{"**/*.ts"}
+		var root string
+		fake.WillRename = func(context.Context, *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
+			changes, names := map[uri.URI][]protocol.TextEdit{}, []string{"main.ts", "gone/main.ts"}
+			if hears && len(fake.Messages("workspace/willRenameFiles")) > 1 {
+				names = names[:1]
+			}
+			for _, name := range names {
+				changes[uri.File(filepath.Join(root, name))] = []protocol.TextEdit{{Range: protoRange(0, 0, 0, 1), NewText: "new"}}
+			}
+			return &protocol.WorkspaceEdit{Changes: changes}, nil
+		}
+		service, _, events := startService(t, fake)
+		root = service.root
+		writeTree(t, root, map[string]string{"main.ts": "a\n", "cart.ts": "\n"})
+		waitEvent(t, events, EventReady)
+		ctx, cancel := context.WithTimeout(t.Context(), testwait.Deadline)
+		edit, err := service.WillMove(ctx, FileMove{From: filepath.Join(root, "cart.ts"), To: filepath.Join(root, "new.ts")}, ShownFile{})
+		cancel()
+		if len(edit.Files) != 1 || strings.Contains(edit.Files[0].URI, "gone") {
+			t.Errorf("got %+v", edit)
+		}
+		if hears != (err == nil) || !hears && !strings.Contains(err.Error(), "still names main.ts") {
+			t.Errorf("hears %v: %v", hears, err)
+		}
+	}
+}
+
+// The real rust-analyzer mends a module's name, asked as it starts.
+func TestRustAnalyzerFollowsAModule(t *testing.T) {
+	if os.Getenv("PENNE_SERVERS_TRY") == "" {
+		t.Skip("PENNE_SERVERS_TRY is not set")
+	}
+	server, path, ok := FindServer("rust")
+	if !ok {
+		t.Skip("rust-analyzer is not installed")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, root, map[string]string{
+		"Cargo.toml":  "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+		"src/main.rs": "mod cart;\nfn main() { println!(\"{}\", cart::total()); }\n",
+		"src/cart.rs": "pub fn total() -> i32 { 1 }\n",
+	})
+	server.Command = path
+	service := NewService(server, root, StartProcess)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer func() { cancel(); <-service.Done() }()
+	go service.Run(ctx, func(Event) {})
+	from := filepath.Join(root, "src/cart.rs")
+	edit, err := service.WillMove(ctx, FileMove{From: from, To: filepath.Join(root, "src/basket.rs")}, ShownFile{Path: from, Language: "rust"})
+	if err != nil || len(edit.Files) != 1 || edit.Files[0].Edits[0].NewText != "basket" {
+		t.Errorf("got %+v, %v", edit, err)
 	}
 }

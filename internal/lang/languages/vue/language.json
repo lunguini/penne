@@ -7,7 +7,8 @@
 		"args": ["--stdio"],
 		"install": "npm i -D @vue/language-server",
 		"needsNode": true,
-		"sectionedSettings": true
+		"sectionedSettings": true,
+		"movesFiles": "files"
 	},
 	"node": true,
 	"testFiles": ["*.test.vue", "*.spec.vue"]
