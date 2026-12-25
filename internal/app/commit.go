@@ -343,6 +343,8 @@ func (s *State) commitRunAt(top, label string, work func(ctx context.Context, to
 				s.commitFailed(top, failed.Output)
 			case err != nil:
 				c.err = err.Error()
+			default:
+				s.branches.err = "" // an older failure, answered by this
 			}
 			s.loadWork(fx)
 			s.loadGitStatus(fx, top)

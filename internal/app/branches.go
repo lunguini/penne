@@ -85,6 +85,7 @@ type branchAction struct {
 	start  string
 	top    string
 	remote bool
+	stash  bool // what is in its way is stashed and brought back: that was agreed to
 }
 
 func (s *State) watchBranches(fx flatte.Effects[State]) {

@@ -122,7 +122,7 @@ func TestBranchNamesAreUnambiguousWhenTagsMatch(t *testing.T) {
 	}
 }
 
-func TestCheckoutRemoteCreatesTrackingBranchAndRejectsDirtyBuffersViaStatus(t *testing.T) {
+func TestCheckoutRemoteCreatesTrackingBranch(t *testing.T) {
 	dir, run := branchRepo(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
 	testgit.Run(t, "", "init", "--bare", "-q", remote)
@@ -153,9 +153,6 @@ func TestCheckoutRemoteCreatesTrackingBranchAndRejectsDirtyBuffersViaStatus(t *t
 	}
 
 	branchWrite(t, dir, "a.txt", "dirty\n")
-	if dirty, err := WorkingTreeDirty(context.Background(), dir); err != nil || !dirty {
-		t.Fatalf("dirty status = %v, %v", dirty, err)
-	}
 	if err := Checkout(context.Background(), dir, "main"); err != nil {
 		t.Fatalf("git checkout may carry disk edits: %v", err)
 	}
