@@ -6,7 +6,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
@@ -98,7 +97,7 @@ func newSteps(lang, source string) *steps {
 	if len(source) > MaxBytes {
 		return s
 	}
-	if entry := grammars.DetectLanguageByName(lang); entry != nil {
+	if entry := syntax.Grammar(lang); entry != nil {
 		s.lang = entry.Language()
 		if tree, _ := treeparse.Parse(entry, []byte(source), stepLimits); tree != nil {
 			s.tree, s.root = tree, tree.RootNode()

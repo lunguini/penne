@@ -128,12 +128,14 @@ func ResolveLanguage(name string) (string, bool) {
 }
 
 // Grammar is the grammar language is read with, nil for none.
-func Grammar(language string) *grammars.LangEntry {
+func Grammar(language string) *grammars.LangEntry { return grammarIn(lang.Now(), language) }
+
+func grammarIn(langs *lang.Set, language string) *grammars.LangEntry {
 	language = strings.TrimSpace(language)
 	if language == "" || language == PlainText {
 		return nil
 	}
-	if g := lang.For(language).Grammar; g != "" {
+	if g := langs.For(language).Grammar; g != "" {
 		language = g
 	}
 	return highlighted(grammars.DetectLanguageByName(language))

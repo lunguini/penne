@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io/fs"
 	"maps"
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tailscale/hujson"
@@ -167,7 +169,29 @@ func (f Folders) With() (*Set, []Problem) {
 	if err != nil { // what Read lets through fits
 		return Builtin(), append(wrong, Problem{File: ".", Text: err.Error()})
 	}
+	s.rev = f.revision()
 	return s, wrong
+}
+
+// revision tells apart what the folders say of how text is read into a tree
+// and out of it: their queries, and the grammars they name.
+func (f Folders) revision() string {
+	h, any := fnv.New64a(), false
+	for _, id := range f.IDs() {
+		d := f.byID[id]
+		for _, kind := range slices.Sorted(maps.Keys(d.queries)) {
+			any = true
+			fmt.Fprintf(h, "%q %q %q\n", id, kind, d.queries[kind])
+		}
+		if g, ok := d.keys["grammar"]; ok {
+			any = true
+			fmt.Fprintf(h, "%q %s\n", id, g)
+		}
+	}
+	if !any {
+		return ""
+	}
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 // parse reads a language.json that may be wrong: its keys that are right,
@@ -241,7 +265,7 @@ func (c *checker) unknown(v hujson.Value, key string, known []string) {
 		}
 	}
 	if near != "" {
-		text += fmt.Sprintf(": %q?", near)
+		text += fmt.Sprintf(". Did you mean %q?", near)
 	}
 	c.say(v, text)
 }

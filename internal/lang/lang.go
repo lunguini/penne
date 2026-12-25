@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -78,7 +79,6 @@ type Language struct {
 	Filenames        []string    `json:"filenames"`
 	FilenamePatterns []Glob      `json:"filenamePatterns"`
 	LanguageID       string      `json:"languageId"` // as language servers name it ("": ID)
-	Icon             string      `json:"icon"`       // of files Penne has no icon for
 
 	Indent  Level   `json:"indent"`
 	Strings Strings `json:"strings"`
@@ -257,8 +257,22 @@ type Set struct {
 	rev     string               // of the user's queries
 }
 
-// Now is the languages as they are now.
-func Now() *Set { return Builtin() }
+// current is one for the program, as the grammars are and as the settings
+// folder is: every window shows files by the same languages, and whoever
+// highlights, indexes or reviews off the loop asks by a language's name
+// alone. Only the read of the user's folders sets it.
+var current atomic.Pointer[Set]
+
+// Now is the languages as they are now: the built-in ones until Use.
+func Now() *Set {
+	if s := current.Load(); s != nil {
+		return s
+	}
+	return Builtin()
+}
+
+// Use makes s the languages, for the whole program.
+func Use(s *Set) { current.Store(s) }
 
 // For is the language called id (Now's).
 func For(id string) *Language { return Now().For(id) }

@@ -83,7 +83,7 @@ func builtinFolders(fsys fs.FS) (map[string]folder, error) {
 
 // itsOwn are the keys a language does not take from the one it extends:
 // what names it and its files.
-var itsOwn = []string{"name", "extends", "grammar", "aliases", "extensions", "filenames", "filenamePatterns", "languageId", "icon", "testFiles"}
+var itsOwn = []string{"name", "extends", "grammar", "aliases", "extensions", "filenames", "filenamePatterns", "languageId", "testFiles"}
 
 // fields is where each key goes in a Language.
 var fields = sync.OnceValue(func() map[string][]int {

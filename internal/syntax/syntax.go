@@ -271,12 +271,12 @@ type highlighter struct {
 // is e: its folder's over the grammar's own, for a language read by the
 // grammar of another over that one's. Bases that do not resolve leave the
 // grammar's (a test keeps every shipped file resolving).
-func highlightQuery(language string, e *grammars.LangEntry) string {
+func highlightQuery(langs *lang.Set, language string, e *grammars.LangEntry) string {
 	bundled := e.HighlightQuery
 	if language != e.Name {
-		bundled = highlightQuery(e.Name, e)
+		bundled = highlightQuery(langs, e.Name, e)
 	}
-	q, err := lang.Now().Query(language, "highlights", bundled)
+	q, err := langs.Query(language, "highlights", bundled)
 	if err != nil {
 		return bundled
 	}
@@ -298,11 +298,12 @@ func highlighterForName(name string) (*highlighter, string, bool) {
 	if e == nil {
 		return nil, "", false
 	}
-	key := highlighterKey{name, lang.Now().Revision()}
+	langs := lang.Now()
+	key := highlighterKey{name, langs.Revision()}
 	build, ok := highlighters.Load(key)
 	if !ok {
 		build, _ = highlighters.LoadOrStore(key, sync.OnceValue(func() *highlighter {
-			h, err := gotreesitter.NewHighlighter(e.Language(), highlightQuery(name, e))
+			h, err := gotreesitter.NewHighlighter(e.Language(), highlightQuery(langs, name, e))
 			if err != nil {
 				return nil
 			}

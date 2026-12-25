@@ -31,12 +31,12 @@ func TestParseSaysWhatIsWrong(t *testing.T) {
 	"wordPattern": {"pattern": "(?!x)"},
 	"onEnterRules": [{"beforeText": "x"}],
 	"name": "Y",
-	"icon": null,
+	"grammar": null,
 }
 `))
 	want := []string{
-		`x/language.json:4: there is no key "lineComents": "lineComment"?`,
-		`x/language.json:5: there is no key "extnsions": "extensions"?`,
+		`x/language.json:4: there is no key "lineComents". Did you mean "lineComment"?`,
+		`x/language.json:5: there is no key "extnsions". Did you mean "extensions"?`,
 		`x/language.json:6: an extension is written ".go"`,
 		`x/language.json:7: a pair is ["(", ")"] or {"open": "(", "close": ")"}`,
 		`x/language.json:8: notIn takes "string" and "comment"`,
@@ -64,7 +64,7 @@ func TestParseSaysWhatIsWrong(t *testing.T) {
 			t.Errorf("said: %s", l)
 		}
 	}
-	for _, key := range []string{"name", "wordPattern", "onEnterRules", "icon"} {
+	for _, key := range []string{"name", "wordPattern", "onEnterRules", "grammar"} {
 		if keys[key] == nil {
 			t.Errorf("%s is right and left out", key)
 		}

@@ -150,7 +150,7 @@ func inspect(lang, source string, folds bool) Structure {
 		inspectNested(&st, lang, source, folds)
 		return st
 	}
-	entry := grammars.DetectLanguageByName(lang)
+	entry := syntax.Grammar(lang)
 	if entry == nil {
 		return Structure{}
 	}
@@ -243,7 +243,7 @@ func HasTags(lang string) bool {
 	if syntax.Holds(lang) {
 		return true // its scripts have
 	}
-	entry := grammars.DetectLanguageByName(lang)
+	entry := syntax.Grammar(lang)
 	if entry == nil || !taggedLanguages[entry.Name] {
 		return false
 	}

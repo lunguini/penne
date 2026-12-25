@@ -30,7 +30,17 @@ func (s *Set) Query(id, kind, bundled string) (string, error) {
 	return bundled + "\n" + own, nil
 }
 
+// QueryFrom are the languages whose files id's query of a kind is made from:
+// its own, and those it extends.
+func (s *Set) QueryFrom(id, kind string) []string {
+	var from []string
+	c := composer{s: s, kind: kind, from: &from}
+	_, _, _ = c.lines(id, len(s.folders)-1, nil)
+	return from
+}
+
 type composer struct {
+	from          *[]string // set: takes the languages read
 	s             *Set
 	kind, bundled string
 }
@@ -44,6 +54,9 @@ func (c composer) lines(id string, layer int, under []string) (own string, whole
 	q, ok := c.s.folders[layer][id].queries[c.kind]
 	if !ok {
 		return c.lines(id, layer-1, under)
+	}
+	if c.from != nil {
+		*c.from = append(*c.from, id)
 	}
 	first, rest, _ := strings.Cut(q, "\n")
 	first = strings.TrimSuffix(first, "\r")
