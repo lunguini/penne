@@ -194,7 +194,7 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 
 // The welcome's choices, by key: the settings page's own.
 var onboardChoices = []struct{ key, name, about string }{
-	{keyKeymap, "Keymap", "Shortcuts from the editor your hands know."},
+	{keyKeymap, "Which keys do you know?", ""},
 	{keyTheme, "Theme", "The colors of code and interface."},
 	{keyMode, "Appearance", "Light, dark, or as the system is."},
 }

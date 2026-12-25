@@ -251,10 +251,10 @@ type command struct {
 // the first that can act where it was pressed.
 var commands = []command{
 	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p", "shift shift"}}, // ⇧⇧: IntelliJ's Search Everywhere
-	{id: mGoToSymbol, label: "Go to Symbol…"},
-	{id: mFileSymbols, label: "Go to Symbol in File…"},
+	{id: mGoToSymbol, label: "Go to Symbol…", keys: []string{"cmd+alt+o"}, also: "class function type"},
+	{id: mFileSymbols, label: "Go to Symbol in File…", also: "structure outline"},
 	{id: mGoToLine, label: "Go to Line…", keys: []string{"cmd+l", "alt+l"}},
-	{id: mRecentFiles, label: "Recent Files…"},
+	{id: mRecentFiles, label: "Recent Files…", keys: []string{"cmd+e"}, also: "switcher open tabs"},
 	{id: mRecentLocations, label: "Recent Locations…"},
 	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "alt+shift+p", "ctrl+shift+p"}},
 	// ⌘T is context-aware (menu): a terminal's new tab with a terminal
@@ -270,7 +270,7 @@ var commands = []command{
 	// folds. (⌘- and ⌘= zoom the text in every keymap.)
 	{id: mCollapseAll, label: "Collapse All Folders", keys: []string{"cmd+alt+shift+[", "alt+shift+-"}, scope: inFiles, also: "files tree fold"},
 	{id: mExpandFolder, label: "Expand Selected Folder", keys: []string{"cmd+alt+shift+]", "alt+shift+="}, scope: inFiles, also: "files tree unfold all"},
-	{id: mSelectOpened, label: "Select Opened File", also: "reveal locate file tree"},
+	{id: mSelectOpened, label: "Select Opened File", keys: []string{"alt+f1"}, also: "reveal locate file tree"},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Workspace…"},
@@ -338,9 +338,9 @@ var commands = []command{
 	{id: mPrevResult, label: "Previous Result", keys: []string{"ctrl+alt+,"}},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
-	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
+	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor, also: "declaration"},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
-	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor},
+	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor, also: "references"},
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-"}},
 	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "alt+]"}},
@@ -354,29 +354,29 @@ var commands = []command{
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
 	{id: mRename, label: "Rename…", keys: []string{"shift+f6"}, scope: inEditor},
-	{id: mCallHierarchy, label: "Call Hierarchy", keys: []string{"ctrl+alt+h"}, scope: inEditor},
-	{id: mTypeHierarchy, label: "Type Hierarchy", keys: []string{"ctrl+h"}, scope: inEditor},
+	{id: mCallHierarchy, label: "Call Hierarchy", keys: []string{"ctrl+alt+h"}, scope: inEditor, also: "tree"},
+	{id: mTypeHierarchy, label: "Type Hierarchy", keys: []string{"ctrl+h"}, scope: inEditor, also: "tree"},
 	{id: mRefactorThis, label: "Refactor This…", keys: []string{"ctrl+t"}, scope: inEditor},
 	{id: mExtractFunction, label: "Extract Function", keys: []string{"cmd+alt+m", "ctrl+alt+m"}, scope: inEditor},
 	{id: mExtractVariable, label: "Extract Variable", keys: []string{"cmd+alt+v", "ctrl+alt+v"}, scope: inEditor},
 	{id: mInline, label: "Inline", scope: inEditor},
 	{id: mMoveRefactor, label: "Move", scope: inEditor},
 	{id: mChangeSignature, label: "Change Signature", scope: inEditor},
-	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
-	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
-	{id: mFoldAll, label: "Fold All", scope: inEditor},
-	{id: mUnfoldAll, label: "Unfold All", scope: inEditor},
-	{id: mFoldTree, label: "Fold Recursively", scope: inEditor},
-	{id: mUnfoldTree, label: "Unfold Recursively", scope: inEditor},
-	{id: mFoldLevel1, label: "Fold to Level 1", scope: inEditor},
-	{id: mFoldLevel2, label: "Fold to Level 2", scope: inEditor},
-	{id: mFoldLevel3, label: "Fold to Level 3", scope: inEditor},
-	{id: mFoldLevel4, label: "Fold to Level 4", scope: inEditor},
+	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor, also: "collapse"},
+	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor, also: "expand"},
+	{id: mFoldAll, label: "Fold All", keys: []string{"cmd+ctrl+["}, scope: inEditor, also: "collapse"},
+	{id: mUnfoldAll, label: "Unfold All", keys: []string{"cmd+ctrl+]"}, scope: inEditor, also: "expand"},
+	{id: mFoldTree, label: "Fold Recursively", scope: inEditor, also: "collapse"},
+	{id: mUnfoldTree, label: "Unfold Recursively", scope: inEditor, also: "expand"},
+	{id: mFoldLevel1, label: "Fold to Level 1", scope: inEditor, also: "collapse"},
+	{id: mFoldLevel2, label: "Fold to Level 2", scope: inEditor, also: "collapse"},
+	{id: mFoldLevel3, label: "Fold to Level 3", scope: inEditor, also: "collapse"},
+	{id: mFoldLevel4, label: "Fold to Level 4", scope: inEditor, also: "collapse"},
 	{id: mCopyPath, label: "Copy Path"},
 
-	{id: mToggleFiles, label: "Files", keys: []string{"cmd+shift+e", "ctrl+alt+e"}},
+	{id: mToggleFiles, label: "Files", keys: []string{"cmd+shift+e", "ctrl+alt+e"}, also: "tree project explorer"},
 	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b", "ctrl+alt+a"}},
-	{id: mToggleOutline, label: "Outline"},
+	{id: mToggleOutline, label: "Outline", keys: []string{"cmd+7"}, also: "structure symbols"},
 	{id: mToggleProblems, label: "Problems", keys: []string{"cmd+shift+m", "alt+shift+m"}},
 	{id: mRunLinters, label: "Run Linters"},
 	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j", "alt+f12"}},
@@ -545,7 +545,14 @@ type preset struct {
 
 // presets are the keymaps to choose from, in the Settings page's order.
 var presets = []preset{
-	{id: "", label: "Penne"},
+	{id: "", label: "Penne", terminal: map[string][]string{
+		mGoToSymbol:    {"alt+shift+s"},
+		mRecentFiles:   {"alt+e"},
+		mToggleOutline: {"alt+7"},
+		// Not in a window, where ⌥⇧- types a dash.
+		mFoldAll:   {"alt+shift+-"},
+		mUnfoldAll: {"alt+shift+="},
+	}},
 	// IntelliJ IDEA's macOS keymap: ⇧⌘A finds an action, ⇧⌘O a file, ⌘O
 	// a class, ⌥⌘O a symbol, ⌘L a line, ⌘E the recent files and ⇧⌘E the
 	// recent locations, ⌘R replaces, ⌃G adds the next occurrence, ⇧⌘C
@@ -689,6 +696,9 @@ var presets = []preset{
 		mFoldLevel3:        {"cmd+k cmd+3", "ctrl+k ctrl+3"},
 		mFoldLevel4:        {"cmd+k cmd+4", "ctrl+k ctrl+4"},
 	}, terminal: map[string][]string{
+		mGoToSymbol:    {"alt+shift+s"},
+		mRecentFiles:   {"alt+e"},
+		mToggleOutline: {"alt+7"},
 		mTerminalFocus: {"ctrl+alt+x"}, // F4 is the next result, and a terminal has no ⌃`
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
@@ -698,6 +708,9 @@ var presets = []preset{
 		mRefactorThis:   {"alt+shift+t"},   // ⌃T is New Tab once ⌘ becomes ⌃
 		mNextResult:     {"ctrl+alt+down"}, // ⌃⌥, is the previous terminal
 		mPrevResult:     {"ctrl+alt+up"},
+		mGoToSymbol:     {"alt+shift+s"}, // ⌃⌥O switches the workspace
+		mFoldAll:        {"alt+shift+-"}, // ⌃[ goes back
+		mUnfoldAll:      {"alt+shift+="},
 		mGoToBookmark0:  {"alt+shift+0"},
 		mGoToBookmark1:  {"alt+shift+1"},
 		mGoToBookmark2:  {"alt+shift+2"},
