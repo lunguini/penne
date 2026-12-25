@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lunguini/penne/internal/codestyle"
+	"github.com/lunguini/penne/internal/lang/langtest"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -94,7 +95,11 @@ func TestLanguagesInTheApp(t *testing.T) {
 	}
 	const file = "testdata/described.golden"
 	want, err := os.ReadFile(file)
-	if err != nil || b.String() != string(want) {
+	asked := map[string]bool{`""`: true}
+	for _, l := range langs {
+		asked[l] = true
+	}
+	if err != nil || b.String() != langtest.AskedOnly(string(want), asked) {
 		t.Errorf("%s (%v) is not what is said now:\n%s", file, err, b.String())
 	}
 }

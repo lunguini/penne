@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/lunguini/penne/internal/lang/langtest"
 )
 
 // answers are what is said of each language, by question: the languages with
@@ -136,26 +138,6 @@ func (a answers) asked() map[string]bool {
 	return out
 }
 
-// askedOnly is the golden without what this build does not ask about: a
-// release leaves some grammars out (scripts/grammars.sh), the languages and
-// the file names they bring.
-func askedOnly(golden string, asked map[string]bool) string {
-	var b strings.Builder
-	lines := strings.SplitAfter(golden, "\n")
-	for i := 0; i < len(lines); i++ {
-		if i+1 == len(lines) || !strings.HasPrefix(lines[i+1], "\t") {
-			b.WriteString(lines[i])
-			continue
-		}
-		about := slices.DeleteFunc(strings.Fields(lines[i+1]), func(word string) bool { return !asked[word] })
-		if len(about) > 0 {
-			b.WriteString(lines[i] + "\t" + strings.Join(about, " ") + "\n")
-		}
-		i++
-	}
-	return b.String()
-}
-
 // golden compares got with the file, as far as it is asked about, and says
 // the lines that differ.
 func golden(t *testing.T, file, got string, asked map[string]bool) {
@@ -164,7 +146,7 @@ func golden(t *testing.T, file, got string, asked map[string]bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := askedOnly(string(b), asked)
+	want := langtest.AskedOnly(string(b), asked)
 	was, now := strings.Split(want, "\n"), strings.Split(got, "\n")
 	for _, l := range was {
 		if !slices.Contains(now, l) {
