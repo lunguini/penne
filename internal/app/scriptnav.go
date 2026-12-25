@@ -60,7 +60,7 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 				one.Text = &text
 			}
 			a.vue = append(a.vue, one)
-		case strings.HasSuffix(rel, ".d.ts") && strings.Contains(path.Base(rel), "components"):
+		case strings.HasSuffix(rel, ".d.ts") && (strings.Contains(path.Base(rel), "components") || strings.Contains(path.Base(rel), "import")):
 			a.r.Globals = append(a.r.Globals, filepath.Clean(abs))
 		}
 	}

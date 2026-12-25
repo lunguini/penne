@@ -28,7 +28,7 @@ type Resolver struct {
 	Text func(file string) (string, bool)
 
 	// Globals are the files that may declare components for the whole
-	// project (Vue's GlobalComponents).
+	// project (Vue's GlobalComponents), or what its build imports by itself.
 	Globals []string
 	Stop    func() bool // the request was given up; nil: never
 

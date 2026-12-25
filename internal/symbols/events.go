@@ -17,15 +17,35 @@ type Named struct {
 }
 
 // Events are a Vue component's: those it says it sends (defineEmits, the
-// emits option, a defineModel's update), and where it sends one.
-type Events struct{ Declared, Sent []Named }
+// emits option, a defineModel's update), and where it sends one. Takes is
+// what a listener is given, by the event's one spelling (SameEvent): as
+// declared, else as it is sent; an event it says nothing of is not in it.
+type Events struct {
+	Declared, Sent []Named
+	Takes          map[string][]Param
+}
+
+// take keeps what the event name gives its listener.
+func (e *Events) take(name string, ps []Param) {
+	if e.Takes == nil {
+		e.Takes = map[string][]Param{}
+	}
+	if _, ok := e.Takes[SameEvent(name)]; !ok && name != "" {
+		e.Takes[SameEvent(name)] = ps
+	}
+}
 
 // EventsIn is the events of source, a component in lang.
-func EventsIn(lang, source string) Events {
-	var e Events
+func EventsIn(lang, source string) (e Events) {
 	if !syntax.Holds(lang) {
 		return e
 	}
+	sent := Events{} // what it is sent with counts where nothing declares it
+	defer func() {
+		for name, ps := range sent.Takes {
+			e.take(name, ps)
+		}
+	}()
 	lines := strings.Split(source, "\n")
 	for _, n := range syntax.NestedIn(lang, lines).Nested {
 		if !scripts[n.Lang] {
@@ -37,24 +57,24 @@ func EventsIn(lang, source string) Events {
 		}
 		s := newNestedSteps(lines, n)
 		if s.root != nil {
-			e.read(s, s.root)
+			e.read(s, s.root, &sent)
 		}
 		s.release()
 	}
 	return e
 }
 
-func (e *Events) read(s *steps, n *gotreesitter.Node) {
+func (e *Events) read(s *steps, n *gotreesitter.Node, sent *Events) {
 	switch n.Type(s.lang) {
 	case "call_expression":
-		e.call(s, n)
+		e.call(s, n, sent)
 	case "pair": // the options API's emits: […], in the component's own object
 		if key, value := n.ChildByFieldName("key", s.lang), n.ChildByFieldName("value", s.lang); key != nil && value != nil && s.text(key) == "emits" && s.options(n.Parent()) {
 			e.names(s, value)
 		}
 	}
 	for i := range n.NamedChildCount() {
-		e.read(s, n.NamedChild(i))
+		e.read(s, n.NamedChild(i), sent)
 	}
 }
 
@@ -75,7 +95,7 @@ func (s *steps) options(n *gotreesitter.Node) bool {
 	return false
 }
 
-func (e *Events) call(s *steps, n *gotreesitter.Node) {
+func (e *Events) call(s *steps, n *gotreesitter.Node, sent *Events) {
 	f, args := n.ChildByFieldName("function", s.lang), n.ChildByFieldName("arguments", s.lang)
 	if f == nil || args == nil {
 		return
@@ -100,9 +120,13 @@ func (e *Events) call(s *steps, n *gotreesitter.Node) {
 		}
 		model.Name = "update:" + model.Name
 		e.Declared = append(e.Declared, model)
+		if types := n.ChildByFieldName("type_arguments", s.lang); types != nil && types.NamedChildCount() > 0 {
+			e.take(model.Name, []Param{{Name: "value", Type: s.text(types.NamedChild(0))}})
+		}
 	case "emit", "$emit":
-		if sent, ok := s.literal(first); ok {
-			e.Sent = append(e.Sent, sent)
+		if name, ok := s.literal(first); ok {
+			e.Sent = append(e.Sent, name)
+			sent.take(name.Name, s.arguments(args, 1))
 		}
 	}
 }
@@ -121,11 +145,18 @@ func (s *steps) literal(n *gotreesitter.Node) (Named, bool) {
 	return Named{Name: text[1 : len(text)-1], At: at}, true
 }
 
-// key keeps the event a property is called by.
-func (e *Events) key(s *steps, n *gotreesitter.Node) {
+// key keeps the event a property is called by; says is what the property
+// says of it.
+func (e *Events) key(s *steps, n, says *gotreesitter.Node) {
 	if n == nil {
 		return
 	}
+	before := len(e.Declared)
+	defer func() {
+		if ps, ok := s.payload(says); ok && len(e.Declared) > before {
+			e.take(e.Declared[before].Name, ps)
+		}
+	}()
 	if given, ok := s.literal(n); ok {
 		e.Declared = append(e.Declared, given)
 	} else if name := s.text(n); name != "" && !strings.HasPrefix(name, "[") {
@@ -147,11 +178,32 @@ func (e *Events) names(s *steps, n *gotreesitter.Node) {
 				e.Declared = append(e.Declared, given)
 			}
 		case c.Type(s.lang) == "pair":
-			e.key(s, c.ChildByFieldName("key", s.lang))
+			e.key(s, c.ChildByFieldName("key", s.lang), c.ChildByFieldName("value", s.lang))
 		case c.Type(s.lang) == "method_definition":
-			e.key(s, c.ChildByFieldName("name", s.lang))
+			e.key(s, c.ChildByFieldName("name", s.lang), c)
 		}
 	}
+}
+
+// payload is what a listener takes, by what an event's property says: a
+// function's parameters or a tuple's members. ok is false when it does not.
+func (s *steps) payload(n *gotreesitter.Node) ([]Param, bool) {
+	if n == nil {
+		return nil, false
+	}
+	switch n.Type(s.lang) {
+	case "type_annotation", "parenthesized_type":
+		if n.NamedChildCount() > 0 {
+			return s.payload(n.NamedChild(0))
+		}
+	case "tuple_type":
+		return s.takes(n), true
+	case "function_type", "arrow_function", "function_expression", "method_definition", "method_signature":
+		if ps := n.ChildByFieldName("parameters", s.lang); ps != nil {
+			return s.takes(ps), true
+		}
+	}
+	return nil, false
 }
 
 // types keeps the events n, defineEmits' type, tells of: its calls' first
@@ -173,8 +225,10 @@ func (e *Events) types(s *steps, n *gotreesitter.Node, depth int) {
 			switch c := n.NamedChild(i); c.Type(s.lang) {
 			case "call_signature":
 				e.parameter(s, c)
-			case "property_signature", "method_signature":
-				e.key(s, c.ChildByFieldName("name", s.lang))
+			case "property_signature":
+				e.key(s, c.ChildByFieldName("name", s.lang), c.ChildByFieldName("type", s.lang))
+			case "method_signature":
+				e.key(s, c.ChildByFieldName("name", s.lang), c)
 			}
 		}
 	}
@@ -194,6 +248,7 @@ func (e *Events) parameter(s *steps, n *gotreesitter.Node) {
 	strings = func(n *gotreesitter.Node) {
 		if given, ok := s.literal(n); ok {
 			e.Declared = append(e.Declared, given)
+			e.take(given.Name, s.takes(ps)[1:])
 			return
 		}
 		for i := range n.NamedChildCount() {

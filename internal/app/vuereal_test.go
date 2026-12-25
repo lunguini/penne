@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/fuzzy"
@@ -21,41 +22,7 @@ import (
 // servers/ (npm install @vue/language-server typescript-language-server
 // typescript@6). Nothing in it is changed: the project is copied.
 func TestVueRealServers(t *testing.T) {
-	try := os.Getenv("PENNE_VUE_TRY")
-	if try == "" {
-		t.Skip("PENNE_VUE_TRY is not set")
-	}
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	shop := filepath.Join(try, "shop")
-	if err := os.CopyFS(filepath.Join(root, "src"), os.DirFS(filepath.Join(shop, "src"))); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"package.json", "tsconfig.json"} {
-		data, err := fs.ReadFile(os.DirFS(shop), name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(filepath.Join(shop, "node_modules"), filepath.Join(root, "node_modules")); err != nil {
-		t.Fatal(err)
-	}
-	d := launch(t, root, func(d *deps) {
-		d.lspServer, d.lspFactory = builtinLanguageServer, lsp.StartProcess
-		d.lspFind = func(name string) (string, bool) {
-			if name == "node" {
-				return lsp.FindExecutable(name)
-			}
-			path := filepath.Join(try, "servers", "node_modules", ".bin", name)
-			_, err := os.Stat(path)
-			return path, err == nil
-		}
-	})
+	d, root := realShop(t)
 	s := d.State()
 	s.settings.cfg.Keymap.Preset = "intellij"
 	s.resolveKeys()
@@ -120,7 +87,7 @@ func TestVueRealServers(t *testing.T) {
 	said("the type error and the unknown name", func(*State) bool { return has(app, "not assignable to type 'number'") && has(app, "missingThing") })
 	definition("src/App.vue", "<Item|Card v", "src/components/ItemCard.vue", "<script setup")
 	definition("src/App.vue", ":it|em=\"item\"", "src/components/ItemCard.vue", "defineProps")
-	definition("src/App.vue", "cart.to|tal", "src/stores/cart.ts", "return { items, total")
+	definition("src/App.vue", "cart.to|tal", "src/stores/cart.ts", "const total =")
 	definition("src/App.vue", "= use|Counter", "src/composables/useCounter.ts", "export function useCounter")
 	definition("src/App.vue", "class=\"sh|op\"", "src/App.vue", ".shop {")
 	definition("src/App.vue", "= use|Cart", "src/stores/cart.ts", "export const useCart")
@@ -215,4 +182,85 @@ func TestVueRealServers(t *testing.T) {
 	for key, svc := range s.servers.services {
 		t.Logf("%s: %s %v", key.lang, svc.server, svc.plugin)
 	}
+}
+
+// realShop is a copy of PENNE_VUE_TRY's project, open with its servers.
+func realShop(t *testing.T) (*flatest.Driver[State], string) {
+	t.Helper()
+	try := os.Getenv("PENNE_VUE_TRY")
+	if try == "" {
+		t.Skip("PENNE_VUE_TRY is not set")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shop := filepath.Join(try, "shop")
+	if err := os.CopyFS(filepath.Join(root, "src"), os.DirFS(filepath.Join(shop, "src"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"package.json", "tsconfig.json"} {
+		data, err := fs.ReadFile(os.DirFS(shop), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(shop, "node_modules"), filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	return launch(t, root, func(d *deps) {
+		d.lspServer, d.lspFactory = builtinLanguageServer, lsp.StartProcess
+		d.lspFind = func(name string) (string, bool) {
+			if name == "node" {
+				return lsp.FindExecutable(name)
+			}
+			path := filepath.Join(try, "servers", "node_modules", ".bin", name)
+			_, err := os.Stat(path)
+			return path, err == nil
+		}
+	}), root
+}
+
+// The names a component lacks are made by what the real servers say of them.
+func TestVueRealMissingNames(t *testing.T) {
+	d, root := realShop(t)
+	path := filepath.Join(root, "src/App.vue")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(data), "@pick=\"onPick\"", "@pick=\"onChosen\" @click=\"clicked('a', $event)\" :totally", 1)
+	text = strings.Replace(text, "const wrong", "gone(cart, 1)\nconst wrong", 1)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openAll(t, d, "src/App.vue")
+	s := d.State()
+	f := s.currentFile()
+	for _, c := range []struct{ mark, title, want string }{
+		{"onCh|osen", "Create function onChosen", "function onChosen(item: Item) {"},
+		{"click|ed(", "Create function clicked", "function clicked(value: string, event: MouseEvent) {"},
+		{"go|ne(", "Create function gone", "function gone(cart: unknown, value: number) {"},
+		{":tot|ally", "Create ref totally", "const totally = ref()"},
+		{"missing|Thing", "Create ref missingThing", "const missingThing = ref()"},
+	} {
+		name := c.title[strings.LastIndexByte(c.title, ' ')+1:]
+		said := func(d diagnostic) bool { return strings.Contains(d.message, "'"+name+"'") }
+		waitFor(t, d, "the problem with "+name, func(*State) bool { return slices.ContainsFunc(f.diagnostics.items, said) })
+		markCaret(t, d, c.mark)
+		askFixes(t, d)
+		i := slices.IndexFunc(s.quickFix.actions, func(a fixAction) bool { return a.title == c.title })
+		if i < 0 {
+			t.Fatalf("%s: not among %+v", c.title, s.quickFix.actions)
+		}
+		s.chooseQuickFix(i, flatte.Effects[State]{})
+		if !strings.Contains(f.doc.Text().String(), c.want) {
+			t.Fatalf("%s:\n%s", c.title, f.doc.Text().String())
+		}
+		waitFor(t, d, "no problem with "+name, func(*State) bool { return !slices.ContainsFunc(f.diagnostics.items, said) })
+	}
+	t.Log("\n" + f.doc.Text().String())
 }
