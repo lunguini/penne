@@ -162,7 +162,7 @@ func (s *State) saveLanded(f *openFile, path string, version uint64, saved works
 	switch {
 	case err == nil:
 		s.fileSaved(f, path, version, saved, fx)
-		s.loadGitStatus(fx) // its color in the tree, now rather than at the next look
+		s.loadGitStatus(fx, onDisk(s.root, path)) // its color in the tree, now rather than at the next look
 	case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
 		f.disk = &diskChange{ver: saved.Version, blocked: true, moved: errors.Is(err, workspace.ErrMoved)}
 		if f.closeAfterSave != 0 && s.tabIndex(f.path) >= 0 {

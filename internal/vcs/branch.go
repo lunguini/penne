@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -70,7 +69,8 @@ type BranchState struct {
 	Trunk []string
 	// Stamp changes when a ref, the branches' configuration or another
 	// working tree's HEAD does.
-	Stamp string
+	Stamp   string
+	headLog string // a mark of HEAD's reflog: the order branches were checked out in
 }
 
 // ConflictError reports a merge or rebase that stopped with conflicts.
@@ -100,35 +100,24 @@ func (e *NotMergedError) Unwrap() error { return e.Err }
 // repository. How far each branch is ahead of and behind its upstream takes
 // a walk of the history for each: TrackBranches counts those apart.
 func ListBranches(ctx context.Context, dir string) (BranchState, error) {
-	top, err := branchTop(ctx, dir)
+	state, err := Head(ctx, dir)
 	if err != nil {
 		return BranchState{}, err
 	}
-	gitDirOut, err := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
-	if err != nil {
+	top := state.Top
+	if state.Worktrees, err = worktrees(ctx, top, state.GitDir); err != nil {
 		return BranchState{}, err
 	}
-	gitDir := strings.TrimSpace(string(gitDirOut))
-	headState, err := pollBranchHead(ctx, top, gitDir)
-	if err != nil {
+	var first string // the branch git starts repositories with
+	if state.Remotes, first, err = remotesAndFirst(ctx, top); err != nil {
 		return BranchState{}, err
 	}
-	state := headState
-
-	if state.Worktrees, err = worktrees(ctx, top); err != nil {
-		return BranchState{}, err
-	}
-	remoteNames, err := branchGit(ctx, top, "remote")
-	if err != nil {
-		return BranchState{}, err
-	}
-	state.Remotes = strings.Fields(string(remoteNames))
 	out, err := branchGit(ctx, top, "for-each-ref", "--format="+refFormat, "refs/heads", "refs/remotes", "refs/tags")
 	if err != nil {
 		return BranchState{}, err
 	}
-	readRefs(&state, string(out), branchCheckoutOrder(ctx, top))
-	state.Trunk = trunkRefs(ctx, top, state, string(out))
+	readRefs(&state, string(out), branchCheckoutOrder(ctx, top, state.GitDir))
+	state.Trunk = trunkRefs(state, first, string(out))
 	sortBranches(state.Local)
 	sortBranches(state.Remote)
 	sortBranches(state.Followed)
@@ -150,15 +139,11 @@ func trackCounts(track string) (ahead, behind int) {
 
 // Head reads the checked-out branch and in-progress merge/rebase markers.
 func Head(ctx context.Context, dir string) (BranchState, error) {
-	top, err := branchTop(ctx, dir)
+	w, err := workTreeOf(ctx, dir)
 	if err != nil {
 		return BranchState{}, err
 	}
-	gitDir, err := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return BranchState{}, err
-	}
-	return pollBranchHead(ctx, top, strings.TrimSpace(string(gitDir)))
+	return pollBranchHead(ctx, w.top, w.gitDir)
 }
 
 // PollHead is Head from a known Git directory's files alone, cheap enough to
@@ -203,22 +188,24 @@ func pollBranchHead(ctx context.Context, top, gitDir string) (BranchState, error
 		state.Head, state.Commit = ref[:7], ref
 		state.Branch = "detached " + state.Head
 	case state.Commit == "":
-		state.Commit = branchCommit(gitDir, state.Branch)
+		state.Commit = refCommit(gitDir, "refs/heads/"+state.Branch)
 	}
 	state.Operation = branchOperationAt(gitDir)
 	if state.Detached && state.Operation == "rebasing" {
 		state.Rebasing = rebasedBranch(gitDir)
 	}
 	state.Stamp = refsStamp(commonDir(gitDir))
+	if fi, err := os.Stat(filepath.Join(gitDir, "logs", "HEAD")); err == nil {
+		state.headLog = fmt.Sprint(fi.ModTime().UnixNano(), fi.Size())
+	}
 	return state, nil
 }
 
-// branchCommit is the commit branch points at, read from the repository's
-// files ("" when it has none yet): its loose ref, else packed-refs. A linked
+// refCommit is the commit ref names, read from the repository's files (""
+// when it is not there): its loose ref, else packed-refs. A linked
 // worktree's refs are in the common Git directory.
-func branchCommit(gitDir, branch string) string {
+func refCommit(gitDir, ref string) string {
 	common := commonDir(gitDir)
-	ref := "refs/heads/" + branch
 	if b, err := os.ReadFile(filepath.Join(common, filepath.FromSlash(ref))); err == nil {
 		return strings.TrimSpace(string(b))
 	}
@@ -823,13 +810,7 @@ func OperationVerb(state string) string {
 	return ""
 }
 
-func branchTop(ctx context.Context, dir string) (string, error) {
-	top, err := branchGit(ctx, dir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", ErrNoRepo
-	}
-	return strings.TrimSpace(string(top)), nil
-}
+func branchTop(ctx context.Context, dir string) (string, error) { return Top(ctx, dir) }
 
 func validateBranch(ctx context.Context, dir, name string) error {
 	if name == "" || strings.ContainsAny(name, "\x00\n\r") {
@@ -878,14 +859,22 @@ func sortBranches(branches []Branch) {
 	})
 }
 
-func branchCheckoutOrder(ctx context.Context, top string) map[string]int {
-	out, err := branchGit(ctx, top, "reflog", "show", "--format=%gs", "HEAD")
-	if err != nil {
-		return nil
+// branchCheckoutOrder ranks the branches checked out in the tree at top by
+// how lately they were, from HEAD's reflog: 1 the last.
+func branchCheckoutOrder(ctx context.Context, top, gitDir string) map[string]int {
+	var entries []string // newest first
+	if log, err := os.ReadFile(filepath.Join(gitDir, "logs", "HEAD")); err == nil {
+		for line := range strings.Lines(string(log)) {
+			_, entry, _ := strings.Cut(strings.TrimSpace(line), "\t")
+			entries = append(entries, entry)
+		}
+		slices.Reverse(entries)
+	} else if out, err := branchGit(ctx, top, "reflog", "show", "--format=%gs", "HEAD"); err == nil { // kept another way
+		entries = strings.Split(strings.TrimSpace(string(out)), "\n")
 	}
 	ranks := map[string]int{}
 	next := 1
-	for _, entry := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for _, entry := range entries {
 		move, ok := strings.CutPrefix(entry, "checkout: moving from ")
 		if !ok {
 			continue
@@ -923,14 +912,14 @@ func runBranchGit(ctx context.Context, limit time.Duration, dir string, args ...
 
 // runBranchGitIn is runBranchGit with in on git's standard input.
 func runBranchGitIn(ctx context.Context, limit time.Duration, dir string, in []byte, args ...string) ([]byte, error) {
+	turn := ctx // waiting for it is not git taking long
 	if limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
-	all := slices.Concat(Quiet, []string{"--no-optional-locks", "-C", dir}, args)
-	cmd := exec.CommandContext(ctx, "git", all...)
-	cmd.Env = branchEnv()
+	cmd := gitCommand(ctx, dir, branchEnv(), append([]string{"--no-optional-locks"}, args...)...)
+	cmd.turn = turn
 	if in != nil {
 		cmd.Stdin = bytes.NewReader(in)
 	}

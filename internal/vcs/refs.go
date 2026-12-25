@@ -2,10 +2,12 @@ package vcs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -139,25 +141,81 @@ func TrackBranches(ctx context.Context, dir string, names []string) ([]Branch, e
 }
 
 // CountUnpushed counts, for each of branches never pushed, its commits that
-// are on no remote, as Ahead: a command each.
+// are on no remote, as Ahead, in one git command: it lists those commits
+// with their parents, and each branch's are the ones its tip leads to.
 func CountUnpushed(ctx context.Context, dir string, branches []Branch) []Branch {
+	if len(branches) == 0 {
+		return nil
+	}
+	var tips strings.Builder
+	counts := map[string]int{} // by tip: branches made and not worked on share one
+	for _, b := range branches {
+		if _, listed := counts[b.Commit]; !listed {
+			counts[b.Commit] = 0
+			tips.WriteString(b.Commit + "\n")
+		}
+	}
+	out, err := runBranchGitIn(ctx, readTimeout, dir, []byte(tips.String()), "rev-list", "--parents", "--stdin", "--not", "--remotes")
+	if err != nil {
+		return nil // not known
+	}
+	at := map[string]int{} // the commits listed
+	var parents [][]string
+	for line := range strings.Lines(string(out)) {
+		if hashes := strings.Fields(line); len(hashes) > 0 {
+			at[hashes[0]] = len(parents)
+			parents = append(parents, hashes[1:])
+		}
+	}
+	seen := make([]int, len(parents)) // the last walk that met each
+	walk := 0
+	for tip := range counts {
+		walk++
+		for next := []string{tip}; len(next) > 0; {
+			i, listed := at[next[len(next)-1]]
+			next = next[:len(next)-1]
+			if listed && seen[i] != walk {
+				seen[i] = walk
+				counts[tip]++
+				next = append(next, parents[i]...)
+			}
+		}
+	}
 	counted := make([]Branch, 0, len(branches))
 	for _, b := range branches {
-		out, err := branchGit(ctx, dir, "rev-list", "--count", b.Commit, "--not", "--remotes")
-		if err != nil {
-			continue // not known
-		}
-		n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
-		counted = append(counted, Branch{Name: b.Name, Commit: b.Commit, Ahead: n, Counted: true})
+		counted = append(counted, Branch{Name: b.Name, Commit: b.Commit, Ahead: counts[b.Commit], Counted: true})
 	}
 	return counted
 }
 
+// remotesAndFirst are the names of the remotes of the repository at top, in
+// order, and the branch git is configured to start repositories with (""
+// not said).
+func remotesAndFirst(ctx context.Context, top string) (remotes []string, first string, err error) {
+	out, err := branchGit(ctx, top, "config", "-z", "--get-regexp", `^(remote\..*\.[^.]*|init\.defaultbranch)$`)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 { // neither is there
+		return nil, "", nil
+	} else if err != nil {
+		return nil, "", err
+	}
+	for _, rec := range fields(out) {
+		key, value, _ := strings.Cut(rec, "\n")
+		if name, ok := strings.CutPrefix(key, "remote."); ok {
+			remotes = append(remotes, name[:strings.LastIndexByte(name, '.')])
+		} else {
+			first = value // the last one said counts
+		}
+	}
+	slices.Sort(remotes)
+	return slices.Compact(remotes), first, nil
+}
+
 // trunkRefs is the repository's main branch, from the refs listed: the
 // branch its remote's HEAD names (origin's, else another remote's), else
-// the one git is configured to start repositories with, else the first of
+// first, which git is configured to start repositories with, else the first of
 // the usual names there is. Its local ref comes first, then its remote one.
-func trunkRefs(ctx context.Context, top string, state BranchState, out string) []string {
+func trunkRefs(state BranchState, first, out string) []string {
 	has, heads := map[string]bool{}, map[string]string{}
 	for r := range refRecords(out) {
 		if remote, ok := strings.CutSuffix(strings.TrimPrefix(r.name, "refs/remotes/"), "/HEAD"); ok && r.symref != "" {
@@ -181,8 +239,8 @@ func trunkRefs(ctx context.Context, top string, state BranchState, out string) [
 		return []string{heads[remote]}
 	}
 	var names []string
-	if name, err := branchGit(ctx, top, "config", "--get", "init.defaultBranch"); err == nil {
-		names = append(names, strings.TrimSpace(string(name)))
+	if first != "" {
+		names = append(names, first)
 	}
 	names = append(names, "main", "master", "trunk", "develop", "default")
 	for _, name := range names {
@@ -204,8 +262,11 @@ func trunkRefs(ctx context.Context, top string, state BranchState, out string) [
 }
 
 // worktrees are the working trees of the repository at top, but for top's
-// own.
-func worktrees(ctx context.Context, top string) ([]Worktree, error) {
+// own (gitDir is its Git directory).
+func worktrees(ctx context.Context, top, gitDir string) ([]Worktree, error) {
+	if linked, _ := os.ReadDir(filepath.Join(commonDir(gitDir), "worktrees")); len(linked) == 0 {
+		return nil, nil // as in most repositories
+	}
 	out, err := branchGit(ctx, top, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
@@ -310,4 +371,17 @@ func stampFolders(h io.Writer, dir string) {
 			stampFolders(h, filepath.Join(dir, e.Name()))
 		}
 	}
+}
+
+// Unmoved reports that dir's repository is as it was when ListBranches
+// answered prior, from its files alone.
+func Unmoved(ctx context.Context, dir string, prior BranchState) bool {
+	now, err := Head(ctx, dir)
+	return err == nil && prior.Stamp != "" && now.Top == prior.Top && now.Stamp == prior.Stamp && now.GitDir == prior.GitDir &&
+		now.Branch == prior.Branch && now.Commit == prior.Commit && now.Operation == prior.Operation && now.Rebasing == prior.Rebasing &&
+		now.headLog == prior.headLog &&
+		!slices.ContainsFunc(prior.Worktrees, func(w Worktree) bool {
+			_, err := os.Stat(w.Top)
+			return (err != nil) != w.Gone
+		})
 }

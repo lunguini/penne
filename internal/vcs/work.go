@@ -44,6 +44,9 @@ func (e Entry) Paths() []string {
 type WorkTree struct {
 	Top     string
 	Entries []Entry
+	// States are the changed files as Statuses has them, by absolute path:
+	// one git process answers both questions.
+	States map[string]FileState
 }
 
 // Work reads the working tree that holds dir: each change by the area it
@@ -57,7 +60,7 @@ func Work(ctx context.Context, dir string) (WorkTree, error) {
 	if err != nil {
 		return WorkTree{}, err
 	}
-	w := WorkTree{Top: top}
+	w := WorkTree{Top: top, States: map[string]FileState{}}
 	for recs := fields(out); len(recs) > 0; {
 		rec := recs[0]
 		if recs = recs[1:]; len(rec) < 4 {
@@ -67,6 +70,17 @@ func Work(ctx context.Context, dir string) (WorkTree, error) {
 		if (x == 'R' || y == 'R') && len(recs) > 0 { // the old path is a record of its own
 			from, recs = recs[0], recs[1:]
 		}
+		if from != "" { // to Statuses, one file gone and one new
+			w.States[filepath.Join(top, filepath.FromSlash(from))] = FileDeleted
+			if x == 'R' {
+				x = 'A'
+			}
+			if y == 'R' {
+				y = 'A'
+			}
+		}
+		w.States[filepath.Join(top, filepath.FromSlash(path))] = stateOf(x, y)
+		x, y = rec[0], rec[1]
 		in := func(area Area, c byte) Entry {
 			e := Entry{Path: path, Area: area, Status: statusOf(c)}
 			if c == 'R' {
@@ -128,7 +142,7 @@ func Unstage(ctx context.Context, dir string, paths ...string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+	if _, err := headCommit(ctx, top); err != nil {
 		_, err = branchGitWrite(ctx, top, append([]string{"--literal-pathspecs", "rm", "--cached", "-r", "-q", "--"}, paths...)...)
 		return err
 	}
@@ -203,7 +217,7 @@ func Messages(ctx context.Context, dir string, n int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+	if _, err := headCommit(ctx, top); err != nil {
 		return nil, nil //nolint:nilerr // no commits yet: no messages
 	}
 	out, err := branchGit(ctx, top, "log", "-z", "--format=%B", fmt.Sprintf("-n%d", n), "HEAD")

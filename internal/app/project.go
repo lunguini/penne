@@ -66,7 +66,7 @@ func (s *State) followProject(fx flatte.Effects[State]) {
 		}
 	}
 	if s.branches.workspace != "" && s.branches.workspace != s.project() && !s.branchesHeld() {
-		s.loadBranches(fx)
+		s.showBranches(fx)
 	}
 }
 

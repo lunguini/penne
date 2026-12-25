@@ -9,10 +9,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/lunguini/penne/internal/workspace"
@@ -42,12 +40,18 @@ func Show(ctx context.Context, file, rev string) (Base, error) {
 // repository's top), whatever the working tree at top has there: for a
 // branch that is not checked out.
 func ShowAt(ctx context.Context, top, name, rev string) (Base, error) {
-	if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
-		if data, ok, answered := b.blobAt(top, name, rev); answered {
-			return asBase(path.Base(name), rev, data, ok, nil)
-		}
+	w, err := workTreeOf(ctx, top)
+	if err != nil {
+		return Base{}, err
 	}
-	out, ok, err := blobOf(ctx, top, filepath.Join(top, filepath.FromSlash(name)), name, rev)
+	out, ok, err := keptBlob(ctx, w, name, rev, func(rev string) ([]byte, bool, error) {
+		if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
+			if data, ok, answered := b.blobAt(top, name, rev); answered {
+				return data, ok, nil
+			}
+		}
+		return blobOf(ctx, top, filepath.Join(top, filepath.FromSlash(name)), name, rev)
+	})
 	return asBase(path.Base(name), rev, out, ok, err)
 }
 
@@ -68,33 +72,35 @@ func asBase(name, rev string, out []byte, ok bool, err error) (Base, error) {
 // Blob is file's (an absolute path's) content at rev as git keeps it; ok
 // is false when rev has no such file.
 func Blob(ctx context.Context, file, rev string) (data []byte, ok bool, err error) {
-	if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
-		if data, ok, answered := b.blob(file, rev); answered {
-			return data, ok, nil
-		}
-	}
 	dir, name := filepath.Split(file)
-	dir, prefix, err := showPrefix(ctx, dir)
+	w, dir, prefix, err := folderOf(ctx, dir)
 	if err != nil {
-		return nil, false, ErrNoRepo
+		return nil, false, err
 	}
-	return blobOf(ctx, dir, file, path.Join(prefix, name), rev)
+	return keptBlob(ctx, w, path.Join(prefix, name), rev, func(rev string) ([]byte, bool, error) {
+		if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
+			if data, ok, answered := b.blob(file, rev); answered {
+				return data, ok, nil
+			}
+		}
+		return blobOf(ctx, dir, file, path.Join(prefix, name), rev)
+	})
 }
 
 // blobOf asks git, in dir, for the file it calls name at rev; file is where
 // that is on disk.
 func blobOf(ctx context.Context, dir, file, name, rev string) (data []byte, ok bool, err error) {
 	spec := rev + ":" + name
-	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
+	if data, err = gitRaw(ctx, dir, "cat-file", "blob", spec); err == nil {
+		return data, true, nil
+	}
+	if _, missing := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); missing != nil {
 		return nil, false, ctx.Err() // not at rev
 	}
-	data, err = gitRaw(ctx, dir, "cat-file", "blob", spec)
-	if err != nil {
-		if _, notFile := ModeAt(ctx, file, rev); notFile != nil {
-			err = notFile // a submodule
-		}
+	if _, notFile := ModeAt(ctx, file, rev); notFile != nil {
+		err = notFile // a submodule
 	}
-	return data, err == nil, err
+	return nil, false, err
 }
 
 // HasRevision reports whether the repository that holds file (an absolute
@@ -136,17 +142,23 @@ func ModeAt(ctx context.Context, file, rev string) (fs.FileMode, error) {
 // own prefix, plus what lies below it, which may be gone from the working
 // tree.
 func showPrefix(ctx context.Context, dir string) (string, string, error) {
-	dir, rest := filepath.Clean(dir), ""
+	_, dir, prefix, err := folderOf(ctx, dir)
+	return dir, prefix, err
+}
+
+// folderOf is showPrefix, and the working tree the folder is in.
+func folderOf(ctx context.Context, dir string) (w workTree, at, prefix string, err error) {
+	at, rest := filepath.Clean(dir), ""
 	for {
-		prefix, err := git(ctx, dir, "rev-parse", "--show-prefix")
+		w, err := workTreeOf(ctx, at)
 		if err == nil {
-			return dir, path.Join(prefix, rest), nil
+			return w, at, path.Join(w.prefix, rest), nil
 		}
-		if _, statErr := os.Stat(dir); statErr == nil || !errors.Is(statErr, fs.ErrNotExist) || dir == filepath.Dir(dir) {
-			return "", "", err
+		if _, statErr := os.Stat(at); statErr == nil || !errors.Is(statErr, fs.ErrNotExist) || at == filepath.Dir(at) {
+			return workTree{}, "", "", err
 		}
-		rest = path.Join(filepath.Base(dir), rest)
-		dir = filepath.Dir(dir)
+		rest = path.Join(filepath.Base(at), rest)
+		at = filepath.Dir(at)
 	}
 }
 
@@ -155,9 +167,54 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// currentBranch is the branch checked out in the tree at dir; an error when
+// HEAD is detached.
 func currentBranch(ctx context.Context, dir string) (string, error) {
+	if w, err := workTreeOf(ctx, dir); err == nil {
+		if branch, _, ok := readHead(w.gitDir); ok && branch != "" {
+			return branch, nil
+		} else if ok {
+			return "", errDetached
+		}
+	}
 	ref, err := git(ctx, dir, "symbolic-ref", "--quiet", "HEAD")
 	return strings.TrimPrefix(ref, "refs/heads/"), err
+}
+
+var (
+	errDetached = errors.New("HEAD is detached")
+	errNoCommit = errors.New("no commit yet")
+)
+
+// headCommit is the commit checked out in the tree at dir; an error before
+// the first.
+func headCommit(ctx context.Context, dir string) (string, error) {
+	if w, err := workTreeOf(ctx, dir); err == nil {
+		if _, commit, ok := readHead(w.gitDir); ok && commit != "" {
+			return commit, nil
+		} else if ok {
+			return "", errNoCommit
+		}
+	}
+	return git(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
+}
+
+// readHead reads what is checked out from the files of gitDir alone: the
+// branch ("" detached) and its commit ("" before its first). ok is false
+// when they do not say it plainly (refs kept another way, say): git does.
+func readHead(gitDir string) (branch, commit string, ok bool) {
+	data, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return "", "", false
+	}
+	head := strings.TrimSpace(string(data))
+	if ref, symbolic := strings.CutPrefix(head, "ref: "); !symbolic {
+		return "", head, fullHash(head)
+	} else if branch, ok = strings.CutPrefix(ref, "refs/heads/"); !ok || branch == ".invalid" {
+		return "", "", false
+	}
+	commit = refCommit(gitDir, "refs/heads/"+branch)
+	return branch, commit, commit == "" || fullHash(commit)
 }
 
 // Quiet are the options every git command runs with: no program the
@@ -174,8 +231,7 @@ func gitRaw(ctx context.Context, dir string, args ...string) ([]byte, error) {
 // gitSaid is gitRaw in an environment (nil: this process's), with in on its
 // standard input, and what it said besides (its warnings).
 func gitSaid(ctx context.Context, dir string, env []string, in string, args ...string) (out []byte, said string, err error) {
-	cmd := exec.CommandContext(ctx, "git", slices.Concat(Quiet, args)...)
-	cmd.Dir, cmd.Env = dir, env
+	cmd := gitCommand(ctx, dir, env, args...)
 	if in != "" {
 		cmd.Stdin = strings.NewReader(in)
 	}

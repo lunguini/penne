@@ -60,6 +60,7 @@ type branchesState struct {
 	query     flatui.TextField
 	input     flatui.TextField
 	listScroll
+	stale      bool // what is listed is known to be old: list afresh
 	mode       string
 	start      string
 	target     string
@@ -87,11 +88,23 @@ type branchAction struct {
 }
 
 func (s *State) watchBranches(fx flatte.Effects[State]) {
-	s.loadBranches(fx)
+	s.followBranches(fx)
 	s.lookEvery(2*time.Second, (*State).branchTick, fx)
 }
 
-func (s *State) loadBranches(fx flatte.Effects[State]) {
+// loadBranches lists the branches afresh.
+func (s *State) loadBranches(fx flatte.Effects[State]) { s.listBranches(true, true, fx) }
+
+// showBranches is loadBranches where they are only looked at: with nothing
+// moved since they were listed, the repository's files say so, and git is
+// not asked.
+func (s *State) showBranches(fx flatte.Effects[State]) { s.listBranches(false, true, fx) }
+
+// followBranches is loadBranches for nobody in particular: the window opened,
+// or something outside moved.
+func (s *State) followBranches(fx flatte.Effects[State]) { s.listBranches(true, false, fx) }
+
+func (s *State) listBranches(afresh, asked bool, fx flatte.Effects[State]) {
 	if s.noFolder {
 		return
 	}
@@ -104,12 +117,21 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 		s.branches = branchesState{workspace: root, info: s.branchesSeen[root]}
 	}
 	s.branches.loading = true
+	s.branches.stale = s.branches.stale || afresh // until a listing lands
+	afresh = s.branches.stale
 	listBranches, prior := s.deps.listBranches, s.branches.info
 	flatte.Latest(fx, "branches.list",
 		func(ctx context.Context) (branchListing, error) {
-			state, err := listBranches(ctx, root)
-			if err != nil {
-				return branchListing{}, err
+			if !asked {
+				ctx = vcs.Background(ctx)
+			}
+			state := prior
+			state.Local = slices.Clone(prior.Local) // counted in place below
+			if afresh || !vcs.Unmoved(ctx, root, prior) {
+				var err error
+				if state, err = listBranches(ctx, root); err != nil {
+					return branchListing{}, err
+				}
 			}
 			return newBranchListing(ctx, state, prior), nil
 		},
@@ -131,10 +153,10 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 			moved := was.Top == state.Top && was.Stamp != "" && was.Stamp != state.Stamp && !s.branchWriteActive
 			if was.Top == state.Top && was.Commit != "" && was.Commit != state.Commit && !s.branchWriteActive {
 				s.reloadDiffBases(state.Top, fx) // moved outside Penne since the last look
-				s.refreshChanges(state.Top, fx)
+				s.followReport(fx, state.Top)
 				moved = true
 			}
-			s.branches.info, s.branches.tree = state, l.tree
+			s.branches.info, s.branches.tree, s.branches.stale = state, l.tree, false
 			s.treeWatch.whole = s.treeWatch.whole || moved // files may have changed that git calls clean
 			s.countBranches(l.uncounted, fx)
 			s.followRefs(moved, fx)
@@ -218,7 +240,7 @@ func (s *State) countBranches(branches []vcs.Branch, fx flatte.Effects[State]) {
 	top := s.branches.info.Top
 	flatte.Latest(fx, "branches.count",
 		func(ctx context.Context) (map[string]vcs.Branch, error) {
-			counted, err := countAgainst(ctx, top, branches)
+			counted, err := countAgainst(vcs.Background(ctx), top, branches)
 			by := make(map[string]vcs.Branch, len(counted))
 			for _, b := range counted {
 				by[b.Name] = b
@@ -237,12 +259,16 @@ func (s *State) countBranches(branches []vcs.Branch, fx flatte.Effects[State]) {
 				}
 			}
 			s.branches.info.Local = local
+			if seen, ok := s.branchesSeen[s.branches.workspace]; ok && seen.Stamp == s.branches.info.Stamp {
+				seen.Local = local // not to be counted again on coming back
+				s.branchesSeen[s.branches.workspace] = seen
+			}
 		})
 }
 
 func (s *State) branchTick(fx flatte.Effects[State]) {
 	if s.branches.workspace == "" {
-		s.loadBranches(fx)
+		s.followBranches(fx)
 		return
 	}
 	if s.branches.loading {
@@ -250,7 +276,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 	}
 	if s.branches.info.Top == "" { // no repository: look now and then for one
 		if s.branches.idle++; s.branches.idle%15 == 0 {
-			s.loadBranches(fx)
+			s.followBranches(fx)
 		}
 		return
 	}
@@ -271,7 +297,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 				return
 			}
 			if err != nil { // the repository is gone, or another
-				s.loadBranches(fx)
+				s.followBranches(fx)
 				return
 			}
 			old := s.branches.info
@@ -281,13 +307,13 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 			s.branches.info.Operation = state.Operation
 			s.branches.info.Detached = state.Detached
 			if changed {
-				s.loadBranches(fx)
+				s.followBranches(fx)
 			}
 			if moved { // committed, reset or checked out outside Penne
 				s.treeWatch.whole = true
 				s.reblame(dir, fx)
 				s.reloadDiffBases(dir, fx)
-				s.refreshChanges(dir, fx)
+				s.followReport(fx, dir)
 			}
 		})
 }
@@ -305,7 +331,7 @@ func (s *State) openBranches(fx flatte.Effects[State]) {
 	s.branches.input = flatui.TextField{}
 	s.branches.cursor, s.branches.top = 0, 0
 	s.branches.sub = -1
-	s.loadBranches(fx)
+	s.showBranches(fx)
 }
 
 // closeBranches closes the popover; a switch waiting for files to be saved

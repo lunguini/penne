@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +22,7 @@ const gitStatusEvery = 3 * time.Second
 
 // watchGitStatus colors the tree by git status now and every few seconds.
 func (s *State) watchGitStatus(fx flatte.Effects[State]) {
-	s.loadGitStatus(fx)
+	s.readGitStatus(false, nil, fx)
 	s.lookEvery(gitStatusEvery, (*State).pollGitStatus, fx)
 }
 
@@ -32,17 +34,29 @@ func (s *State) pollGitStatus(fx flatte.Effects[State]) {
 	if s.statusReading {
 		return
 	}
-	s.loadGitStatus(fx)
+	s.readGitStatus(false, nil, fx)
 }
 
-// statusDirs are the folders whose working trees the tree shows: the
-// workspace, each added folder and each repository inside them.
+// followGitStatus reads the status after an agent's report from dirs: one that is out
+// lands first and is followed by another, so reports that come fast neither
+// restart it nor pile up.
+func (s *State) followGitStatus(dirs []string, fx flatte.Effects[State]) {
+	if s.statusReading {
+		s.statusAgain = append(s.statusAgain, dirs...)
+		return
+	}
+	s.readGitStatus(false, dirs, fx)
+}
+
+// statusDirs are the folders whose working trees the tree shows, each once:
+// the workspace, each added folder and each repository inside them.
 func (s *State) statusDirs() []string {
 	root := s.rootAbs()
 	dirs := []string{root}
 	for _, f := range s.folders {
 		dirs = append(dirs, f.path)
 	}
+	open := len(dirs)
 	for id := range s.repos {
 		if filepath.IsAbs(id) {
 			dirs = append(dirs, id)
@@ -50,28 +64,90 @@ func (s *State) statusDirs() []string {
 			dirs = append(dirs, filepath.Join(root, filepath.FromSlash(id)))
 		}
 	}
-	return dirs
+	return slices.Concat(dirs[:open], slices.DeleteFunc(dirs[open:], func(d string) bool { return slices.Contains(dirs[:open], d) }))
 }
 
-// loadGitStatus reads, off the loop, each working tree's changed files and
-// keeps their states by tree ID, folders taking the strongest inside.
-func (s *State) loadGitStatus(fx flatte.Effects[State]) {
+// loadGitStatus reads the status for the user, who did something: at once,
+// in place of a read that is out. With dirs, it was in the working trees that
+// hold them (files or folders): the others keep what the last look found.
+func (s *State) loadGitStatus(fx flatte.Effects[State], dirs ...string) {
+	s.readGitStatus(true, dirs, fx)
+}
+
+// readGitStatus reads, off the loop, each working tree's changed files and
+// keeps their states by tree ID, folders taking the strongest inside; for the
+// user (asked) or for nobody in particular; of those holding within (files or
+// folders) alone, when given. The Commit pane's listing, when it shows, comes
+// from the same git process.
+func (s *State) readGitStatus(asked bool, within []string, fx flatte.Effects[State]) {
 	if s.noFolder {
 		return
 	}
-	s.statusReading = true
+	if s.statusReading && len(within) > 0 { // it takes that one's place
+		if len(s.statusWithin) == 0 {
+			within = nil
+		} else {
+			within = slices.Concat(within, s.statusWithin, s.statusAgain)
+		}
+	}
+	s.statusReading, s.statusWithin, s.statusAgain = true, within, nil
+	last := s.statusFiles
+	workDir := ""
+	if s.followsWork() {
+		workDir = s.project()
+	}
 	root, dirs, sections := s.root, s.statusDirs(), s.sectionDirs()
 	readStatuses, readHead, open := s.deps.readStatuses, s.deps.readHead, 1+len(s.folders) // the first of dirs
 	type status struct {
 		files    map[string]vcs.FileState
-		branches map[string]string // by section ID: the branch of a section that is a repository
-		covers   bool              // git speaks for the workspace and every added folder
+		trees    map[string]map[string]vcs.FileState // files, by working tree
+		branches map[string]string                   // by section ID: the branch of a section that is a repository
+		covers   bool                                // git speaks for the workspace and every added folder
+		work     *workRead                           // workDir's
 	}
 	flatte.Latest(fx, "git.status",
 		func(ctx context.Context) (status, error) {
-			out := status{files: map[string]vcs.FileState{}, branches: map[string]string{}, covers: true}
+			if !asked {
+				ctx = vcs.Background(ctx)
+			}
+			out := status{files: map[string]vcs.FileState{}, trees: map[string]map[string]vcs.FileState{}, branches: map[string]string{}, covers: true}
 			seen := map[string]bool{}
+			workTop := ""
+			if workDir != "" {
+				workTop, _ = vcs.Top(ctx, workDir) // none: loadWork says so
+			}
+			again := map[string]bool{}
+			for _, path := range within {
+				in := []string{path}
+				if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+					in = []string{filepath.Dir(path), filepath.Dir(realPath(path))} // a link may lead to another tree
+				}
+				for _, dir := range in {
+					if at, err := vcs.Top(ctx, dir); err == nil {
+						again[at] = true
+					}
+				}
+			}
+			keep := func(top string, files map[string]vcs.FileState) {
+				seen[top], out.trees[top] = true, files
+				maps.Copy(out.files, files)
+			}
 			for i, dir := range dirs {
+				at, _ := vcs.Top(ctx, dir) // none: no repository, which the read says
+				if seen[at] {
+					continue
+				}
+				if files, known := last[at]; known && len(within) > 0 && !again[at] {
+					keep(at, files)
+					continue
+				}
+				if at != "" && at == workTop {
+					if r, err := readWork(ctx, workDir); err == nil {
+						out.work = &r
+						keep(at, r.work.States)
+						continue
+					}
+				}
 				top, files, err := readStatuses(ctx, dir)
 				if err != nil && i < open {
 					out.covers = false
@@ -79,10 +155,7 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 				if err != nil || seen[top] {
 					continue // not in a repository, or read already
 				}
-				seen[top] = true
-				for abs, st := range files {
-					out.files[abs] = st
-				}
+				keep(top, files)
 			}
 			for id, dir := range sections {
 				if head, err := readHead(ctx, dir); err == nil && realPath(head.Top) == realPath(dir) {
@@ -93,9 +166,17 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 		},
 		func(s *State, st status, err error) {
 			s.statusReading = false
+			if again := s.statusAgain; len(again) > 0 {
+				defer func() {
+					if !s.statusReading { // else what follows reads it
+						s.readGitStatus(false, again, fx)
+					}
+				}()
+			}
 			if err != nil || s.root != root {
 				return
 			}
+			s.statusFiles = st.trees
 			was := s.gitStates
 			if s.gitStates = s.treeStates(st.files); was != nil && !maps.Equal(was, s.gitStates) {
 				s.relistReviews(fx)
@@ -104,7 +185,13 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 			}
 			s.treeWatch.covered = st.covers
 			s.sections = s.sectionInfos(st.files, st.branches)
-			s.pollWork(fx)
+			switch {
+			case !s.followsWork() || s.commit.reading: // the pane's own read lands
+			case st.work != nil && workDir == s.project():
+				s.keepWork(*st.work, fx)
+			default: // shown since, or not read with it
+				s.loadWork(fx)
+			}
 		})
 }
 

@@ -81,7 +81,7 @@ func (s *State) lookAtTrees(fx flatte.Effects[State]) {
 			}
 			for top := range was {
 				if _, still := gone[top]; !still { // it is back
-					s.refreshChanges(top, fx)
+					s.followReport(fx, top)
 				}
 			}
 		})

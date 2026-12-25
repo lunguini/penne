@@ -108,6 +108,8 @@ type changeList struct {
 	reviewsRev string                         // the revision they were read against (reviewRev)
 	stamps     map[string]workspace.FileStamp // the listed files on disk, by row path, when last looked at
 	listing    bool                           // a listing is out
+	listAgain  bool                           // an agent reported since it began: another follows it
+	unasked    bool                           // the last listing was for nobody in particular
 	looking    bool                           // a look at the disk is out (lookAtReviews)
 	unlisted   int                            // files the session changed that are not listed (sessionList.unlisted)
 	readAgain  bool                           // a listing landed while symbolsReading: what was read may be old
@@ -216,14 +218,18 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 
 // loadChanges lists cl's files off the loop, keeping the old listing on
 // screen until the new one arrives.
-func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
+func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) { s.listChanges(cl, true, fx) }
+
+// listChanges is loadChanges for the user (asked), or for nobody in
+// particular.
+func (s *State) listChanges(cl *changeList, asked bool, fx flatte.Effects[State]) {
 	if cl.branch != nil {
 		s.loadBranchReview(cl, fx)
 		return
 	}
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
 	mine := s.sessionList(cl)
-	cl.listing = true
+	cl.listing, cl.listAgain, cl.unasked = true, false, !asked
 	type listing struct {
 		set      vcs.ChangeSet
 		rows     []changeRow
@@ -236,6 +242,9 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
+			if !asked {
+				ctx = vcs.Background(ctx)
+			}
 			list := vcs.Changes
 			if against != "" {
 				list = func(ctx context.Context, dir string) (vcs.ChangeSet, error) {
@@ -278,6 +287,9 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				return // the workspace changed, or the tab closed
 			}
 			cl.err, cl.listing = err, false
+			if cl.listAgain {
+				defer s.followChangeList(cl, fx)
+			}
 			if err != nil {
 				s.lookAtTrees(fx) // its folder may be gone
 				if s.roundRead(cl, fx) {
@@ -326,9 +338,40 @@ func realPath(p string) string {
 }
 
 // refreshChanges lists afresh the open lists of the working tree that
-// holds dir (an agent reported working there).
+// holds dir, where the user changed something.
 func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
-	s.loadGitStatus(fx)
+	s.loadGitStatus(fx, dir)
+	for _, cl := range s.changesIn(dir) {
+		s.loadChanges(cl, fx)
+	}
+}
+
+// followReport is refreshChanges for the working trees that hold dirs, where
+// an agent reported working or git moved: work nobody waits for.
+func (s *State) followReport(fx flatte.Effects[State], dirs ...string) {
+	s.followGitStatus(dirs, fx)
+	listed := map[*changeList]bool{}
+	for _, dir := range dirs {
+		for _, cl := range s.changesIn(dir) {
+			if !listed[cl] {
+				listed[cl] = true
+				s.followChangeList(cl, fx)
+			}
+		}
+	}
+}
+
+// followChangeList lists cl again, once a listing that is out has landed.
+func (s *State) followChangeList(cl *changeList, fx flatte.Effects[State]) {
+	if cl.listing {
+		cl.listAgain = true
+		return
+	}
+	s.listChanges(cl, false, fx)
+}
+
+// changesIn are the open lists of the working tree that holds dir.
+func (s *State) changesIn(dir string) (lists []*changeList) {
 	for _, cl := range s.changes {
 		if cl.fixed() { // what its branch does is followBranchReviews' to see
 			continue
@@ -338,9 +381,10 @@ func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
 			top = cl.dir
 		}
 		if inTree(dir, top) || inTree(dir, cl.dir) {
-			s.loadChanges(cl, fx)
+			lists = append(lists, cl)
 		}
 	}
+	return lists
 }
 
 // relistReviews lists afresh the open reviews, when git's word on some file
@@ -348,7 +392,7 @@ func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
 func (s *State) relistReviews(fx flatte.Effects[State]) {
 	for _, cl := range s.changes {
 		if cl.isReview() && !cl.fixed() && cl.loaded && !cl.listing {
-			s.loadChanges(cl, fx)
+			s.listChanges(cl, false, fx)
 		}
 	}
 }
