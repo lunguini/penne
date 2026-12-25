@@ -59,6 +59,15 @@ func (p *renamedPlace) alias() bool {
 	return strings.HasSuffix(p.Before, " as ") || strings.HasPrefix(p.After, " as ")
 }
 
+// beside reports that what a rename writes around the new name at f is the
+// old one, as another name for the same thing. Other text is the place's own:
+// a template's :total becomes :sum="total".
+func beside(f lsp.FileRange) bool {
+	ends := func(s string) bool { return strings.HasSuffix(s, ": ") || strings.HasSuffix(s, " as ") }
+	starts := func(s string) bool { return strings.HasPrefix(s, ": ") || strings.HasPrefix(s, " as ") }
+	return ends(f.Before) || starts(f.After)
+}
+
 type placeKey struct {
 	file string
 	at   lsp.Position
@@ -84,12 +93,12 @@ func (r *scriptRename) add(found []lsp.FileRange) {
 		}
 		was := p.has
 		switch {
+		case !beside(f):
+			p.has = roleInside | roleOutside
 		case f.Before != "":
 			p.has |= roleInside
-		case f.After != "":
-			p.has |= roleOutside
 		default:
-			p.has = roleInside | roleOutside
+			p.has |= roleOutside
 		}
 		if p.has != was && !p.both() {
 			r.queue = append(r.queue, p)
@@ -109,12 +118,12 @@ func (r *scriptRename) read(edit lsp.WorkspaceEdit) bool {
 		for _, e := range file.Edits {
 			f := lsp.FileRange{File: u.FsPath(), Range: e.Range}
 			if e.NewText != r.name {
-				before, inside := strings.CutSuffix(e.NewText, r.name)
-				after, outside := strings.CutPrefix(e.NewText, r.name)
+				before, last := strings.CutSuffix(e.NewText, r.name)
+				after, first := strings.CutPrefix(e.NewText, r.name)
 				switch {
-				case inside && (strings.HasSuffix(before, ": ") || strings.HasSuffix(before, " as ")):
+				case last && beside(lsp.FileRange{Before: before}):
 					f.Before = before
-				case outside && (strings.HasPrefix(after, ": ") || strings.HasPrefix(after, " as ")):
+				case first:
 					f.After = after
 				default:
 					return false
@@ -248,7 +257,7 @@ func (r *scriptRename) edit(was lsp.WorkspaceEdit) lsp.WorkspaceEdit {
 			out.Files = append(out.Files, file)
 		}
 		text := r.spelled(p)
-		if !p.both() {
+		if !p.both() || !beside(p.FileRange) {
 			text = p.Before + text + p.After
 		}
 		file := &out.Files[len(out.Files)-1]

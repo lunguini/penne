@@ -27,6 +27,8 @@ var chips = map[string]string{
 	"src/Page.vue":                                   "<script setup lang=\"ts\">\nimport { useChips } from './index'\nconst { addChip } = useChips()\naddChip()\n</script>\n",
 	"src/use.ts":                                     "import { useChips } from './chip'\nuseChips().addChip()\nconst left = 1\nscrollTo({ left })\n",
 	"node_modules/dom/index.d.ts":                    "left\n",
+	"src/Row.vue":                                    "<script setup lang=\"ts\">\ndefineProps<{ userName: string }>()\n</script>\n",
+	"src/Rows.vue":                                   "<template>\n  <Row user-name=\"a\" />\n  <Row :userName />\n  <Row :user-name=\"b\" />\n</template>\n",
 }
 
 // chipAnswers is what TypeScript answers about them: for a question at a
@@ -44,6 +46,7 @@ var chipAnswers = map[string][]string{
 	"rename src/Page.vue 2:10":     {"src/Page.vue 2:10 useChips as |", "src/Page.vue 3:21"},
 	"definition src/Page.vue 2:10": {"src/chip.ts 1:17"},
 	"definition src/index.ts 1:10": {"src/chip.ts 1:17"},
+	"rename src/Row.vue 2:15":      {"src/Rows.vue 4:9", "src/Rows.vue 3:9 |=\"userName\"", "src/Rows.vue 2:8", "src/Row.vue 2:15"},
 	"rename src/use.ts 3:7":        {"src/use.ts 3:7", "src/use.ts 4:12 left: |"},
 	"references src/use.ts 4:12":   {"src/use.ts 3:7", "src/use.ts 4:12", "node_modules/dom/index.d.ts 1:1"},
 }
@@ -140,6 +143,10 @@ func TestRenameTakesTheNamesThatGoAlong(t *testing.T) {
 		{"its user", "src/Page.vue", "{ add|Chip", chip, ""},
 		{"its property", "src/use.ts", ").add|Chip", chip, ""},
 		{"an import", "src/Page.vue", "{ use|Chips", tags, ""},
+		{"a prop", "src/Row.vue", "{ user|Name", map[string]string{
+			"src/Row.vue":  strings.ReplaceAll(chips["src/Row.vue"], "userName", "fullName"),
+			"src/Rows.vue": "<template>\n  <Row full-name=\"a\" />\n  <Row :fullName=\"userName\" />\n  <Row :full-name=\"b\" />\n</template>\n",
+		}, ""},
 		{"an option", "src/use.ts", "const le|ft", map[string]string{"src/use.ts": strings.NewReplacer("const left", "const pick", "{ left }", "{ left: pick }").Replace(chips["src/use.ts"])},
 			"1 place keeps left beside the new name"},
 	} {
@@ -152,7 +159,11 @@ func TestRenameTakesTheNamesThatGoAlong(t *testing.T) {
 			waitServed(t, d)
 			markCaret(t, d, c.mark)
 			d.Send(shift(flatte.KeyF6))
-			typeText(d, "pick")
+			name := "pick"
+			if strings.Contains(c.mark, "user") {
+				name = "fullName"
+			}
+			typeText(d, name)
 			d.Send(key(flatte.KeyEnter))
 			f := s.currentFile()
 			waitFor(t, d, "the answer", func(s *State) bool { return s.renamePreview != nil || f.doc.Dirty() || s.notice != "" })
