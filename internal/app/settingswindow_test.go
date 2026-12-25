@@ -63,8 +63,15 @@ func TestSettingsSearchLaysOutWhatIsInView(t *testing.T) {
 	if first == 0 || first > len(ids)/2 {
 		t.Fatalf("%d of %d rows laid out at the first letter", first, len(ids))
 	}
+	heights := func() map[string]float64 {
+		out := map[string]float64{}
+		for id, r := range st.focusPoints {
+			out[id] = r.H
+		}
+		return out
+	}
 	for i := range 2000 {
-		at, y, all := st.scroll.at, firstRow(), laid() == len(ids)
+		at, y, all, was := st.scroll.at, firstRow(), laid() == len(ids), heights()
 		send(trackpad(s, idSettingsView, 10))
 		if st.scroll.at == at {
 			break
@@ -72,6 +79,11 @@ func TestSettingsSearchLaysOutWhatIsInView(t *testing.T) {
 		at = st.scroll.at - at
 		show()
 		if moved := y - firstRow(); math.Abs(moved-at) > 0.1 && all == (laid() == len(ids)) { // the page's real end may come sooner than the guess
+			for id, h := range heights() {
+				if w, ok := was[id]; ok && w != h {
+					t.Logf("%s was %v high, is %v", id, w, h)
+				}
+			}
 			t.Fatalf("scroll %d of %v lines moved the first row by %v", i, at, moved)
 		}
 	}
