@@ -728,8 +728,7 @@ func (s *State) searchResultKey(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 func (s *State) revealSearchRow() {
 	sr := &s.search
 	shown := sr.shown()
-	view, content := s.glideLines(idSearchView, idSearchContent)
-	sr.scroll.at = revealRow(sr.scroll.at, slices.Index(shown, sr.sel), len(shown), view, content, s.line <= 0)
+	sr.scroll.at = sr.lines.reveal(sr.scroll.at, slices.Index(shown, sr.sel), s.line <= 0)
 }
 
 // searchLeft is ← at place p of shown: an open group folds; a hit, or a

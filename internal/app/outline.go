@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -36,7 +37,7 @@ type outlineState struct {
 	scroll        glide
 	memo          *outlineMemo
 	// lines is the pane's height and a row's, as the last LayoutEvent laid
-	// them out (measureOutline): the view draws the rows in view by them,
+	// them out (measureLists): the view draws the rows in view by them,
 	// as the tree does by its height.
 	lines listLines
 }
@@ -92,10 +93,16 @@ func (s *State) shownOutlineRows() []outlineRow {
 	return buildOutlineRows(syms, o.filter.Value, o.collapsed)
 }
 
-// measureOutline records the Outline's height and a row's, in lines, from
-// the layout just adopted.
-func (s *State) measureOutline() {
-	s.outline.lines = s.measureList(len(s.shownOutlineRows()), idOutlineView, idOutlineContent)
+// measureLists records the height of each long list and of a row in it, in
+// lines, from the layout just adopted (points: a window's).
+func (s *State) measureLists(points map[string]layout.PointRect) {
+	outline := s.shownOutlineRows()
+	s.measureList(&s.outline.lines, points, idOutlineView, len(outline), s.outline.scroll, func(i int) string { return outlineRowPrefix + outline[i].key })
+	shown := s.search.shown()
+	s.measureList(&s.search.lines, points, idSearchView, len(shown), s.search.scroll, func(i int) string { return searchRowPrefix + strconv.Itoa(shown[i]) })
+	c := &s.commit
+	s.measureList(&c.lines, points, idCommitView, len(c.rows), c.scroll, func(i int) string { return commitRowPrefix + strconv.Itoa(i) })
+	s.measureGitLog(points)
 }
 
 func sameSymbols(a, b []symbols.Symbol) bool {
@@ -205,8 +212,7 @@ func (s *State) revealOutlineRow(index int) {
 	if index < 0 || index >= len(rows) {
 		return
 	}
-	view, content := s.glideLines(idOutlineView, idOutlineContent)
-	s.outline.scroll.at = revealRow(s.outline.scroll.at, index, len(rows), view, content, s.line <= 0)
+	s.outline.scroll.at = s.outline.lines.reveal(s.outline.scroll.at, index, s.line <= 0)
 }
 
 // outlinePane is the Outline side pane: the current file's definitions as
@@ -265,15 +271,37 @@ type listLines struct {
 	sized     rowHeights
 }
 
-// measureList is the height of the list laid out as viewID, with n rows
-// in contentID, and a row's: called from adoptLayout.
-func (s *State) measureList(n int, viewID, contentID string) listLines {
-	view, content := s.glideLines(viewID, contentID)
-	l := listLines{view: view, row: 1}
-	if n > 0 && content > float64(n) {
-		l.row = content / float64(n)
+// measureList records in l the height of the list laid out as viewID, its
+// n rows scrolled to at, and a row's: called from adoptLayout. A row's
+// height is that of the rows drawn (rowID names them), never the content's
+// over n: a short list's content fills the view, and a long one's is mostly
+// spacers sized by the last height recorded. With no row drawn, or the list
+// not laid out, what was recorded stays.
+func (s *State) measureList(l *listLines, points map[string]layout.PointRect, viewID string, n int, at glide, rowID func(int) string) {
+	span := func(id string) (top, bottom float64, ok bool) {
+		if r, ok := points[id]; ok && s.line > 0 {
+			return r.Y / s.line, (r.Y + r.H) / s.line, true
+		}
+		r, ok := s.rects[id]
+		return float64(r.Y), float64(r.Y + r.H), ok
 	}
-	return l
+	top, bottom, ok := span(viewID)
+	if !ok {
+		return
+	}
+	first, end, _ := l.window(n, at.at) // the rows this frame drew
+	l.view = bottom - top
+	for ; first < end; first++ {
+		if top, _, ok = span(rowID(first)); ok {
+			break
+		}
+	}
+	for ; end > first; end-- {
+		if _, bottom, ok = span(rowID(end - 1)); ok && bottom > top {
+			l.row = (bottom - top) / float64(end-first)
+			return
+		}
+	}
 }
 
 // window is the rows of n worth drawing at scroll, first to end: those
@@ -286,6 +314,7 @@ func (l listLines) window(n int, scroll float64) (first, end int, per float64) {
 	if l.view <= 0 {
 		return 0, min(n, maxRenderedLines), per
 	}
+	scroll = min(scroll, max(float64(n)*per-l.view, 0)) // the list may have got shorter
 	page := int(math.Ceil(l.view / per))
 	top := int(scroll / per)
 	return min(top, n), min(top+page+1, n), per

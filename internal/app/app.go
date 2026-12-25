@@ -803,10 +803,8 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
 	s.showCommitMessage()
-	s.measureOutline()
+	s.measureLists(points)
 	s.measureProblems()
-	s.measureGitLog()
-	s.search.lines = s.measureList(len(s.search.shown()), idSearchView, idSearchContent)
 }
 
 // treeRowsIn is how many whole tree rows fit the tree's body in a window,

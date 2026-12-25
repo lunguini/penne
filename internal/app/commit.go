@@ -61,6 +61,7 @@ type commitState struct {
 	list         flatui.List
 	folded       map[vcs.Area]bool
 	scroll       glide
+	lines        listLines
 	msg          flatui.Textarea
 	typing       bool          // the message has the keyboard
 	messageShown bool          // it was scrolled into view for that (showCommitMessage)
@@ -711,7 +712,7 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		if s.shortcut(k, fx) {
 			return true
 		}
-		c.list.SetHeight(s.measureList(len(c.rows), idCommitView, idCommitRows).page())
+		c.list.SetHeight(c.lines.page())
 		c.list.Label = c.rowLabel
 		if !c.list.Handle(idCommitView, k) {
 			return false
@@ -758,8 +759,7 @@ func (s *State) typingArea() (string, *flatui.Textarea) {
 // revealCommitRow scrolls the list to its selected row.
 func (s *State) revealCommitRow() {
 	c := &s.commit
-	view, content := s.glideLines(idCommitView, idCommitRows)
-	c.scroll.at = revealRow(c.scroll.at, c.list.Cursor(), len(c.rows), view, content, s.line <= 0)
+	c.scroll.at = c.lines.reveal(c.scroll.at, c.list.Cursor(), s.line <= 0)
 }
 
 // showCommitMessage scrolls the message into view when it takes the keyboard
