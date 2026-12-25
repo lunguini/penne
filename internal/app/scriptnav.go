@@ -60,7 +60,7 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 				one.Text = &text
 			}
 			a.vue = append(a.vue, one)
-		case strings.HasSuffix(rel, ".d.ts") && strings.Contains(path.Base(rel), "components"):
+		case strings.HasSuffix(rel, ".d.ts") && (strings.Contains(path.Base(rel), "components") || strings.Contains(path.Base(rel), "import")):
 			a.r.Globals = append(a.r.Globals, filepath.Clean(abs))
 		}
 	}
@@ -146,12 +146,17 @@ func (a *scriptAsk) events() (navigationResult, bool) {
 
 // eventPlaces are where the component's event at the caret is written.
 func (a *scriptAsk) eventPlaces() (modules.EventPlaces, bool) {
+	return a.usagesOf(modules.Place{File: a.file, At: a.at})
+}
+
+// usagesOf are where the component's event at p is written.
+func (a *scriptAsk) usagesOf(p modules.Place) (modules.EventPlaces, bool) {
 	files := make([]string, len(a.vue))
 	for i, f := range a.vue {
 		files[i] = f.Path
 	}
 	slices.Sort(files)
-	return a.r.EventUsages(a.file, a.at, files)
+	return a.r.EventUsages(p.File, p.At, files)
 }
 
 // typeAlias is a declaration that only gives a value another's type, as

@@ -505,7 +505,7 @@ func (s *State) sendKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		b.focus = idSendText // its control is gone
 	}
 	switch {
-	case k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
+	case s.applies(k):
 		if b.to == sendCopied {
 			s.sendPress(idSendCopy, fx)
 			return

@@ -59,8 +59,20 @@ func (s *State) styleOf(f *openFile) codestyle.Style {
 }
 
 // tabsOf is f's tab stops: the project's, else the settings'.
-func (s *State) tabsOf(f *openFile) editor.Tabs {
-	if n := s.styleOf(f).TabWidth; n > 0 {
+func (s *State) tabsOf(f *openFile) editor.Tabs { return s.tabsBy(s.styleOf(f)) }
+
+// tabsAt is tabsOf for the file at path wherever it is shown (a diff, a
+// preview, a merge): an open one's, else by st, what the project said of it
+// as it was read.
+func (s *State) tabsAt(path string, st codestyle.Style) editor.Tabs {
+	if f := s.files[path]; f.ready() {
+		return s.tabsOf(f)
+	}
+	return s.tabsBy(st)
+}
+
+func (s *State) tabsBy(st codestyle.Style) editor.Tabs {
+	if n := st.TabWidth; n > 0 && s.followsStyle() {
 		return editor.Tabs(n)
 	}
 	return s.tabStops()
@@ -89,6 +101,12 @@ func (s *State) indentOf(f *openFile) string {
 
 // detectedIndent is indentOf without a choice made for the file.
 func (s *State) detectedIndent(f *openFile) string {
+	return s.indentBy(f.lang, f.style, f.ownIndent)
+}
+
+// indentBy is one level in a file in lang whose own lines do as own says
+// ("": nothing) and of which the project says st.
+func (s *State) indentBy(lang string, st codestyle.Style, own func() string) string {
 	set := "\t"
 	if s.settings.cfg.Editor.SpacesForTab {
 		set = strings.Repeat(" ", s.tabStops().Width())
@@ -96,14 +114,13 @@ func (s *State) detectedIndent(f *openFile) string {
 	if !s.followsStyle() {
 		return set
 	}
-	switch f.lang {
+	switch lang {
 	case "go", "gomod", "make":
 		return "\t"
 	}
-	if own := f.ownIndent(); own != "" {
+	if own := own(); own != "" {
 		return own
 	}
-	st := f.style
 	switch {
 	case st.Indent == codestyle.Tabs:
 		return "\t"
@@ -113,7 +130,7 @@ func (s *State) detectedIndent(f *openFile) string {
 		return strings.Repeat(" ", s.tabStops().Width())
 	case set != "\t" && st.Size > 0:
 		return strings.Repeat(" ", st.Size)
-	case set == "\t" && f.lang == "yaml": // which has no tabs
+	case set == "\t" && lang == "yaml": // which has no tabs
 		return "  "
 	}
 	return set

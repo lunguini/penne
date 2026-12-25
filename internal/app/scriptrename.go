@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,7 +27,9 @@ import (
 // together: an import and what it imports, what a composable or a store
 // gives back and its users' names. A property that is another's keeps its
 // name. An event is a word in strings and templates, which no server
-// renames: its places are those of Find Usages (modules.EventUsages).
+// renames: its places are those of Find Usages (modules.EventUsages). The
+// update:x event of a component's model is the prop x with a word before
+// it: the two are renamed together, from either.
 
 const (
 	// widenTimeout bounds asking for the names that go along.
@@ -231,6 +234,57 @@ func (r *scriptRename) kept() int {
 	return n
 }
 
+// updates adds, for the props of components among the places, their update
+// events with their listeners, and is how many files listen to one on a
+// component that is not known. sure asks that every v-model of the prop is
+// among the places too.
+func (r *scriptRename) updates(sure bool) (unsure int, err error) {
+	var events []modules.Place
+	for _, p := range r.places {
+		if at, ok := r.ask.r.UpdateOf(r.placeOf(p.FileRange)); ok {
+			events = append(events, at)
+		}
+	}
+	files := map[string]bool{}
+	for _, at := range events {
+		places, ok := r.ask.usagesOf(at)
+		if !ok {
+			return 0, errModelEvent
+		}
+		for _, p := range places.Unsure {
+			files[p.File] = true
+		}
+		for _, p := range places.Models {
+			if sure && r.places[r.keyOf(p)] == nil {
+				return 0, errModelEvent
+			}
+		}
+		for _, p := range slices.Concat(places.Declared, places.Used) {
+			line := r.ask.r.Line(p.File, p.At.Line)
+			word := eventWord.FindString(line[min(p.At.Col, len(line)):])
+			name, says := strings.CutPrefix(word, "update:")
+			if !says { // defineModel('x'), which the prop's rename has
+				if r.places[r.keyOf(p)] == nil {
+					return 0, errModelEvent
+				}
+				continue
+			}
+			p.At.Col += len(word) - len(name)
+			from := r.keyOf(p)
+			to := lsp.Position{Line: from.at.Line, Character: lsp.UTF16Column(line, p.At.Col+len(name))}
+			r.add([]lsp.FileRange{{File: p.File, Range: lsp.Range{Start: from.at, End: to}}})
+		}
+	}
+	if sure && len(events) == 0 {
+		return 0, errModelEvent
+	}
+	return len(files), nil
+}
+
+func (r *scriptRename) keyOf(p modules.Place) placeKey {
+	return placeKey{filepath.Clean(p.File), lsp.Position{Line: uint32(p.At.Line), Character: lsp.UTF16Column(r.ask.r.Line(p.File, p.At.Line), p.At.Col)}}
+}
+
 // edit is the rename as one edit, its files' URIs as the server wrote them
 // in was.
 func (r *scriptRename) edit(was lsp.WorkspaceEdit) lsp.WorkspaceEdit {
@@ -278,23 +332,55 @@ func (r *scriptRename) spelled(p *renamedPlace) string {
 }
 
 // widen is edit, a server's rename of one name to name, with the names that
-// go along with it; kept is how many places keep the old one beside it. An
-// edit of a server that is not TypeScript's comes back as it is.
-func (a *scriptAsk) widen(ctx context.Context, server *lsp.Service, edit lsp.WorkspaceEdit, name string) (_ lsp.WorkspaceEdit, kept int, err error) {
+// go along with it; kept is how many places keep the old one beside it, and
+// unseen how many files keep it. An edit of a server that is not
+// TypeScript's comes back as it is.
+func (a *scriptAsk) widen(ctx context.Context, server *lsp.Service, edit lsp.WorkspaceEdit, name string) (renamed, error) {
 	r := &scriptRename{ask: a, server: server, name: name, places: map[placeKey]*renamedPlace{}}
 	if !r.read(edit) {
-		return edit, 0, nil
+		return renamed{WorkspaceEdit: edit}, nil
 	}
+	return r.whole(ctx, edit, false)
+}
+
+// whole is the rename with all that goes along with the places it has.
+func (r *scriptRename) whole(ctx context.Context, was lsp.WorkspaceEdit, sure bool) (renamed, error) {
 	if len(r.queue) > 0 {
 		if err := r.follow(ctx); err != nil {
-			return edit, 0, err
+			return renamed{WorkspaceEdit: was}, err
 		}
 	}
-	return r.edit(edit), r.kept(), nil
+	unseen, err := r.updates(sure)
+	return renamed{WorkspaceEdit: r.edit(was), kept: r.kept(), unseen: unseen}, err
+}
+
+// modelEdit renames the prop whose update event is at the caret to name,
+// with the event and every v-model of it. ok is false where the caret is at
+// no such event; one whose prop or v-models are not certain is refused.
+func (a *scriptAsk) modelEdit(ctx context.Context, server *lsp.Service, name string) (out renamed, ok bool, err error) {
+	prop, model, ok := a.r.ModelProp(a.file, a.at)
+	if !model {
+		return renamed{}, false, nil
+	}
+	if !ok {
+		return renamed{}, true, errModelEvent
+	}
+	r := &scriptRename{ask: a, server: server, name: modules.Camel(name, false), places: map[placeKey]*renamedPlace{}}
+	at := r.keyOf(prop)
+	found, err := server.RenamePlaces(ctx, prop.File, at.at)
+	if err != nil {
+		return renamed{}, true, err
+	}
+	r.add(found)
+	if r.places[at] == nil || slices.ContainsFunc(found, func(f lsp.FileRange) bool { return !r.ours(f.File) }) {
+		return renamed{}, true, errModelEvent
+	}
+	out, err = r.whole(ctx, lsp.WorkspaceEdit{}, true)
+	return out, true, err
 }
 
 // errModelEvent refuses to rename an event that a v-model listens to by its
-// own name.
+// own name, where what that names is not certain.
 var errModelEvent = errors.New("v-model listens to it by its name")
 
 // eventEdit renames the component's event at the caret to name, everywhere
@@ -302,13 +388,10 @@ var errModelEvent = errors.New("v-model listens to it by its name")
 // hyphens and changeLang without. unsure is how many files listen to an
 // event of that name on a component that is not known. ok is false where the
 // caret is at no event.
-func (a *scriptAsk) eventEdit(name string) (edit lsp.WorkspaceEdit, unsure int, ok bool, err error) {
+func (a *scriptAsk) eventEdit(name string) (edit lsp.WorkspaceEdit, unsure int, ok bool) {
 	places, ok := a.eventPlaces()
 	if !ok {
-		return lsp.WorkspaceEdit{}, 0, false, nil
-	}
-	if strings.Contains(places.Name, ":") {
-		return lsp.WorkspaceEdit{}, 0, true, errModelEvent
+		return lsp.WorkspaceEdit{}, 0, false
 	}
 	type word struct {
 		modules.Place
@@ -350,7 +433,21 @@ func (a *scriptAsk) eventEdit(name string) (edit lsp.WorkspaceEdit, unsure int, 
 	for _, p := range places.Unsure {
 		files[p.File] = true
 	}
-	return edit, len(files), true, nil
+	return edit, len(files), true
+}
+
+// updateEvent is an update: event in quotes or listened to, the name of the
+// model after it.
+var updateEvent = regexp.MustCompile(`(?:['"\x60@]|v-on:)update:([\w$-]+)`)
+
+// modelName is the model's name in the update: event around col of line.
+func modelName(line string, col int) (from, to int, ok bool) {
+	for _, m := range updateEvent.FindAllStringSubmatchIndex(line, -1) {
+		if start := m[2] - len("update:"); col >= start && col <= m[3] {
+			return m[2], m[3], true
+		}
+	}
+	return 0, 0, false
 }
 
 // hyphened is the name with hyphens around col of line, where it is an

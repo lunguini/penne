@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/codestyle"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/syntax"
@@ -39,6 +40,8 @@ type findPreview struct {
 	text    buffer.Text
 	colors  *syntax.Colors
 	color   bool // a highlighting pass runs
+
+	style codestyle.Style // what the project says of the file; the last one's until it is read
 
 	hit   previewHit
 	near  []string // the lines around the hit, the first at line first
@@ -77,8 +80,14 @@ func (p previewHit) at(h search.Hit) bool {
 // characters.
 const previewLead = 12
 
+// previewTabs is the tab stops of the file previewed.
+func (s *State) previewTabs() editor.Tabs {
+	p := &s.findWin.preview
+	return s.tabsAt(p.file.path, p.style)
+}
+
 func (s *State) previewHitOf(h search.Hit) previewHit {
-	tabs := s.tabStops()
+	tabs := s.previewTabs()
 	from := h.Match.From.Col
 	lead := from
 	for range previewLead {
@@ -162,7 +171,7 @@ func (s *State) followFindPreview(fx flatte.Effects[State]) {
 		if p.file == file && p.hit.line < 0 {
 			return
 		}
-		*p = findPreview{file: file, hit: previewHit{line: -1}}
+		*p = findPreview{file: file, style: p.style, hit: previewHit{line: -1}}
 		s.readFindPreview(f.Path, fx)
 		return
 	}
@@ -178,7 +187,7 @@ func (s *State) followFindPreview(fx flatte.Effects[State]) {
 		return
 	}
 	if p.file != file || !p.whole && !p.loading {
-		*p = findPreview{file: file}
+		*p = findPreview{file: file, style: p.style}
 	}
 	p.hit, p.scroll, p.moved = s.previewHitOf(h), glide{}, false
 	if p.whole && p.shows(p.text) {
@@ -223,19 +232,22 @@ func (s *State) readFindPreview(disk string, fx flatte.Effects[State]) {
 	type read struct {
 		text   buffer.Text
 		colors *syntax.Colors
+		style  codestyle.Style
 		note   string
 	}
 	flatte.Latest(fx, "findwin.preview",
 		func(ctx context.Context) (r read, _ error) {
+			r.style = codestyle.NewReader().For(disk)
 			if open != nil {
 				r.text = *open
 			} else {
 				if fi, err := os.Stat(disk); err == nil && fi.Size() > search.MaxFileBytes {
-					return read{note: "Too large to preview"}, nil
+					r.note = "Too large to preview"
+					return r, nil
 				}
 				f, err := workspace.ReadPath(disk)
 				if err != nil { // binary, gone, unreadable
-					return read{}, err
+					return r, err
 				}
 				r.text = buffer.New(f.Lines)
 			}
@@ -253,6 +265,12 @@ func (s *State) readFindPreview(disk string, fx flatte.Effects[State]) {
 				r.note = "No preview"
 			}
 			p.loading, p.note = false, r.note
+			if p.style != r.style {
+				p.style = r.style
+				if h := p.hit; h.line >= 0 {
+					p.hit = s.previewHitOf(search.Hit{Match: h.match, Text: h.text})
+				}
+			}
 			if r.note != "" || !p.shows(r.text) {
 				p.whole = false
 				return
@@ -301,7 +319,7 @@ func (s *State) findPreviewNode(sh findShape, pal *theme.Palette) layout.Node {
 		return layout.Col{NodeBase: base, Children: []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadTop: 1}, Text: p.note, Style: subtle, Truncate: true}}}
 	}
 	code := codePaletteOf(pal)
-	st := codeStyle{kinds: code.kinds, match: bg(pal.Match), tabs: s.tabStops()}
+	st := codeStyle{kinds: code.kinds, match: bg(pal.Match), tabs: s.previewTabs()}
 	at := p.at(sh.lines)
 	first := int(at)
 	end := min(first+int(math.Ceil(sh.lines))+1, total)

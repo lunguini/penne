@@ -100,7 +100,7 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"", mNextChange, []string{"⌥⇧⌘]", "F7"}},
 		{"", mFold, []string{"⌥⌘[", "⌃⌥["}},
 		{"vscode", mFold, []string{"⌥⌘[", "⌃⌥["}},
-		{"vscode", mFoldAll, []string{"⌘K, ⌘0", "⌃K, ⌃0"}},
+		{"vscode", mFoldAll, []string{"⌘K, ⌘0", "⌃K, ⌃0", "⌃K, 0"}},
 		{"vscode", mUnfoldAll, []string{"⌘K, ⌘J", "⌃K, ⌃J"}},
 		{"vscode", mCommandPalette, []string{"⇧⌘P", "F1", "⌥⇧P", "⌃⇧P"}},
 		{"vscode", mLanguage, []string{"⌘K, M", "F6"}},
@@ -118,7 +118,7 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"vscode", mPrevChange, []string{"⌥⇧F5", "⇧F7"}},
 		{"vscode", mCopyPath, []string{"⌥⌘C", "⌥⇧C"}},
 		{"vscode", mNextMatch, []string{"⌘D", "⌃D"}},
-		{"vscode", mQuickDoc, []string{"⌘K, ⌘I", "⌃K, ⌃I"}},
+		{"vscode", mQuickDoc, []string{"⌘K, ⌘I", "⌃K, ⌃I", "⌃K, I"}},
 		{"vscode", mGoToDefinition, []string{"F12", "⌃⌥B"}},
 		{"vscode", mFindUsages, []string{"⇧F12", "⌃⌥F7"}},
 		{"winlinux", mGoToDefinition, []string{"F12"}}, // not ⌃⌥B: Agents once ⌘ becomes ⌃

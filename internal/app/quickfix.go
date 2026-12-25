@@ -69,6 +69,7 @@ type fixAction struct {
 	disabled string // why it cannot be applied now ("": it can)
 	code     bool   // the title is code
 	more     bool   // a source action, listed under moreActions after the fixes
+	after    bool   // Penne's, listed after the server's fixes: they may know better
 	server   *lsp.CodeAction
 	run      func(*State, flatte.Effects[State])
 }
@@ -109,9 +110,14 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 	query := s.codeActionQuery(f.openFile, f.doc)
 	query.Only = ask.only
 	service := svc.service
+	missing := func() []fixAction { return nil }
+	if ask.penne {
+		missing = s.missingFixes(f.openFile)
+	}
 	flatte.Latest(fx, "quickfix", func(ctx context.Context) ([]lsp.CodeAction, error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
+		own = append(own, missing()...)
 		return service.CodeActions(ctx, query)
 	}, func(s *State, actions []lsp.CodeAction, err error) {
 		s.quickFixesAnswered(seq, actions, own, err, fx)
@@ -149,6 +155,7 @@ func (s *State) quickFixesNow(ctx context.Context) {
 	var actions []lsp.CodeAction
 	var err error
 	if svc := s.servingService(f.openFile); svc != nil {
+		own = append(own, s.missingFixes(f.openFile)()...)
 		actions, err = svc.service.CodeActions(ctx, s.codeActionQuery(f.openFile, f.doc))
 	}
 	s.quickFixesAnswered(seq, actions, own, err, flatte.Effects[State]{})
@@ -201,7 +208,8 @@ func (d *diagnostics) covers(i, col int) bool {
 }
 
 // quickFixesAnswered folds request seq's answer: Penne's own fixes, then
-// the server's of the kinds asked by fixTier (fixes, then refactors), then
+// the server's of the kinds asked by fixTier (fixes, then Penne's that come
+// after them, then refactors), then
 // the rest under More Actions; disabled ones, listed for a refactoring
 // asked for by name alone, last in each. Nothing to
 // offer closes the list with a word; the one action of a request that
@@ -228,8 +236,20 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 		return r
 	}
 	slices.SortStableFunc(actions, func(a, b lsp.CodeAction) int { return cmp.Compare(rank(a), rank(b)) })
-	list := append(make([]fixAction, 0, len(actions)+len(own)), own...)
+	list := make([]fixAction, 0, len(actions)+len(own))
+	penne := func(after bool) {
+		for _, a := range own {
+			if a.after == after {
+				list = append(list, a)
+			}
+		}
+	}
+	penne(false)
+	fixes := slices.IndexFunc(actions, func(a lsp.CodeAction) bool { return fixTier(a, problem) > tierFix })
 	for i := range actions {
+		if i == fixes {
+			penne(true)
+		}
 		a := &actions[i]
 		tier := fixTier(*a, problem)
 		icon := layout.IconHammer
@@ -237,6 +257,9 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 			icon = layout.IconLightBulb
 		}
 		list = append(list, fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a, more: tier == tierMore})
+	}
+	if fixes < 0 {
+		penne(true)
 	}
 	if len(list) == 0 {
 		s.closeQuickFix()

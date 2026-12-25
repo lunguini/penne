@@ -188,3 +188,61 @@ func TestRenameTakesTheNamesThatGoAlong(t *testing.T) {
 		})
 	}
 }
+
+// Renaming an update: event renames the model: its prop, by the server's
+// word, the event where it is sent and listened to, and each v-model of it.
+// The prop takes its event along. Where the prop or a v-model is not
+// certain, nothing is renamed.
+func TestRenameOfAModel(t *testing.T) {
+	t.Parallel()
+	page := "<script setup lang=\"ts\">\nimport Panel from './Panel.vue'\n</script>\n<template>\n  <Panel v-model:open=\"a\" />\n  <Panel :open=\"a\" @update:open=\"b\" />\n</template>\n"
+	panel := "<script setup lang=\"ts\">\ndefineProps<{ open: boolean }>()\nconst emit = defineEmits<{ 'update:open': [value: boolean] }>()\nemit('update:open', true)\n</script>\n"
+	places := []string{"src/Panel.vue 2:15", "src/Page.vue 5:18", "src/Page.vue 6:11"}
+	for name, c := range map[string]struct {
+		panel, path, mark string
+		places            []string
+		refused           bool
+	}{
+		"from the first letters": {panel, "src/Panel.vue", "{ 'up|date:open'", places, false},
+		"from a listener":        {panel, "src/Page.vue", "@update:op|en", places, false},
+		"from the prop":          {panel, "src/Panel.vue", "{ op|en: boolean", places, false},
+		"a v-model not seen":     {panel, "src/Panel.vue", "emit('update:|open'", places[:1], true},
+		"props from elsewhere":   {strings.Replace(panel, "{ open: boolean }", "PanelProps", 1), "src/Panel.vue", "emit('update:|open'", places, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{"package.json": "{}", "src/Page.vue": page, "src/Panel.vue": c.panel}
+			maps.Copy(files, vuePackages)
+			root := restoreRoot(t, files)
+			d := launch(t, root, withVueServers(lsptest.New(), typescriptOf(root, files, map[string][]string{"rename src/Panel.vue 2:15": c.places}), "node", serverTS))
+			s := d.State()
+			openAll(t, d, c.path)
+			waitServed(t, d)
+			markCaret(t, d, c.mark)
+			d.Send(shift(flatte.KeyF6))
+			d.Settle()
+			if got := s.prompt.query.Value; got != "open" {
+				t.Fatalf("asks for a new name of %q", got)
+			}
+			typeText(d, "isShown")
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "an answer", func(s *State) bool { return s.renamePreview != nil && s.renamePreview.open || s.notice != "" })
+			if c.refused {
+				if s.renamePreview != nil || !strings.Contains(s.notice, errModelEvent.Error()) {
+					t.Fatalf("not refused: %q", s.notice)
+				}
+				return
+			}
+			if s.renamePreview == nil {
+				t.Fatalf("no preview: %q", s.notice)
+			}
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the rename", func(s *State) bool { return s.renamePreview == nil && s.shared().changing() == "" })
+			for path, text := range map[string]string{"src/Page.vue": page, "src/Panel.vue": c.panel} {
+				if got, want := readFile(t, root, path), strings.ReplaceAll(text, "open", "isShown"); got != want {
+					t.Errorf("%s:\n%s", path, got)
+				}
+			}
+		})
+	}
+}

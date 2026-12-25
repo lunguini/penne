@@ -219,7 +219,7 @@ func (s *State) commentPress(id string) {
 func (s *State) commentKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	b := &s.commentBox
 	switch {
-	case s.is(k, mComment), k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
+	case s.is(k, mComment), s.applies(k):
 		s.keepComment()
 	case k.Key == flatte.KeyEscape && k.Mod == 0:
 		s.closeCommentBox()
@@ -356,5 +356,11 @@ func applyKeys(g bool) string {
 	if g {
 		return "⌘↩"
 	}
-	return "⌃↩"
+	return "⌥↩"
+}
+
+// applies reports the chord of applyKeys: Enter with ⌘ or ⌃, or with ⌥ in a
+// terminal, which sends the others as Enter alone.
+func (s *State) applies(k flatte.KeyEvent) bool {
+	return k.Key == flatte.KeyEnter && (primary(k) || !s.inWindow() && k.Mod == flatte.ModAlt)
 }

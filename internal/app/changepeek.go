@@ -253,7 +253,7 @@ func (s *State) peekView(kids []layout.Node, frameW int, g bool, pal *theme.Pale
 	var body []layout.Node
 	if old := p.old(); len(old) > 0 {
 		var lines []layout.Node
-		tabs := s.tabStops()
+		tabs := s.tabsOf(f)
 		plain := codeStyle{tabs: tabs}
 		cw := popoverCells(frameW, peekCols, 30) - 2 // the column's padding either side
 		for k, l := range old[:min(len(old), peekLines)] {

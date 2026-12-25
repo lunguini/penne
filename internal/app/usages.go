@@ -324,8 +324,8 @@ func (s *State) stepResult(d int, fx flatte.Effects[State]) {
 
 // usageKey reports the popover's key that keeps the usages: ⌘↩, as the
 // Find window's.
-func usageKey(n *navigationPopup, k flatte.KeyEvent) bool {
-	return n.kind == navigationReferences && k.Key == flatte.KeyEnter && primary(k)
+func (s *State) usageKey(n *navigationPopup, k flatte.KeyEvent) bool {
+	return n.kind == navigationReferences && s.applies(k)
 }
 
 // usageSection reports a section key of a usages list.

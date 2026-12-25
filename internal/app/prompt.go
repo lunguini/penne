@@ -55,7 +55,11 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 	word, at, ok := wordUnderCaret(f.doc)
 	if f.lang == langVue {
 		line, caret := f.doc.Line(f.doc.Cursor().Line), f.doc.Cursor()
-		if from, to, is := hyphened(line, caret.Col); is { // an event's: change-lang
+		from, to, is := modelName(line, caret.Col) // a model's: update:open
+		if !is {
+			from, to, is = hyphened(line, caret.Col) // an event's: change-lang
+		}
+		if is {
 			word, at, ok = line[from:to], buffer.Pos{Line: caret.Line, Col: from}, true
 		}
 	}
@@ -201,9 +205,13 @@ type renamed struct {
 // it in a script. blind: the server says nothing of .vue files.
 func renameEverywhere(ctx context.Context, service *lsp.Service, query lsp.RenameQuery, script *scriptAsk, word string, blind bool) (out renamed, err error) {
 	if script != nil {
-		edit, unsure, ok, err := script.under(ctx).eventEdit(query.NewName)
-		if ok || err != nil {
-			return renamed{WorkspaceEdit: edit, unseen: unsure}, err
+		asking, cancel := context.WithTimeout(ctx, widenTimeout)
+		defer cancel()
+		if out, ok, err := script.under(asking).modelEdit(asking, service, query.NewName); ok || err != nil {
+			return out, err
+		}
+		if edit, unsure, ok := script.under(ctx).eventEdit(query.NewName); ok {
+			return renamed{WorkspaceEdit: edit, unseen: unsure}, nil
 		}
 	}
 	if !isName(query.NewName) {
@@ -216,11 +224,11 @@ func renameEverywhere(ctx context.Context, service *lsp.Service, query lsp.Renam
 	}
 	widening, cancel := context.WithTimeout(ctx, widenTimeout)
 	defer cancel()
-	if out.WorkspaceEdit, out.kept, err = script.widen(widening, service, out.WorkspaceEdit, query.NewName); err != nil {
+	if out, err = script.widen(widening, service, out.WorkspaceEdit, query.NewName); err != nil {
 		return out, err
 	}
 	if blind {
-		out.unseen = script.naming(ctx, word)
+		out.unseen = max(out.unseen, script.naming(ctx, word))
 	}
 	return out, ctx.Err()
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/fuzzy"
@@ -21,41 +22,7 @@ import (
 // servers/ (npm install @vue/language-server typescript-language-server
 // typescript@6). Nothing in it is changed: the project is copied.
 func TestVueRealServers(t *testing.T) {
-	try := os.Getenv("PENNE_VUE_TRY")
-	if try == "" {
-		t.Skip("PENNE_VUE_TRY is not set")
-	}
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	shop := filepath.Join(try, "shop")
-	if err := os.CopyFS(filepath.Join(root, "src"), os.DirFS(filepath.Join(shop, "src"))); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"package.json", "tsconfig.json"} {
-		data, err := fs.ReadFile(os.DirFS(shop), name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(filepath.Join(shop, "node_modules"), filepath.Join(root, "node_modules")); err != nil {
-		t.Fatal(err)
-	}
-	d := launch(t, root, func(d *deps) {
-		d.lspServer, d.lspFactory = builtinLanguageServer, lsp.StartProcess
-		d.lspFind = func(name string) (string, bool) {
-			if name == "node" {
-				return lsp.FindExecutable(name)
-			}
-			path := filepath.Join(try, "servers", "node_modules", ".bin", name)
-			_, err := os.Stat(path)
-			return path, err == nil
-		}
-	})
+	d, root := realShop(t, nil)
 	s := d.State()
 	s.settings.cfg.Keymap.Preset = "intellij"
 	s.resolveKeys()
@@ -120,7 +87,7 @@ func TestVueRealServers(t *testing.T) {
 	said("the type error and the unknown name", func(*State) bool { return has(app, "not assignable to type 'number'") && has(app, "missingThing") })
 	definition("src/App.vue", "<Item|Card v", "src/components/ItemCard.vue", "<script setup")
 	definition("src/App.vue", ":it|em=\"item\"", "src/components/ItemCard.vue", "defineProps")
-	definition("src/App.vue", "cart.to|tal", "src/stores/cart.ts", "return { items, total")
+	definition("src/App.vue", "cart.to|tal", "src/stores/cart.ts", "const total =")
 	definition("src/App.vue", "= use|Counter", "src/composables/useCounter.ts", "export function useCounter")
 	definition("src/App.vue", "class=\"sh|op\"", "src/App.vue", ".shop {")
 	definition("src/App.vue", "= use|Cart", "src/stores/cart.ts", "export const useCart")
@@ -214,5 +181,147 @@ func TestVueRealServers(t *testing.T) {
 	said("no new problems", func(*State) bool { return len(app.diagnostics.items) == 3 })
 	for key, svc := range s.servers.services {
 		t.Logf("%s: %s %v", key.lang, svc.server, svc.plugin)
+	}
+}
+
+// realShop is a copy of PENNE_VUE_TRY's project, files written over it, open
+// with its servers.
+func realShop(t *testing.T, files map[string]string) (*flatest.Driver[State], string) {
+	t.Helper()
+	try := os.Getenv("PENNE_VUE_TRY")
+	if try == "" {
+		t.Skip("PENNE_VUE_TRY is not set")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shop := filepath.Join(try, "shop")
+	if err := os.CopyFS(filepath.Join(root, "src"), os.DirFS(filepath.Join(shop, "src"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"package.json", "tsconfig.json"} {
+		data, err := fs.ReadFile(os.DirFS(shop), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(shop, "node_modules"), filepath.Join(root, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return launch(t, root, func(d *deps) {
+		d.lspServer, d.lspFactory = builtinLanguageServer, lsp.StartProcess
+		d.lspFind = func(name string) (string, bool) {
+			if name == "node" {
+				return lsp.FindExecutable(name)
+			}
+			path := filepath.Join(try, "servers", "node_modules", ".bin", name)
+			_, err := os.Stat(path)
+			return path, err == nil
+		}
+	}), root
+}
+
+// The names a component lacks are made by what the real servers say of them.
+func TestVueRealMissingNames(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(os.Getenv("PENNE_VUE_TRY"), "shop/src/App.vue"))
+	if err != nil {
+		t.Skip("PENNE_VUE_TRY is not set")
+	}
+	text := strings.Replace(string(data), "@pick=\"onPick\"", "@pick=\"onChosen\" @click=\"clicked('a', $event)\" :totally", 1)
+	text = strings.Replace(text, "const wrong", "gone(cart, 1)\nconst wrong", 1)
+	d, _ := realShop(t, map[string]string{"src/App.vue": text})
+	openAll(t, d, "src/App.vue")
+	s := d.State()
+	f := s.currentFile()
+	for _, c := range []struct{ mark, title, want string }{
+		{"onCh|osen", "Create function onChosen", "function onChosen(item: Item) {"},
+		{"click|ed(", "Create function clicked", "function clicked(value: string, event: MouseEvent) {"},
+		{"go|ne(", "Create function gone", "function gone(cart: unknown, value: number) {"},
+		{":tot|ally", "Create ref totally", "const totally = ref()"},
+		{"missing|Thing", "Create ref missingThing", "const missingThing = ref()"},
+	} {
+		name := c.title[strings.LastIndexByte(c.title, ' ')+1:]
+		said := func(d diagnostic) bool { return strings.Contains(d.message, "'"+name+"'") }
+		waitFor(t, d, "the problem with "+name, func(*State) bool { return slices.ContainsFunc(f.diagnostics.items, said) })
+		markCaret(t, d, c.mark)
+		askFixes(t, d)
+		i := slices.IndexFunc(s.quickFix.actions, func(a fixAction) bool { return a.title == c.title })
+		if i < 0 {
+			t.Fatalf("%s: not among %+v", c.title, s.quickFix.actions)
+		}
+		s.chooseQuickFix(i, flatte.Effects[State]{})
+		if !strings.Contains(f.doc.Text().String(), c.want) {
+			t.Fatalf("%s:\n%s", c.title, f.doc.Text().String())
+		}
+		waitFor(t, d, "no problem with "+name, func(*State) bool { return !slices.ContainsFunc(f.diagnostics.items, said) })
+	}
+	t.Log("\n" + f.doc.Text().String())
+}
+
+// A model's prop, its update event and every v-model of it are renamed
+// together by what the real servers answer, from the event and the prop.
+func TestVueRealModelRename(t *testing.T) {
+	files := map[string]string{
+		"src/App.vue":   "<script setup lang=\"ts\">\nimport { ref } from 'vue'\nimport Panel from './Panel.vue'\nimport Sheet from './Sheet.vue'\nconst a = ref(false)\n</script>\n\n<template>\n  <Panel v-model:is-open=\"a\" />\n  <Panel :isOpen=\"a\" @update:isOpen=\"a = $event\" />\n  <Sheet v-model:isOpen=\"a\" />\n  <Sheet :is-open=\"a\" @update:is-open=\"a = $event\" />\n</template>\n",
+		"src/Panel.vue": "<script setup lang=\"ts\">\nconst props = defineProps<{ isOpen: boolean }>()\nconst emit = defineEmits<{ 'update:isOpen': [value: boolean] }>()\nfunction close() {\n  if (props.isOpen) emit('update:isOpen', false)\n}\n</script>\n\n<template>\n  <p v-if=\"isOpen\" @click=\"close\" />\n</template>\n",
+		"src/Sheet.vue": "<script setup lang=\"ts\">\nconst visible = defineModel<boolean>('isOpen')\n</script>\n\n<template>\n  <p v-if=\"visible\">{{ isOpen }}</p>\n</template>\n",
+	}
+	for _, c := range []struct{ path, mark, component string }{
+		{"src/Panel.vue", "emit('upd|ate:isOpen'", "Panel"},
+		{"src/Panel.vue", "{ isO|pen: boolean", "Panel"},
+		{"src/App.vue", "@update:is|Open", "Panel"},
+		{"src/Sheet.vue", "('is|Open')", "Sheet"},
+		{"src/App.vue", "@update:is-|open", "Sheet"},
+	} {
+		t.Run(c.mark, func(t *testing.T) {
+			d, root := realShop(t, files)
+			s := d.State()
+			openAll(t, d, c.path)
+			waitServed(t, d)
+			waitFor(t, d, "the servers", func(s *State) bool { return s.currentFile().diagnostics.answered })
+			markCaret(t, d, c.mark)
+			d.Send(shift(flatte.KeyF6))
+			d.Settle()
+			if got := s.prompt.query.Value; got != "isOpen" && got != "is-open" {
+				t.Fatalf("asks for a new name of %q", got)
+			}
+			typeText(d, "beShown")
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && s.renamePreview.open || s.notice != "" })
+			if s.renamePreview == nil {
+				t.Fatalf("no preview: %q", s.notice)
+			}
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the rename", func(s *State) bool { return s.renamePreview == nil && s.shared().changing() == "" })
+			for path, text := range files {
+				want := text
+				renamed := func(s string) string {
+					return strings.NewReplacer("isOpen", "beShown", "is-open", "be-shown").Replace(s)
+				}
+				if strings.Contains(path, c.component) {
+					want = renamed(text)
+				} else if path == "src/App.vue" {
+					lines := strings.Split(text, "\n")
+					for i, l := range lines {
+						if strings.Contains(l, "<"+c.component) {
+							lines[i] = renamed(l)
+						}
+					}
+					want = strings.Join(lines, "\n")
+				}
+				if got := readFile(t, root, path); got != want {
+					t.Errorf("%s:\n%s", path, got)
+				}
+			}
+		})
 	}
 }

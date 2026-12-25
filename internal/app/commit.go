@@ -680,7 +680,7 @@ func (s *State) commitTyping() bool {
 // typed in, else the list's.
 func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	c := &s.commit
-	if k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)) {
+	if s.applies(k) {
 		s.commitNow(false, fx)
 		return true
 	}

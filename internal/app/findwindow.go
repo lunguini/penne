@@ -296,7 +296,7 @@ func (s *State) findWinKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case s.is(k, mReplaceInFiles):
 		s.openReplaceInFiles(fx)
 		return
-	case k.Key == flatte.KeyEnter && primary(k) && !fw.files:
+	case s.applies(k) && !fw.files:
 		s.keepFindResults(fx)
 		return
 	case k.Key == flatte.KeyEnter:
