@@ -28,17 +28,18 @@ const tokensDelay = 250 * time.Millisecond
 // folder and language, started when a file of that language in that folder
 // is first shown.
 type languageService struct {
-	key      serviceKey
-	server   string // built-in program name, before PATH/managed resolution
-	service  *lsp.Service
-	cancel   context.CancelFunc
-	answered bool                // it has said where a name leads: the project is read
-	noTokens bool                // it does not serve tokens for ranges: stop asking
-	managed  *lspinstall.Install // Penne's own install it runs (nil: the user's or one on PATH)
-	pending  bool                // that install is an update trying its first start
-	beside   *languageService    // Vue's: the TypeScript server that answers with it (vueserver.go)
-	plugin   string              // TypeScript's: where the Vue plugin it runs with is ("" none)
-	dir      string              // the folder of the program it runs
+	key        serviceKey
+	server     string // built-in program name, before PATH/managed resolution
+	service    *lsp.Service
+	cancel     context.CancelFunc
+	answered   bool                // it has said where a name leads: the project is read
+	noTokens   bool                // it does not serve tokens for ranges: stop asking
+	managed    *lspinstall.Install // Penne's own install it runs (nil: the user's or one on PATH)
+	pending    bool                // that install is an update trying its first start
+	beside     *languageService    // Vue's: the TypeScript server that answers with it (vueserver.go)
+	plugin     string              // TypeScript's: where the Vue plugin it runs with is ("" none)
+	dir        string              // the folder of the program it runs
+	serverSays                     // its work, messages and questions (serversays.go)
 }
 
 // serviceKey names a language service: the folder it is rooted at (the
@@ -310,9 +311,25 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 		}
 		s.syncLanguageText(svc, f)
 	}
+	s.tellMadeFile(shown)
 	s.languageTokensLater(fx)
 	s.awaitLanguage(fx)
 	s.inlayHintsLater(fx)
+}
+
+// tellMadeFile tells the servers of the file just made in Files once they
+// have its text: one may write its first lines (gopls the package clause).
+func (s *State) tellMadeFile(shown map[string]*openFile) {
+	if s.madeFile == "" {
+		return
+	}
+	for path := range shown {
+		if s.diskPath(path) == s.madeFile {
+			s.shared().did(lsp.FileOperation{Kind: lsp.FileCreated, FileMove: lsp.FileMove{To: s.madeFile}})
+			s.madeFile = ""
+			return
+		}
+	}
 }
 
 // stopGoneFolderServers ends the services of folders no longer in Files
@@ -403,6 +420,8 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 		s.languageDiagnostics(svc, e.Diagnostics)
 	case lsp.EventInlayHintsRefresh:
 		s.refreshInlayHints(svc)
+	case lsp.EventTokensRefresh:
+		s.refreshTokens(svc)
 	}
 }
 

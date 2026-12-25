@@ -280,6 +280,9 @@ func (t *semanticTokens) uncovered(first, end int) ([2]int, bool) {
 	return [2]int{}, false
 }
 
+// outdated has the tokens asked for again; they show until then.
+func (t *semanticTokens) outdated() { t.covered = nil }
+
 // merge shows tokens as the answer for lines [first, end) of version.
 func (t *semanticTokens) merge(tokens []lsp.Token, text buffer.Text, first, end int, version int32) {
 	if t.lines == nil {

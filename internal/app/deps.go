@@ -85,6 +85,7 @@ type deps struct {
 	findProgram        func(string) bool                        // a program is on PATH (the welcome's agents)
 	welcome            bool                                     // a first launch shows the welcome (tests: off)
 	formatBudget       time.Duration                            // how long a save waits for Format on save
+	importsBudget      time.Duration                            // how long a file that moves waits for the edits of its imports
 }
 
 // StateDir is where Penne keeps its session (restore) and shell
@@ -157,6 +158,7 @@ func defaultDeps() deps {
 		findProgram:        func(name string) bool { _, err := exec.LookPath(name); return err == nil },
 		welcome:            true,
 		formatBudget:       formatSaveBudget,
+		importsBudget:      importsBudget,
 	}
 }
 

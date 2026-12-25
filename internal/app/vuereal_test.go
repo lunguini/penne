@@ -217,7 +217,12 @@ func realShop(t *testing.T, files map[string]string) (*flatest.Driver[State], st
 			t.Fatal(err)
 		}
 	}
-	return launch(t, root, func(d *deps) {
+	return launch(t, root, withRealVue(try)), root
+}
+
+// withRealVue runs the real servers installed in try.
+func withRealVue(try string) testOption {
+	return func(d *deps) {
 		d.lspServer, d.lspFactory = builtinLanguageServer, lsp.StartProcess
 		d.lspFind = func(name string) (string, bool) {
 			if name == "node" {
@@ -227,7 +232,7 @@ func realShop(t *testing.T, files map[string]string) (*flatest.Driver[State], st
 			_, err := os.Stat(path)
 			return path, err == nil
 		}
-	}), root
+	}
 }
 
 // The names a component lacks are made by what the real servers say of them.
@@ -324,4 +329,59 @@ func TestVueRealModelRename(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A component and a script that move take their imports with them, in Vue
+// files and scripts alike, through the real servers; one Undo each brings
+// them back.
+func TestVueRealMoves(t *testing.T) {
+	d, root := realShop(t, nil)
+	s := d.State()
+	openAll(t, d, "src/App.vue") // a tab, saved as the others
+	for _, m := range []struct {
+		from, folder string
+		files        map[string]string
+	}{
+		{"src/components/ItemCard.vue", "src/components/cards", map[string]string{"src/App.vue": "@/components/cards/ItemCard.vue", "src/router/index.ts": "@/components/cards/ItemCard.vue"}},
+		{"src/stores/cart.ts", "src/stores/shop", map[string]string{"src/App.vue": "@/stores/shop/cart", "src/components/ItemCard.vue": "@/stores/shop/cart"}},
+	} {
+		before := map[string]string{}
+		for name := range m.files {
+			before[name] = readFile(t, root, name)
+		}
+		moveThrough(t, d, m.from, m.folder)
+		for name, want := range m.files {
+			if text := readFile(t, root, name); strings.Count(text, "'"+want+"'") != 1 {
+				t.Errorf("%s does not import %s once:\n%s", name, want, text)
+			}
+		}
+		t.Log(s.notice)
+		s.focus.Select(int(PaneTree))
+		d.Send(flatte.MenuEvent{ID: mUndo})
+		answerUndo(t, d, 0)
+		waitFor(t, d, "Undo", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "Undo") })
+		for name, want := range before {
+			if got := readFile(t, root, name); got != want {
+				t.Errorf("%s is not as it was:\n%s", name, got)
+			}
+		}
+	}
+}
+
+// moveThrough moves id to folder with Move to Folder…, applying all of what
+// the preview shows.
+func moveThrough(t *testing.T, d *flatest.Driver[State], id, folder string) {
+	t.Helper()
+	d.Send(flatte.MenuEvent{ID: actMovePath + actSep + id})
+	waitFor(t, d, "the folders", func(s *State) bool { return s.mover.open && s.mover.folders != nil })
+	typeText(d, folder)
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the preview", func(s *State) bool {
+		if s.notice != "" && s.fileOp == nil && s.renamePreview == nil {
+			t.Fatalf("no preview: %q", s.notice)
+		}
+		return s.renamePreview != nil
+	})
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the change", func(s *State) bool { return idle(s) && s.notice != "" })
 }

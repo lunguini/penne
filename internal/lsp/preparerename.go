@@ -35,7 +35,7 @@ type preparedRename struct {
 // PrepareRename asks what a rename at q.At would rename. An error a server
 // gives in words says why nothing can be.
 func (s *Service) PrepareRename(ctx context.Context, q PositionQuery) (RenameSpot, error) {
-	answers, _, err := together(ctx, s, func(ctx context.Context, s *Service) (RenameSpot, error) { return s.prepareRenameOne(ctx, q) })
+	answers, _, err := together(ctx, s, whole(s, func(ctx context.Context, s *Service) (RenameSpot, error) { return s.prepareRenameOne(ctx, q) }))
 	if err != nil {
 		return RenameSpot{}, err
 	}

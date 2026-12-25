@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -57,6 +58,10 @@ type treeOperation struct {
 	edit      *treeEdit
 	files     []*openFile
 	paths     []*pathOp
+	folder    string                    // made for it to go in, below root ("": it is there)
+	mend      *mending                  // a rename's or a move's imports (movefiles.go); nil: Undo's own
+	running   bool                      // it is being done on disk
+	done      func(s *State, err error) // hears of it at its end
 }
 
 // path is the item rel, below op's folder, on disk.
@@ -66,6 +71,7 @@ func (op *treeOperation) path(rel string) string {
 
 type treeOpResult struct {
 	files         []string // those renamed or trashed (filesUnder)
+	dir           bool     // a folder was
 	tree          workspace.Tree
 	created       string
 	movedFrom, to string
@@ -226,6 +232,9 @@ func (s *State) treeEditKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return false
 	}
 	if e.committing {
+		if k.Key == flatte.KeyEscape {
+			s.stopMove(fx)
+		}
 		return true
 	}
 	switch k.Key {
@@ -285,6 +294,10 @@ func (s *State) commitTreeEdit(outside bool, fx flatte.Effects[State]) bool {
 		}
 	}
 	e.committing = true
+	if e.kind == treeRename {
+		s.startMove(op, fx)
+		return true
+	}
 	s.runTreeOperation(op, fx)
 	return true
 }
@@ -491,7 +504,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 	if s.fileOp != nil && s.fileOp != op {
 		return
 	}
-	s.fileOp = op
+	s.fileOp, op.running = op, true
 	s.treeEpoch++
 	s.loading = map[string]bool{}
 	if op.kind == treeRename || op.kind == treeTrash {
@@ -520,17 +533,25 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			case treeCreateDir:
 				err = workspace.CreateDir(op.root, op.to)
 			case treeRename:
+				made := op.folder != "" && !isFolder(op.path(op.folder)) // one Files hides may be there
+				if made {
+					if err := workspace.CreateDir(op.root, op.folder); err != nil {
+						return result, err
+					}
+				}
 				from, to := op.path(op.from), op.path(op.to)
 				result.movedFrom = filepath.Join(realPath(filepath.Dir(from)), filepath.Base(from))
 				result.to = filepath.Join(realPath(filepath.Dir(to)), filepath.Base(to))
 				if err = workspace.Rename(op.root, op.from, op.to); err == nil {
-					result.files = filesUnder(to)
+					result.files, result.dir = filesUnder(to), isFolder(to)
 					moveKept(from, to)
+				} else if made {
+					_ = os.Remove(op.path(op.folder)) // made for nothing
 				}
 			case treeDuplicate:
 				result.created, err = workspace.DuplicateAvoiding(op.root, op.from, op.occupied)
 			case treeTrash:
-				result.files = filesUnder(op.path(op.from))
+				result.files, result.dir = filesUnder(op.path(op.from)), isFolder(op.path(op.from))
 				keepTrashed(store, storeRoot, op.path(op.from))
 				err = moveToTrash(op.root, op.from)
 			}
@@ -558,6 +579,9 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			if op.edit != nil && s.treeEdit == op.edit {
 				s.treeEdit = nil
 			}
+			if op.done != nil {
+				op.done(s, errors.New("another workspace is open"))
+			}
 			return
 		}
 		if err != nil {
@@ -570,15 +594,21 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 				s.notice = fileOperationNotice(op.kind, err)
 			}
 			s.reloadPendingDirs(fx)
+			if op.done != nil {
+				op.done(s, err)
+			}
 			return
 		}
+		move := &fileMove{from: op.path(op.from), to: op.path(op.to), realFrom: result.movedFrom, realTo: result.to, files: result.files}
 		if op.kind == treeRename {
-			s.moved(&fileMove{from: op.path(op.from), to: op.path(op.to), realFrom: result.movedFrom, realTo: result.to, files: result.files}, fx)
+			s.moved(move, fx)
+			s.shared().did(lsp.FileOperation{Kind: lsp.FileChanged, FileMove: op.fileMove(result.dir)})
 		}
 		if op.kind == treeTrash {
 			for _, rel := range result.files {
 				s.shared().wrote(filepath.Join(op.path(op.from), rel), lsp.FileDeleted)
 			}
+			s.shared().did(lsp.FileOperation{Kind: lsp.FileDeleted, FileMove: lsp.FileMove{From: op.path(op.from), Dir: result.dir}})
 			s.closeTrashed(op, fx)
 		}
 		if result.scanErr == nil {
@@ -598,10 +628,12 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		switch op.kind {
 		case treeCreateFile:
 			s.shared().wrote(op.path(op.to), lsp.FileCreated)
+			s.madeFile = op.path(op.to)
 			id := s.treePath(op.root, op.to)
 			s.reveal(id)
 			s.openTab(id, true, fx)
 		case treeCreateDir:
+			s.shared().did(lsp.FileOperation{Kind: lsp.FileCreated, FileMove: op.fileMove(true)})
 			if result.scanErr == nil {
 				id := s.treePath(op.root, op.to)
 				if e := findEntryPath(s.entries, id); e != nil && len(e.Children) == 0 {
@@ -619,6 +651,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			s.reveal(id)
 		case treeDuplicate:
 			s.shared().wrote(op.path(result.created), lsp.FileCreated)
+			s.madeFile = op.path(result.created)
 			id := s.treePath(op.root, result.created)
 			s.reveal(id)
 			s.openTab(id, true, fx)
@@ -630,7 +663,19 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		s.reloadPendingDirs(fx)
 		s.syncFileIndex(fx)
 		s.loadWanted(fx)
+		if op.kind == treeRename {
+			s.mendImports(op, move, fx)
+		}
+		if op.done != nil {
+			op.done(s, nil)
+		}
 	})
+}
+
+// isFolder reports a folder at path, not a link to one.
+func isFolder(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
 }
 
 func (s *State) reloadMovingFiles(op *treeOperation, fx flatte.Effects[State]) {

@@ -211,6 +211,8 @@ type State struct {
 	lastEditAt        int             // which of lastEdits was last gone to
 	prompt            prompt
 	renamePreview     *renamePreviewState
+	mover             movePicker // where to move a file (moveto.go)
+	madeFile          string     // a file just made in Files, which the servers hear of once it is open
 	docInfo           docInfo
 	columnDrag        columnDrag
 	steps             stepQueue // selection steps and statement moves waiting on their parse
@@ -272,6 +274,7 @@ type State struct {
 	commitMessages map[string]string       // whole commit messages read for blame's hover, by hash
 	histories      map[string]*historyList // history tabs, by key
 	output         *outputPage             // the failed commit's output, in its tab
+	serverLog      serverLog               // a language server's log, in its tab (serverlog.go)
 	removed        map[string]removedTree  // worktrees of sessions and lists whose folders are gone (trees.go)
 	lochist        localHistory            // the workspace's kept versions (localhistory.go)
 	merges         map[string]*mergeView   // merge views, by file

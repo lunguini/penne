@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
 	"github.com/lunguini/penne/internal/buffer"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Files the user makes, moves and removes in the editor. A server says
@@ -106,6 +107,19 @@ func filterOf(options protocol.FileOperationRegistrationOptions) (out opFilter) 
 		out = append(out, opFilter{{glob: glob, files: kind != protocol.FileOperationPatternKindFolder, dirs: kind != protocol.FileOperationPatternKindFile}}...)
 	}
 	return out
+}
+
+// Follows reports whether the running server has something to say about m;
+// known is false while none runs, or it is starting.
+func (s *Service) Follows(m FileMove) (follows, known bool) {
+	c, err := s.running()
+	switch {
+	case err != nil:
+		return false, false
+	case c.name == goplsName:
+		return m.Dir || filepath.Ext(m.From) == ".go" && filepath.Dir(m.From) != filepath.Dir(m.To), true
+	}
+	return c.willRename.match(m.From, m.Dir), true
 }
 
 // WillMove asks the server, before m, for the edits that keep what refers to
@@ -241,12 +255,9 @@ func firstError(errs []error) error {
 
 // inModule is dir from the folder top, "" for top itself, with slashes.
 func inModule(top, dir string) (string, bool) {
-	rel, err := filepath.Rel(top, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
+	rel, ok := workspace.Within(top, dir)
 	if rel == "." {
-		return "", true
+		rel = ""
 	}
-	return filepath.ToSlash(rel), true
+	return filepath.ToSlash(rel), ok
 }

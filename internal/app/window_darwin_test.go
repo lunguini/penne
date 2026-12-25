@@ -191,6 +191,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		"find-window":              {"dark"},
 		"find-window-narrow":       {"light"},
 		"main-imported-theme":      {"light"},
+		"move-preview":             {"dark"},
+		"move-to":                  {"light"},
 		"pull-diff":                {"dark"},
 		"pull-review":              {"light"},
 		"rename-preview":           {"light"},
@@ -1078,6 +1080,24 @@ func designSurfaces() []designSurface {
 			s.currentFile().doc.Select(buffer.Pos{Line: 2, Col: 1}, buffer.Pos{Line: 2, Col: 7})
 			s.openSurroundWith(flatte.Effects[State]{})
 			return s
+		}},
+		{"move-preview", func(t *testing.T) *State { // no file open; a server at work, and asking
+			d, _, _ := openWeb(t)
+			s := d.State()
+			typeRename(t, d, "src/cart.ts", "basket.ts")
+			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil })
+			svc := s.servicesHere()[0]
+			svc.busy, svc.works = true, []lsp.Progress{{Title: "Indexing", Percent: 40}}
+			svc.questions = []lsp.ServerMessage{{Text: "Reload the workspace?", Actions: []string{"Reload", "Later"}, Choose: func(string) {}}}
+			return s
+		}},
+		{"move-to", func(t *testing.T) *State {
+			d, _, _ := openWeb(t)
+			openAll(t, d, "src/main.ts")
+			d.Send(flatte.MenuEvent{ID: actMovePath + actSep + "src/cart.ts"})
+			waitFor(t, d, "the folders", func(s *State) bool { return s.mover.open && s.mover.folders != nil })
+			typeText(d, "src/p")
+			return d.State()
 		}},
 		{"rename-preview", func(t *testing.T) *State {
 			root := restoreRoot(t, map[string]string{"src/main.go": "package main\nfunc f() {\n\twork()\n}\n", "other/other.go": "package main\nfunc g() { work() }\n"})

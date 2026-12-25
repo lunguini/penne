@@ -37,6 +37,7 @@ const (
 	overlayOpinion       // asking another agent to check a review (opinion.go)
 	overlayPeek          // a change marker's popover (changepeek.go)
 	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
+	overlayMover         // the folder a file goes to (moveto.go)
 	overlayWorkList      // a window's workspaces, its tabs too many to show (worktablist.go)
 )
 
@@ -241,6 +242,16 @@ func init() {
 			key:   every((*State).languageKey),
 			mouse: (*State).languageMouse,
 			view:  anchored(idLanguageAnchor, pickerWidth, (*State).languagePanel),
+		},
+		{
+			kind:  overlayMover,
+			own:   []string{mMoveFile},
+			open:  func(s *State) bool { return s.mover.open },
+			close: (*State).closeMover,
+			field: func(s *State) (string, *flatui.TextField) { return idMoverQuery, &s.mover.query },
+			key:   every((*State).moverKey),
+			mouse: (*State).moverMouse,
+			view:  anchored(idMoverAnchor, pickerWidth, (*State).moverPanel),
 		},
 		{
 			kind:  overlayIndent,

@@ -247,7 +247,7 @@ func Menus(s *State) []flatte.Menu {
 	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
-			item(mNewFile), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
+			item(mNewFile), s.moveFileItem(), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
 			sep, item(mNewWorkspace), item(mOpenWorkspace), item(mSwitchWorkspace), saveWorkspaceAs, renameWorkspace,
 			item(mAddFolder), removeFolder,
 			sep, save, saveAll,
@@ -284,7 +284,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mNewTerm),
 			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev, sep,
 		}, s.commandItems()...),
-		menuHelpPrefix: {item(mReportIssue)},
+		menuHelpPrefix: {item(mReportIssue), sep, s.serverLogItem(), s.serverAnswerItem()},
 	}
 	if s.shell != nil { // a window tab needs windows
 		items[menuFilePrefix] = slices.Insert(items[menuFilePrefix], 0, item(mNewTab), sep)
@@ -427,6 +427,9 @@ func (s *State) canEditMenu(id string) bool {
 	if mv := s.shownMerge(); mv != nil && s.focused() == PaneEditor && (id == mUndo || id == mRedo) {
 		return mv.canStepBack(id == mRedo)
 	}
+	if s.focused() == PaneTree && (id == mUndo || id == mRedo) {
+		return s.fileOp == nil && s.lastMove(id == mRedo) != nil
+	}
 	if s.focused() != PaneEditor || !s.currentFile().ready() {
 		return false
 	}
@@ -471,6 +474,10 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if id == mCopy && s.focused() == PaneTerminal {
 		tm := s.terms.current()
 		fx.SetClipboard(tm.screen.SpanText(tm.sel))
+		return
+	}
+	if s.focused() == PaneTree && (id == mUndo || id == mRedo) {
+		s.askStep(s.lastMove(id == mRedo), id == mRedo, nil, fx)
 		return
 	}
 	if id == mUndo && s.reviewSession() != "" {
@@ -622,6 +629,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.openQuick()
 		}
+	case mServerLog:
+		s.openLogHere(fx)
+	case mServerAnswer:
+		s.answerServer(fx)
 	case mReportIssue:
 		s.reportIssue(fx)
 	case mOpenAsProject:
@@ -869,6 +880,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.expandTree(fx)
 	case mSelectOpened:
 		s.selectOpened(fx)
+	case mMoveFile:
+		s.openMover(s.filesTree().CursorID(), fx)
 	case mTrashFile:
 		s.confirmTreeTrash(s.filesTree().CursorID(), fx)
 	case mToggleFiles, mToggleAgents, mSearchPane, mToggleProblems, mCommit, mToggleOutline, mToggleTerm, mGitLog:

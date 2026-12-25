@@ -70,7 +70,7 @@ func together[T any](ctx context.Context, s *Service, ask func(context.Context, 
 			answers = append(answers, got[i])
 		case slices.ContainsFunc(unsupported, func(u error) bool { return errors.Is(e, u) }):
 			none = e
-		case errors.Is(e, ErrStopped), errors.As(e, &said):
+		case errors.Is(e, ErrStopped), errors.Is(e, ErrNotRenamed), errors.As(e, &said):
 			refused = e
 		default:
 			return nil, nil, e

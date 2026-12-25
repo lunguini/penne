@@ -143,6 +143,7 @@ const (
 	mFinishWaiting        = "file.finishWaiting" // a tab the penne command waits for (command.go)
 	mNewFile              = "file.newFile"
 	mRenameFile           = "file.rename"
+	mMoveFile             = "file.move"
 	mTrashFile            = "file.trash"
 	mSplit                = "view.split"
 	mSplitDown            = "view.splitDown"
@@ -204,6 +205,8 @@ const (
 	mCommitOutput         = "git.commitOutput"
 	mQuit                 = "app.quit"
 	mReportIssue          = "help.reportIssue"
+	mServerLog            = "help.serverLog"
+	mServerAnswer         = "help.serverAnswer"
 	mPane1                = "view.pane1"
 	mPane2                = "view.pane2"
 	mPane3                = "view.pane3"
@@ -276,6 +279,7 @@ var commands = []command{
 	// focused: their chords may be the editor's (⇧F6, ⌘⌫).
 	{id: mNewFile, label: "New File…", keys: []string{"cmd+n", "ctrl+n"}, scope: inFiles},
 	{id: mRenameFile, label: "Rename…", keys: []string{"f2"}, scope: inFiles},
+	{id: mMoveFile, label: "Move to Folder…", scope: inFiles, also: "imports refactor"},
 	{id: mTrashFile, label: treeTrashLabel(), keys: []string{"cmd+backspace", "ctrl+backspace"}, scope: inFiles, terminal: "alt+backspace"},
 	// As Fold All and Unfold All in the editor: the pane with the keyboard
 	// folds. (⌘- and ⌘= zoom the text in every keymap.)
@@ -486,6 +490,8 @@ var commands = []command{
 	{id: mSelectOutput, label: "Select Command Output", scope: inTerminal},
 	{id: mCopyOutput, label: "Copy Command Output", scope: inTerminal},
 	{id: mReportIssue, label: "Report an Issue…"},
+	{id: mServerLog, label: "Language Server Log", also: "lsp output messages"},
+	{id: mServerAnswer, label: "Answer Language Server…", also: "lsp question message"},
 }
 
 // keyTable is every default chord, parsed: a chord that does not parse is
@@ -633,6 +639,7 @@ var presets = []preset{
 		mParameterInfo:        {"cmd+p", "alt+p"},
 		mSelectOpened:         {"alt+f1"},   // Select In…
 		mRenameFile:           {"shift+f6"}, // F2 is Next Problem there
+		mMoveFile:             {"f6"},
 		mSurround:             {"alt+cmd+t"},
 		mInline:               {"alt+cmd+n", "ctrl+alt+n"},
 		mMoveRefactor:         {"f6"},

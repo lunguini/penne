@@ -25,6 +25,7 @@ const (
 	idRenamePreview       = "rename.preview"
 	idRenamePreviewApply  = "rename.preview.apply"
 	idRenamePreviewCancel = "rename.preview.cancel"
+	idRenamePreviewLeave  = "rename.preview.leave" // move the file, and leave the imports
 	idRenamePreviewVue    = "rename.preview.vue"
 	idRenamePreviewAlso   = "rename.preview.also"
 	idRenameAlsoCheck     = "rename.preview.also.check"
@@ -40,6 +41,7 @@ const (
 
 type renamePreviewState struct {
 	open          bool
+	moving        *treeOperation // it is of a file that moves, with these changes (movefiles.go)
 	root          string
 	pane          int
 	origin        *openFile
@@ -123,53 +125,20 @@ func (s *State) prepareRenamePreview(out renamed, asked editBase, oldName, newNa
 	s.closeDocInfo()
 	s.closeOverlay()
 	root, pane := s.rootAbs(), s.pane
-	inputs := make([]renamePreviewInput, 0, len(edit.Files))
-	for _, file := range edit.Files {
-		path := s.uriPath(file.URI)
-		if open := s.files[path]; open != nil {
-			if !open.ready() {
-				s.notice = "Rename preview could not read " + s.tabName(path)
-				return
-			}
-			inputs = append(inputs, renamePreviewInput{edit: file, path: path, open: open, version: open.doc.Version(), text: open.doc.Text()})
-			continue
-		}
-		inputs = append(inputs, renamePreviewInput{edit: file, path: path, disk: onDisk(s.root, path)})
+	inputs, unread := s.editInputs(edit, origin.path)
+	if unread != "" {
+		s.notice = "Rename preview could not read " + unread
+		return
 	}
-	// The file in front first, then by path: a server names them in any order.
-	slices.SortStableFunc(inputs, func(a, b renamePreviewInput) int {
-		if mine, other := a.path == origin.path, b.path == origin.path; mine != other {
-			if mine {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.path, b.path)
-	})
 	flatte.Latest(fx, "edit.rename.preview", func(ctx context.Context) ([]renamePreviewRead, error) {
-		reads := make([]renamePreviewRead, len(inputs))
-		for i, input := range inputs {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			reads[i].file = renamePreviewFile{edit: input.edit, path: input.path, open: input.open, version: input.version}
-			if input.open != nil {
-				reads[i].text = input.text
-			} else {
-				file, err := workspace.ReadPath(input.disk)
-				if err != nil {
-					return nil, err
-				}
-				reads[i].text = textOf(file)
-				reads[i].file.disk, reads[i].diskVersion, reads[i].diskTarget = true, file.Version, file.Target
-			}
-			reads[i].file.occurrences = renameOccurrences(reads[i].text, input.edit.Edits)
+		reads, err := readEdits(ctx, inputs)
+		for i := range reads {
 			for j := range reads[i].file.occurrences {
 				o := &reads[i].file.occurrences[j]
-				o.also = out.methods.added[input.edit.URI][o.edit.Range]
+				o.also = out.methods.added[inputs[i].edit.URI][o.edit.Range]
 			}
 		}
-		return reads, nil
+		return reads, err
 	}, func(s *State, reads []renamePreviewRead, err error) {
 		if s.rootAbs() != root || s.pane != pane || s.files[origin.path] != origin || origin.doc.Version() != version {
 			return
@@ -178,35 +147,135 @@ func (s *State) prepareRenamePreview(out renamed, asked editBase, oldName, newNa
 			s.notice = "Could not prepare rename preview: " + err.Error()
 			return
 		}
-		files := make([]renamePreviewFile, len(reads))
-		var rows []renamePreviewRow
-		if len(out.methods.also) > 0 {
-			rows = append(rows, renamePreviewRow{file: -1, occurrence: -1})
-		}
-		for i, read := range reads {
-			file := read.file
-			file.diskVersion, file.diskTarget = read.diskVersion, read.diskTarget
-			if file.open != nil {
-				if s.files[file.path] != file.open || file.open.doc.Version() != file.version {
-					s.notice = "Rename preview is stale: " + s.tabName(file.path) + " changed"
-					return
-				}
-			} else if s.files[file.path] != nil {
-				s.notice = "Rename preview is stale: " + s.tabName(file.path) + " opened"
-				return
-			}
-			files[i] = file
-			rows = append(rows, renamePreviewRow{file: i, occurrence: -1})
-			for j := range file.occurrences {
-				rows = append(rows, renamePreviewRow{file: i, occurrence: j})
-			}
+		files, stale := s.editsRead(reads)
+		if stale != "" {
+			s.notice = "Rename preview is stale: " + stale
+			return
 		}
 		s.renamePreview = &renamePreviewState{
 			open: true, root: root, pane: pane, origin: origin, originVersion: version, writes: asked.writes,
-			oldName: oldName, newName: newName, files: files, rows: rows, unseen: out.unseen,
+			oldName: oldName, newName: newName, files: files, rows: previewRows(files, len(out.methods.also) > 0), unseen: out.unseen,
 			also: out.methods.also, outside: out.methods.outside,
 		}
 	})
+}
+
+// editInputs is what readEdits needs of edit's files, the one at first
+// first, then by path (a server names them in any order); unread is one that
+// is open and not loaded.
+func (s *State) editInputs(edit lsp.WorkspaceEdit, first string) (inputs []renamePreviewInput, unread string) {
+	for _, file := range edit.Files {
+		path := s.uriPath(file.URI)
+		if open := s.files[path]; open != nil {
+			if !open.ready() {
+				return nil, s.tabName(path)
+			}
+			inputs = append(inputs, renamePreviewInput{edit: file, path: path, open: open, version: open.doc.Version(), text: open.doc.Text()})
+			continue
+		}
+		inputs = append(inputs, renamePreviewInput{edit: file, path: path, disk: onDisk(s.root, path)})
+	}
+	slices.SortStableFunc(inputs, func(a, b renamePreviewInput) int {
+		if mine, other := a.path == first, b.path == first; mine != other {
+			if mine {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.path, b.path)
+	})
+	return inputs, ""
+}
+
+// readEdits reads the texts the edits are for and finds each change in them.
+// It runs off the loop.
+func readEdits(ctx context.Context, inputs []renamePreviewInput) ([]renamePreviewRead, error) {
+	reads := make([]renamePreviewRead, len(inputs))
+	for i, input := range inputs {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		reads[i].file = renamePreviewFile{edit: input.edit, path: input.path, open: input.open, version: input.version}
+		if input.open != nil {
+			reads[i].text = input.text
+		} else {
+			file, err := workspace.ReadPath(input.disk)
+			if err != nil {
+				return nil, err
+			}
+			reads[i].text = textOf(file)
+			reads[i].file.disk, reads[i].diskVersion, reads[i].diskTarget = true, file.Version, file.Target
+		}
+		reads[i].file.occurrences = renameOccurrences(reads[i].text, input.edit.Edits)
+	}
+	return reads, nil
+}
+
+// editsRead is the files read, unless one is not as it was then (stale says
+// which).
+func (s *State) editsRead(reads []renamePreviewRead) (files []renamePreviewFile, stale string) {
+	files = make([]renamePreviewFile, len(reads))
+	for i, read := range reads {
+		file := read.file
+		file.diskVersion, file.diskTarget = read.diskVersion, read.diskTarget
+		if stale := s.editStaleSince(file); stale != "" {
+			return nil, stale
+		}
+		files[i] = file
+	}
+	return files, ""
+}
+
+// editStaleSince says that file is not as it was read ("": it is, as far as
+// the editor knows).
+func (s *State) editStaleSince(file renamePreviewFile) string {
+	switch {
+	case file.open == nil && s.files[file.path] != nil:
+		return s.tabName(file.path) + " opened"
+	case file.open != nil && (s.files[file.path] != file.open || file.open.doc.Version() != file.version):
+		return s.tabName(file.path) + " changed"
+	}
+	return ""
+}
+
+// previewRows are the rows of files, each under its own; also: the row of
+// what goes along is first.
+func previewRows(files []renamePreviewFile, also bool) (rows []renamePreviewRow) {
+	if also {
+		rows = append(rows, renamePreviewRow{file: -1, occurrence: -1})
+	}
+	for i, file := range files {
+		rows = append(rows, renamePreviewRow{file: i, occurrence: -1})
+		for j := range file.occurrences {
+			rows = append(rows, renamePreviewRow{file: i, occurrence: j})
+		}
+	}
+	return rows
+}
+
+// chosen is the edit of the changes that are ticked, and what each file is
+// expected to be when it is made.
+func (p *renamePreviewState) chosen() (edit lsp.WorkspaceEdit, targets map[string]editExpectation) {
+	targets = make(map[string]editExpectation, len(p.files))
+	for _, file := range p.files {
+		if file.open != nil {
+			targets[file.path] = editExpectation{open: file.open, version: file.version}
+		} else {
+			targets[file.path] = editExpectation{disk: true, diskVersion: file.diskVersion, diskTarget: file.diskTarget}
+		}
+		var edits []lsp.TextEdit
+		for _, occurrence := range file.occurrences {
+			if occurrence.included {
+				edits = append(edits, occurrence.edit)
+			}
+		}
+		if len(edits) > 0 {
+			next := file.edit
+			next.Edits = edits
+			edit.Files = append(edit.Files, next)
+		}
+	}
+	return edit, targets
 }
 
 func renameOccurrences(text buffer.Text, edits []lsp.TextEdit) []renamePreviewOccurrence {
@@ -264,9 +333,13 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	}
 	total := layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary},
 		Text: fmt.Sprintf("%d change%s in %d file%s", n, plural(n), len(p.files), plural(len(p.files)))}
+	verb := "Rename"
+	if p.moving != nil {
+		verb = p.moving.verb()
+	}
 	header := []layout.Node{
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: []layout.Run{
-			{Text: "Rename", Style: layout.TextStyle{Role: layout.TextStrong}},
+			{Text: verb, Style: layout.TextStyle{Role: layout.TextStrong}},
 			{Text: " "},
 			{Text: p.oldName, Style: layout.TextStyle{Role: layout.TextCode}},
 			{Text: " → ", Style: layout.TextStyle{Role: layout.TextSubtle}},
@@ -276,6 +349,9 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true},
 	}
 	footer, notes := "↵ Apply · Esc Cancel · Space Toggle", []layout.Node{total}
+	if p.moving != nil {
+		notes = append(notes, kit.ListRow{ID: idRenamePreviewLeave, Title: verb + " and leave the imports", Meta: applyKeys(s.inWindow()), Active: true, Plain: true}.Layout())
+	}
 	if len(p.outside) > 0 {
 		note := total
 		note.Text, note.Truncate = "Outside the project, "+sentenceList(p.outside, 2)+" "+pluralWord(len(p.outside), "keeps its name", "keep their names"), true
@@ -345,6 +421,8 @@ func (s *State) renamePreviewKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.closeRenamePreview()
 	case k.Key == flatte.KeyEnter && k.Mod == 0:
 		s.applyRenamePreview(fx)
+	case p.moving != nil && s.applies(k):
+		s.leaveImports(fx)
 	case p.unseen > 0 && s.applies(k):
 		s.findUnrenamed(fx)
 	case k.Key == flatte.KeyUp && k.Mod == 0:
@@ -378,6 +456,9 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 	switch m.Target {
 	case idRenamePreviewApply:
 		s.applyRenamePreview(fx)
+		return true
+	case idRenamePreviewLeave:
+		s.leaveImports(fx)
 		return true
 	case idRenamePreviewCancel:
 		s.closeRenamePreview()
@@ -478,41 +559,25 @@ func (s *State) applyRenamePreview(fx flatte.Effects[State]) {
 	if p == nil || !p.open {
 		return
 	}
+	if p.moving != nil {
+		s.closeRenamePreview()
+		s.applyMove(p, fx)
+		return
+	}
 	if s.rootAbs() != p.root || s.pane != p.pane || s.files[p.origin.path] != p.origin || p.origin.doc.Version() != p.originVersion {
 		s.closeRenamePreview()
 		s.notice = "Rename preview is stale"
 		return
 	}
-	edit := lsp.WorkspaceEdit{}
-	base := editBase{file: p.origin, version: p.originVersion, writes: p.writes, targets: make(map[string]editExpectation, len(p.files)), label: "Rename " + p.oldName + " → " + p.newName}
 	for _, file := range p.files {
-		if file.open != nil {
-			if s.files[file.path] != file.open || file.open.doc.Version() != file.version {
-				s.closeRenamePreview()
-				s.notice = "Rename preview is stale: " + s.tabName(file.path) + " changed"
-				return
-			}
-			base.targets[file.path] = editExpectation{open: file.open, version: file.version}
-		} else {
-			if s.files[file.path] != nil {
-				s.closeRenamePreview()
-				s.notice = "Rename preview is stale: " + s.tabName(file.path) + " opened"
-				return
-			}
-			base.targets[file.path] = editExpectation{disk: true, diskVersion: file.diskVersion, diskTarget: file.diskTarget}
-		}
-		var edits []lsp.TextEdit
-		for _, occurrence := range file.occurrences {
-			if occurrence.included {
-				edits = append(edits, occurrence.edit)
-			}
-		}
-		if len(edits) > 0 {
-			next := file.edit
-			next.Edits = edits
-			edit.Files = append(edit.Files, next)
+		if stale := s.editStaleSince(file); stale != "" {
+			s.closeRenamePreview()
+			s.notice = "Rename preview is stale: " + stale
+			return
 		}
 	}
+	edit, targets := p.chosen()
+	base := editBase{file: p.origin, version: p.originVersion, writes: p.writes, targets: targets, label: "Rename " + p.oldName + " → " + p.newName}
 	s.closeRenamePreview()
 	if len(edit.Files) == 0 {
 		s.notice = "No rename changes selected"

@@ -1,6 +1,10 @@
 package app
 
-import "github.com/lunguini/penne/internal/lsp"
+import (
+	"cmp"
+
+	"github.com/lunguini/penne/internal/lsp"
+)
 
 // Three things happen to the user's files, and each has one place that
 // tells all that must know:
@@ -27,6 +31,21 @@ func (h *hub) wrote(disk string, kind lsp.FileChangeKind) {
 			if !told[svc] && pathWithin(key.root, disk) && !h.servedOn(disk, key) {
 				told[svc] = true
 				svc.service.FilesChanged([]lsp.FileChange{{Path: disk, Kind: kind}})
+			}
+		}
+	}
+}
+
+// did tells the language servers of what the user did to a file or folder in
+// Files, those that asked to hear of it.
+func (h *hub) did(op lsp.FileOperation) {
+	at := cmp.Or(op.To, op.From)
+	told := map[*languageService]bool{}
+	for _, w := range h.each() {
+		for key, svc := range w.s.servers.services {
+			if !told[svc] && pathWithin(key.root, at) {
+				told[svc] = true
+				svc.service.FilesDone(op)
 			}
 		}
 	}

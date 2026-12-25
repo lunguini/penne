@@ -601,6 +601,9 @@ func (s *State) installActions(name string) []layout.Node {
 
 // serverStatusClick is a press on the status bar's Retry or Download Java.
 func (s *State) serverStatusClick(target string, fx flatte.Effects[State]) bool {
+	if s.serverSaysClick(target, fx) {
+		return true
+	}
 	if name, ok := strings.CutPrefix(target, idServerRetry); ok {
 		s.retryServer(name, fx)
 		return true
@@ -668,6 +671,9 @@ func (s *State) serverSettings() []settingDef {
 	}
 	for _, name := range builtinServerNames() {
 		about, actions := s.serverRow(name)
+		if svc := s.runningServer(name); svc != nil {
+			about, actions = about+svc.doing(), append(actions, "Log")
+		}
 		var buttons []layout.Node
 		for _, a := range actions {
 			buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyServer + ":" + name + ":" + strings.ToLower(a)}, Label: a})
@@ -790,5 +796,9 @@ func (s *State) serverAction(option string, fx flatte.Effects[State]) {
 		s.removeServer(name, fx)
 	case "java":
 		s.installJava(fx)
+	case "log":
+		if svc := s.runningServer(name); svc != nil {
+			s.openServerLog(svc, fx)
+		}
 	}
 }

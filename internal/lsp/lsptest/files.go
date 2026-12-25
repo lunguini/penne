@@ -105,5 +105,5 @@ func (s *Server) Progress(ctx context.Context, token, kind, title, message strin
 	s.mu.Lock()
 	conn := s.sessions[len(s.sessions)-1].conn
 	s.mu.Unlock()
-	return conn.Notify(ctx, protocol.MethodProgress, jsonrpc2.RawMessage(mustMarshal(map[string]any{"token": token, "value": value})))
+	return conn.Notify(ctx, protocol.MethodProgress, mustMarshal(map[string]any{"token": token, "value": value}))
 }

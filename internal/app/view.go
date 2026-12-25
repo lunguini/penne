@@ -318,6 +318,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	}
 	installs, failed := s.installNews()
 	news = append(news, installs...)
+	news = append(news, s.serverNews()...)
 	news = append(news, s.gitNews()...)
 	var caret []layout.Run
 	if f := s.currentFile(); f.ready() {
@@ -332,7 +333,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		news = append(news, s.problemsRuns(f)...)
 	}
 	if g {
-		return s.windowStatus(caret, news, s.installActions(failed), frameW)
+		return s.windowStatus(caret, news, append(s.installActions(failed), s.serverAnswers()...), frameW)
 	}
 	left := statusRuns(append([][]layout.Run{caret}, news...))
 	hints := []string{s.chord(mGoToFile) + " go to file"}
@@ -352,7 +353,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	for _, r := range left {
 		room -= ansi.StringWidth(r.Text)
 	}
-	actions := s.installActions(failed)
+	actions := append(s.installActions(failed), s.serverAnswers()...)
 	for _, a := range actions {
 		if b, ok := a.(layout.Button); ok {
 			room -= ansi.StringWidth(b.Label) + 2

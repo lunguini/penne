@@ -331,6 +331,7 @@ const (
 	actNewFile          = "tree.newFile"
 	actNewDir           = "tree.newFolder"
 	actRenamePath       = "tree.rename"
+	actMovePath         = "tree.move"
 	actDuplicatePath    = "tree.duplicate"
 	actTrashPath        = "tree.trash"
 	actTermLink         = "terminal.openLink"
@@ -439,7 +440,7 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 			}
 			return append(append(items, menuSep), s.placeMenu("", abs)...)
 		}
-		items = append(items, action(actRenamePath, id, "Rename…"), action(actLogHistory, s.copyPath(id), "Show History"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, localHistoryPathItem(id), s.sendMenu(sendFromTree+id), menuSep)
+		items = append(items, action(actRenamePath, id, "Rename…"), action(actMovePath, id, "Move to Folder…"), action(actLogHistory, s.copyPath(id), "Show History"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, localHistoryPathItem(id), s.sendMenu(sendFromTree+id), menuSep)
 		return append(items, s.fileMenu(id)...)
 	}
 	if p, ok := s.treePair(); ok && (id == p.first || id == p.second) {
@@ -447,7 +448,7 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 	}
 	side := action(actOpenSide, id, "Open to the Side")
 	side.Disabled = s.filePaneCount() >= maxPanes
-	items := append(treeCreateItems(id), action(actRenamePath, id, "Rename…"), action(actDuplicatePath, id, "Duplicate"), action(actTrashPath, id, treeTrashLabel()), menuSep)
+	items := append(treeCreateItems(id), action(actRenamePath, id, "Rename…"), action(actMovePath, id, "Move to Folder…"), action(actDuplicatePath, id, "Duplicate"), action(actTrashPath, id, treeTrashLabel()), menuSep)
 	items = append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes")), compareItems(id)...)
 	return append(append(items, localHistoryPathItem(id), menuSep, s.sendMenu(sendFromTree+id), menuSep), s.fileMenu(id)...)
 }
@@ -688,6 +689,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.beginTreeEdit(treeCreateDir, arg)
 	case actRenamePath:
 		s.beginTreeRename(arg)
+	case actMovePath:
+		s.openMover(arg, fx)
 	case actDuplicatePath:
 		s.startTreeDuplicate(arg, fx)
 	case actTrashPath:

@@ -38,7 +38,8 @@ import (
 type changeSet struct {
 	name    string // "Rename Total → Sum"
 	files   []*changedFile
-	journal string // where it was found cut short ("": it was not)
+	move    *movedPath // a file or folder it moved too (movefiles.go)
+	journal string     // where it was found cut short ("": it was not)
 }
 
 // changedFile is one file of a changeSet: its text on both sides.
@@ -856,6 +857,13 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 	if set == nil {
 		return false
 	}
+	s.askStep(set, redo, f, fx)
+	return true
+}
+
+// askStep is stepWholeChange for set, f being the file it was asked in (nil:
+// in Files). A move with no other change is taken back at once.
+func (s *State) askStep(set *changeSet, redo bool, f *openFile, fx flatte.Effects[State]) {
 	verb, root := "Undo", s.root
 	if redo {
 		verb = "Redo"
@@ -867,9 +875,13 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 				return
 			}
 			p := s.planChange(set, redo, stale, fx)
+			if len(p.steps) == 0 && set.move != nil && set.move.undone == redo {
+				s.runChange(verb+" "+set.name, set, redo, p, fx, func(bool) {})
+				return
+			}
 			if len(p.steps) == 0 {
 				s.notice = "Nothing to " + strings.ToLower(verb) + ": " + staleWords(p.stale)
-				if f.stale() && !f.disk.ver.Gone {
+				if f != nil && f.stale() && !f.disk.ver.Gone {
 					s.notice = baseName(f.path) + " changed on disk: choose a version first"
 				}
 				return
@@ -888,16 +900,41 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 				Message: message, Buttons: []string{verb, "Cancel"},
 			}, func(s *State, button int, err error) {
 				if err == nil && button == 0 && s.root == root {
-					s.runChange(verb+" "+set.name, s.planChange(set, redo, stale, fx), fx, func(bool) {})
+					s.runChange(verb+" "+set.name, set, redo, s.planChange(set, redo, stale, fx), fx, func(bool) {})
 				}
 			})
 		})
-	return true
 }
 
-// runChange makes p, a step over a whole changeSet, and says what it did;
-// done hears whether it was, or there was nothing to do.
-func (s *State) runChange(name string, p changePlan, fx flatte.Effects[State], done func(ok bool)) {
+// runChange makes p, a step over all of set, and says what it did; done
+// hears whether it was, or there was nothing to do. What set moved is moved
+// once the texts are right: they are the same under either name.
+func (s *State) runChange(name string, set *changeSet, redo bool, p changePlan, fx flatte.Effects[State], done func(ok bool)) {
+	if set.move != nil && set.move.undone == redo {
+		texts := done
+		done = func(ok bool) {
+			if !ok {
+				texts(false)
+				return
+			}
+			said := s.notice
+			s.moveBack(set, fx, func(s *State, reason string) {
+				switch {
+				case reason != "":
+					s.notice = name + " left " + filepath.Base(set.move.now()) + " where it is: " + reason
+				case len(p.steps) == 0:
+					s.notice = name
+				default:
+					s.notice = said
+				}
+				texts(reason == "")
+			})
+		}
+		if len(p.steps) == 0 {
+			done(true)
+			return
+		}
+	}
 	if len(p.steps) == 0 {
 		s.notice = name + " was not done: " + staleWords(p.stale)
 		done(true)
@@ -1120,7 +1157,7 @@ func (s *State) takeBack(set *changeSet, fx flatte.Effects[State], done func(ok 
 	flatte.Go(fx, "change.look", func(context.Context) ([]string, error) { return staleOnDisk(steps), nil },
 		func(s *State, stale []string, _ error) {
 			if s.root == root {
-				s.runChange("Undo "+set.name, s.planChange(set, false, stale, fx), fx, done)
+				s.runChange("Undo "+set.name, set, false, s.planChange(set, false, stale, fx), fx, done)
 			}
 		})
 }

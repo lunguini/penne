@@ -83,6 +83,9 @@ func pathFollowers() []pathFollower {
 				for _, c := range set.files {
 					c.disk = m.disk(c.disk)
 				}
+				if set.move != nil {
+					set.move.follow(m)
+				}
 			}
 		}},
 		{name: "read-only files agreed to", hub: func(h *hub, m *fileMove) { h.readOnlyOK = moveKeys(h.readOnlyOK, m.disk) }},
