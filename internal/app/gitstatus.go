@@ -77,8 +77,9 @@ func (s *State) loadGitStatus(fx flatte.Effects[State], dirs ...string) {
 // readGitStatus reads, off the loop, each working tree's changed files and
 // keeps their states by tree ID, folders taking the strongest inside; for the
 // user (asked) or for nobody in particular; of those holding within (files or
-// folders) alone, when given. The Commit pane's listing, when it shows, comes
-// from the same git process.
+// folders) alone, when given. A tree whose read fails keeps what the last one
+// found, and one that is gone keeps nothing. The Commit pane's listing, when
+// it shows, comes from the same git process.
 func (s *State) readGitStatus(asked bool, within []string, fx flatte.Effects[State]) {
 	if s.noFolder {
 		return
@@ -111,7 +112,8 @@ func (s *State) readGitStatus(asked bool, within []string, fx flatte.Effects[Sta
 				ctx = vcs.Background(ctx)
 			}
 			out := status{files: map[string]vcs.FileState{}, trees: map[string]map[string]vcs.FileState{}, branches: map[string]string{}, covers: true}
-			seen := map[string]bool{}
+			maps.Copy(out.trees, last)
+			seen, here := map[string]bool{}, map[string]bool{} // read already; still among the folders
 			workTop := ""
 			if workDir != "" {
 				workTop, _ = vcs.Top(ctx, workDir) // none: loadWork says so
@@ -129,14 +131,14 @@ func (s *State) readGitStatus(asked bool, within []string, fx flatte.Effects[Sta
 				}
 			}
 			keep := func(top string, files map[string]vcs.FileState) {
-				seen[top], out.trees[top] = true, files
-				maps.Copy(out.files, files)
+				seen[top], here[top], out.trees[top] = true, true, files
 			}
 			for i, dir := range dirs {
 				at, _ := vcs.Top(ctx, dir) // none: no repository, which the read says
 				if seen[at] {
 					continue
 				}
+				here[at] = at != "" // a read that fails keeps what the last one found
 				if files, known := last[at]; known && len(within) > 0 && !again[at] {
 					keep(at, files)
 					continue
@@ -153,9 +155,20 @@ func (s *State) readGitStatus(asked bool, within []string, fx flatte.Effects[Sta
 					out.covers = false
 				}
 				if err != nil || seen[top] {
-					continue // not in a repository, or read already
+					continue // not in a repository, read already, or failed: the last read stands
+				}
+				if top == "" {
+					top = at // a read that names no tree is its folder's
 				}
 				keep(top, files)
+			}
+			for top := range out.trees {
+				if !here[top] {
+					delete(out.trees, top) // gone: a folder taken out, a repository removed
+				}
+			}
+			for _, files := range out.trees {
+				maps.Copy(out.files, files)
 			}
 			for id, dir := range sections {
 				if head, err := readHead(ctx, dir); err == nil && realPath(head.Top) == realPath(dir) {

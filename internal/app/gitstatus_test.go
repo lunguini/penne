@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -115,5 +117,64 @@ func TestGitStatusTickLetsAReadInFlightLand(t *testing.T) {
 	d.Settle()
 	if reads != 4 || s.gitStates["a.txt"] != 0 {
 		t.Fatalf("after a refresh during a read: reads %d states %v, want the refresh's result", reads, s.gitStates)
+	}
+}
+
+// A read that fails for one working tree keeps what the last read found for
+// it until one answers; a tree that is gone keeps nothing.
+func TestAFailedStatusReadKeepsItsTreesColors(t *testing.T) {
+	t.Parallel()
+	root, other := branchy(t), branchy(t)
+	var failing atomic.Bool
+	failsForOther := func(d *deps) {
+		read := d.readStatuses
+		d.readStatuses = func(ctx context.Context, path string) (string, map[string]vcs.FileState, error) {
+			if path == realPath(other) && failing.Load() {
+				return "", nil, errors.New("index.lock: another git process holds it")
+			}
+			return read(ctx, path)
+		}
+	}
+	app := App(testState(t, root, failsForOther))
+	s := app.State
+	var fx flatte.Effects[State]
+	capturesFx(&app, &fx)
+	d := flatest.Start(app, 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s.addFolder(other, "", fx)
+	s.loadGitStatus(fx)
+	d.Settle()
+	inOther := func(name string) vcs.FileState {
+		return s.gitStates[nameIn(s.root, filepath.Join(realPath(other), name))]
+	}
+	if s.gitStates["pkg/a.go"] != vcs.FileModified || inOther("pkg/a.go") != vcs.FileModified {
+		t.Fatalf("before: %v", s.gitStates)
+	}
+	failing.Store(true)
+	putFile(t, filepath.Join(root, "pkg/b.go"), "package pkg // changed now\n")
+	s.loadGitStatus(fx)
+	d.Settle()
+	if inOther("pkg/a.go") != vcs.FileModified || s.gitStates["pkg/b.go"] != vcs.FileModified {
+		t.Errorf("a read that fails for one tree: %v, want the other's kept and this one's read", s.gitStates)
+	}
+	os.Rename(filepath.Join(other, ".git"), filepath.Join(other, "no-git"))
+	s.loadGitStatus(fx)
+	d.Settle()
+	if inOther("pkg/a.go") != vcs.FileClean {
+		t.Errorf("a repository removed keeps its colors: %v", s.gitStates)
+	}
+	os.Rename(filepath.Join(other, "no-git"), filepath.Join(other, ".git"))
+	failing.Store(false)
+	s.loadGitStatus(fx)
+	d.Settle()
+	if inOther("pkg/a.go") != vcs.FileModified {
+		t.Fatalf("the repository back: %v", s.gitStates)
+	}
+	s.removeFolder(realPath(other), fx)
+	s.loadGitStatus(fx)
+	d.Settle()
+	if inOther("pkg/a.go") != vcs.FileClean {
+		t.Errorf("a tree out of the workspace keeps its colors: %v", s.gitStates)
 	}
 }
