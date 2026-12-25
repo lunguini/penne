@@ -167,8 +167,12 @@ func (s *State) showCurrent(dv *diffView) {
 // stepChange goes to the next (d 1) or previous (-1) change of the diff
 // shown, or of the file (changemarks.go); past the last one it names the
 // next file of the list the diff is in, and again opens it. On a list it
-// opens a file.
+// opens a file, in a merge it goes to a conflict.
 func (s *State) stepChange(d int, fx flatte.Effects[State]) {
+	if mv := s.shownMerge(); mv != nil {
+		s.stepConflict(mv, d)
+		return
+	}
 	dv := s.shownDiff()
 	if dv == nil {
 		if cl := s.shownChanges(); cl != nil {

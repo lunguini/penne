@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image/color"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -76,7 +78,9 @@ type mergeView struct {
 	whole    bool                 // the markers parsed (false: a half-edited conflict; nothing to choose)
 	choices  map[int]mergeChoice
 	edited   map[int][]string
-	sel      int // the selected conflict's segment
+	sel      int         // the selected conflict's segment
+	past     []mergeStep // the choices before each one made, for Undo
+	undone   []mergeStep // and those Undo took back, for Redo
 	pos      float64
 	editing  bool
 	edit     flatui.Textarea
@@ -87,6 +91,56 @@ type mergeView struct {
 	colors   *syntax.Colors // the file's highlighting, as read (colorizeMerge)
 	coloring bool           // a highlighting pass is running
 	cols     editor.Columns // its long lines' columns, by file line (columns.go)
+}
+
+// mergeStep is a merge's choices at a time, and the conflict then selected.
+type mergeStep struct {
+	choices map[int]mergeChoice
+	edited  map[int][]string
+	sel     int
+}
+
+func (mv *mergeView) step() mergeStep {
+	return mergeStep{maps.Clone(mv.choices), maps.Clone(mv.edited), mv.sel}
+}
+
+// choose resolves the selected conflict as choice (lines: as typed by
+// hand), a step for Undo.
+func (mv *mergeView) choose(choice mergeChoice, lines []string) {
+	if was, edited := mv.choices[mv.sel], mv.edited[mv.sel]; was == choice && (choice != choiceEdited || slices.Equal(edited, lines)) {
+		return
+	}
+	mv.past, mv.undone = append(mv.past, mv.step()), nil
+	mv.choices[mv.sel] = choice
+	if choice == choiceEdited {
+		mv.edited[mv.sel] = lines
+	}
+}
+
+// canStepBack reports a choice for Undo to take back (redo: to make again).
+func (mv *mergeView) canStepBack(redo bool) bool {
+	from := mv.past
+	if redo {
+		from = mv.undone
+	}
+	return len(from) > 0 && !mv.resolved && !mv.writing
+}
+
+// stepBack takes the last choice back, or (redo) makes it again, with its
+// conflict in view.
+func (s *State) stepBack(mv *mergeView, redo bool) {
+	if !mv.canStepBack(redo) {
+		return
+	}
+	from, to := &mv.past, &mv.undone
+	if redo {
+		from, to = to, from
+	}
+	last := len(*from) - 1
+	step := (*from)[last]
+	*from, *to = (*from)[:last], append(*to, mv.step())
+	mv.choices, mv.edited, mv.sel = step.choices, step.edited, step.sel
+	s.revealConflict(mv)
 }
 
 func (s *State) shownMerge() *mergeView {
@@ -383,17 +437,20 @@ func (s *State) dropMerge(tab string) {
 	}
 }
 
-// stepConflict selects the next (d 1) or previous (-1) conflict, open ones
-// first, and scrolls to it.
+// stepConflict selects the next (d 1) or previous (-1) open conflict, with
+// none open the one beside the selected, and scrolls to it.
 func (s *State) stepConflict(mv *mergeView, d int) {
 	cs := mv.conflicts()
 	if len(cs) == 0 {
 		return
 	}
 	at := slices.Index(cs, mv.sel)
-	for k := 1; k <= len(cs); k++ {
-		i := cs[((at+d*k)%len(cs)+len(cs))%len(cs)]
-		if mv.choices[i] == choiceOpen || k == len(cs) {
+	beside := func(k int) int { return cs[((at+d*k)%len(cs)+len(cs))%len(cs)] }
+	if mv.choices[mv.sel] != choiceOpen {
+		mv.sel = beside(1)
+	}
+	for k := 1; k < len(cs); k++ {
+		if i := beside(k); mv.choices[i] == choiceOpen {
 			mv.sel = i
 			break
 		}
@@ -407,7 +464,7 @@ func (s *State) resolve(mv *mergeView, choice mergeChoice) {
 	if mv.sel < 0 || mv.sel >= len(mv.segs) || !mv.segs[mv.sel].Conflict || mv.resolved {
 		return
 	}
-	mv.choices[mv.sel] = choice
+	mv.choose(choice, nil)
 	if mv.open() > 0 {
 		s.stepConflict(mv, 1)
 	}
@@ -431,8 +488,7 @@ func (s *State) applyMergeEdit(mv *mergeView) {
 	if text == "" {
 		lines = nil
 	}
-	mv.edited[mv.sel] = lines
-	mv.choices[mv.sel] = choiceEdited
+	mv.choose(choiceEdited, lines)
 }
 
 // mergeEditing reports the shown merge's text area open.
@@ -756,8 +812,8 @@ func (s *State) mergeBarAt(v paneView, mv *mergeView, g bool) layout.Node {
 	kids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: what, Style: subtle, Truncate: true}}
 	if !mv.resolved && n > 0 {
 		kids = append(kids,
-			diffBarIconButton(v.id(idMergePrev), "↑", "Previous conflict  ↑"),
-			diffBarIconButton(v.id(idMergeNext), "↓", "Next conflict  ↓"),
+			diffBarIconButton(v.id(idMergePrev), "↑", s.tip("Previous conflict", mPrevChange)),
+			diffBarIconButton(v.id(idMergeNext), "↓", s.tip("Next conflict", mNextChange)),
 		)
 	}
 	if !mv.resolved {
@@ -802,8 +858,27 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 	w := max(v.body.W, 30)
 	col := (w - 2) / 3
 	dc := diffColorsOf(p)
-	code := func(line string, at int, bg color.Color, quiet bool, cw int) string {
-		return s.mergeCode(mv, p, line, at, bg, quiet, cw)
+	pal := codePaletteOf(p)
+	starts, gw := mv.columnStarts()
+	if col < mergeNumbersWidth {
+		gw = 0
+	}
+	// code is a line of a column: its number in that column (0: none), then
+	// its text.
+	code := func(line string, at, number int, bg color.Color, quiet bool, cw int) string {
+		lead := ""
+		if gw > 0 {
+			lead = strings.Repeat(" ", gw+1)
+			if number > 0 {
+				lead = fmt.Sprintf("%*d ", gw, number)
+			}
+			gutter := pal.gutter
+			if bg != nil {
+				gutter = gutter.Background(bg)
+			}
+			lead, cw = gutter.Render(lead), cw-gw-1
+		}
+		return lead + s.mergeCode(mv, p, pal, line, at, bg, quiet, cw)
 	}
 	head := lipgloss.NewStyle().Foreground(p.TextSecondary).Bold(true)
 	first := mv.segs[mv.conflicts()[0]]
@@ -824,12 +899,14 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		sg := mv.segs[r.seg]
 		if !sg.Conflict {
 			line := sg.Common[r.k]
-			cell := func(cw int) string { return fitCells(" "+code(line, sg.CommonLine(r.k), nil, false, cw-1), nil, cw) }
-			out = append(out, cell(col)+" "+cell(col)+" "+cell(w-2*col-2))
+			cell := func(column, cw int) string {
+				return fitCells(" "+code(line, sg.CommonLine(r.k), starts[r.seg][column]+r.k, nil, false, cw-1), nil, cw)
+			}
+			out = append(out, cell(0, col)+" "+cell(1, col)+" "+cell(2, w-2*col-2))
 			continue
 		}
 		choice := mv.choices[r.seg]
-		side := func(lines []string, at func(int) int, taken bool, cw int) string {
+		side := func(column int, lines []string, at func(int) int, taken bool, cw int) string {
 			bg := open
 			switch {
 			case choice == choiceOpen:
@@ -838,14 +915,14 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 			default:
 				bg = nil
 			}
-			text, line := "", -1
+			text, line, number := "", -1, 0
 			if r.k < len(lines) {
-				text, line = lines[r.k], at(r.k)
+				text, line, number = lines[r.k], at(r.k), starts[r.seg][column]+r.k
 			}
 			if bg != nil && r.k >= len(lines) {
 				bg = dc.empty
 			}
-			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, line, bg, bg == nil, cw-1), bg, cw)
+			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, line, number, bg, bg == nil, cw-1), bg, cw)
 		}
 		resultBG := open
 		if choice != choiceOpen {
@@ -856,27 +933,45 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		if r.k < len(result) {
 			mid = result[r.k]
 		}
-		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, mv.resultLine(r.seg, r.k), resultBG, false, col-1), resultBG, col)
+		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, mv.resultLine(r.seg, r.k), starts[r.seg][1]+r.k, resultBG, false, col-1), resultBG, col)
 		if r.k >= len(result) {
 			center = fitCells(s.mergeMark(mv, r, dc.empty, p), dc.empty, col)
 		}
 		out = append(out,
-			side(sg.Ours, sg.OursLine, choice == choiceOurs || choice == choiceBoth, col)+" "+
+			side(0, sg.Ours, sg.OursLine, choice == choiceOurs || choice == choiceBoth, col)+" "+
 				center+" "+
-				side(sg.Theirs, sg.TheirsLine, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
+				side(2, sg.Theirs, sg.TheirsLine, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
 	}
 	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
+}
+
+// mergeNumbersWidth is the narrowest column with line numbers.
+const mergeNumbersWidth = 28
+
+// columnStarts are the numbers of each segment's first line in the three
+// columns (ours, the result, theirs), and how many digits the last needs.
+func (mv *mergeView) columnStarts() ([][3]int, int) {
+	starts, next := make([][3]int, len(mv.segs)), [3]int{1, 1, 1}
+	for i, sg := range mv.segs {
+		starts[i] = next
+		ours, theirs := len(sg.Ours), len(sg.Theirs)
+		if !sg.Conflict {
+			ours, theirs = len(sg.Common), len(sg.Common)
+		}
+		next[0], next[1], next[2] = next[0]+ours, next[1]+len(mv.lines(i)), next[2]+theirs
+	}
+	return starts, len(strconv.Itoa(max(next[0], next[1], next[2]) - 1))
 }
 
 // mergeCode is a line of the merge view as the editor draws it (tabs to the
 // editor's stops) on bg, in cw cells; a side not taken muted. Of a long
 // line, what fits (part).
-func (s *State) mergeCode(mv *mergeView, p *theme.Palette, line string, at int, bg color.Color, quiet bool, cw int) string {
+func (s *State) mergeCode(mv *mergeView, p *theme.Palette, pal codePalette, line string, at int, bg color.Color, quiet bool, cw int) string {
 	tabs := s.tabsAt(mv.path, mv.style)
-	st := codeStyle{line: bg, tabs: tabs}
-	if quiet {
+	st := codeStyle{kinds: pal.kinds, line: bg, tabs: tabs}
+	if quiet { // one color: what it says matters less than that it is not taken
 		muted := fg(p.TextMuted)
-		st.base = &muted
+		st.base, st.kinds = &muted, nil
 	}
 	from, to, col := mv.part(tabs, at, line, cw)
 	return renderRange(line, from, to, col, mv.spans(at, line), lineSel{}, st)

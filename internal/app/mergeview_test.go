@@ -12,7 +12,9 @@ import (
 
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/merge"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
@@ -152,6 +154,79 @@ func TestMergeViewKeysAndOpenConflicts(t *testing.T) {
 	}
 }
 
+// Undo takes back a choice and what was typed for a result, one at a time;
+// F7 goes between the conflicts, resolved ones too once none is open.
+func TestMergeViewUndoesAndSteps(t *testing.T) {
+	t.Parallel()
+	d := launch(t, conflictRepo(t, "merge"))
+	d.Resize(170, 50)
+	mv := openConflict(t, d)
+	one, two := mv.conflicts()[0], mv.conflicts()[1]
+	undo := func(id string) { d.Send(flatte.MenuEvent{ID: id}); d.Settle() }
+	want := func(when string, first, second mergeChoice, sel int) {
+		t.Helper()
+		if mv.choices[one] != first || mv.choices[two] != second || mv.sel != sel {
+			t.Fatalf("%s: %v, selected %d", when, mv.choices, mv.sel)
+		}
+	}
+	d.Send(f7)
+	want("F7", choiceOpen, choiceOpen, two)
+	d.Send(shiftF7)
+	want("⇧F7", choiceOpen, choiceOpen, one)
+
+	d.Send(key(flatte.KeyRight)) // theirs, and on to the second
+	d.Send(key(flatte.KeyEnter)) // by hand
+	mv.edit.SelectAll()
+	typeText(d, "mine")
+	undo(mUndo) // in the field: the field's
+	if !mv.editing || mv.choices[one] != choiceTheirs {
+		t.Fatalf("Undo in the field left it: %v %v", mv.editing, mv.choices)
+	}
+	mv.edit.SelectAll()
+	typeText(d, "mine")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	want("by hand", choiceTheirs, choiceEdited, two)
+	d.Send(f7)
+	want("F7 with none open", choiceTheirs, choiceEdited, one)
+
+	undo(mUndo)
+	want("Undo", choiceTheirs, choiceOpen, two)
+	undo(mUndo)
+	want("Undo again", choiceOpen, choiceOpen, one)
+	undo(mUndo) // nothing left
+	want("Undo past the first", choiceOpen, choiceOpen, one)
+	undo(mRedo)
+	undo(mRedo)
+	want("Redo", choiceTheirs, choiceEdited, one)
+	if got := strings.Join(mv.lines(two), "|"); got != "mine" {
+		t.Fatalf("typed %q", got)
+	}
+	undo(mUndo)
+	clickTarget(t, d, idMergeOurs)
+	undo(mRedo) // a new choice ends what was undone
+	want("a choice after Undo", choiceTheirs, choiceOurs, mv.sel)
+}
+
+// Each column numbers its own lines and has the file's colors.
+func TestMergeViewNumbersAndColors(t *testing.T) {
+	t.Parallel()
+	segs, _ := merge.Parse([]string{"package a", "<<<<<<< HEAD", "var a = 1", "var b = 1", "=======", "var c = 1", ">>>>>>> topic", "func f() {}"})
+	s := testState(t, t.TempDir())
+	mv := &mergeView{path: "a.go", segs: segs, whole: true, choices: map[int]mergeChoice{1: choiceTheirs}}
+	mv.colors = colorsFor("a.go", buffer.New([]string{"package a", "<<<<<<< HEAD", "var a = 1", "var b = 1", "=======", "var c = 1", ">>>>>>> topic", "func f() {}"}), "go")
+	jobs := mv.colors.Want(0, passLines)
+	mv.colors.Apply(jobs, syntax.RunJobsForLanguage("a.go", "go", jobs, nil))
+	body := s.mergeBodyAt(paneView{state: s, body: layout.Rect{W: 120}, rows: 10}, mv, darkPalette()).(layout.Text).String
+	lines := strings.Split(frameText(flatte.Frame{Content: body}), "\n")
+	if got := strings.Join(strings.Fields(lines[4]), " "); got != "4 func f() {} 3 func f() {} 3 func f() {}" {
+		t.Fatalf("last line %q", got)
+	}
+	keyword := strings.SplitN(codePaletteOf(darkPalette()).kinds[syntax.KindKeyword].Render("package"), "package", 2)[0]
+	if !strings.Contains(body, keyword+"package") {
+		t.Fatalf("no colors:\n%q", body)
+	}
+}
+
 func TestRebaseContinuesFromCommitPane(t *testing.T) {
 	t.Parallel()
 	root := conflictRepo(t, "rebase")
@@ -266,7 +341,7 @@ func TestMergeViewExpandsTabsToTheirStops(t *testing.T) {
 	text := frameText(flatte.Frame{Content: body.(layout.Text).String})
 	// The selected conflict's bar, then its lines; a common line's margin.
 	lines := strings.Split(text, "\n")
-	if len(lines) < 3 || !strings.HasPrefix(lines[1], "▌  ours ") || !strings.Contains(lines[1], "▌  theirs ") || !strings.HasPrefix(lines[2], "   common ") {
+	if len(lines) < 3 || !strings.HasPrefix(lines[1], "▌1   ours ") || !strings.Contains(lines[1], "▌1   theirs ") || !strings.HasPrefix(lines[2], " 2   common ") {
 		t.Fatalf("a tab is not at its two-cell stop:\n%s", text)
 	}
 }

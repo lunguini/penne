@@ -166,7 +166,7 @@ func Menus(s *State) []flatte.Menu {
 	}
 	nextChange := item(mNextChange)
 	prevChange := item(mPrevChange)
-	noChanges := s.shownDiff() == nil && s.shownChanges() == nil && !f.ready()
+	noChanges := s.shownDiff() == nil && s.shownChanges() == nil && s.shownMerge() == nil && !f.ready()
 	nextChange.Disabled, prevChange.Disabled = noChanges, noChanges
 	nextFile, prevFile := item(mNextChangedFile), item(mPrevChangedFile)
 	nextFile.Disabled = s.shownDiff() == nil
@@ -424,6 +424,9 @@ func (s *State) canEditMenu(id string) bool {
 	if id == mUndo && s.focused() == PaneEditor && s.reviewSession() != "" {
 		return s.lastMarked(s.reviewSession()) >= 0
 	}
+	if mv := s.shownMerge(); mv != nil && s.focused() == PaneEditor && (id == mUndo || id == mRedo) {
+		return mv.canStepBack(id == mRedo)
+	}
 	if s.focused() != PaneEditor || !s.currentFile().ready() {
 		return false
 	}
@@ -472,6 +475,10 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	}
 	if id == mUndo && s.reviewSession() != "" {
 		s.undoReviewed(fx)
+		return
+	}
+	if mv := s.shownMerge(); mv != nil && (id == mUndo || id == mRedo) {
+		s.stepBack(mv, id == mRedo)
 		return
 	}
 	switch id {
