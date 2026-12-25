@@ -117,6 +117,34 @@ func TestMenuCatalogDrivesTheMenuBarAndShortcutTree(t *testing.T) {
 		}
 	}
 
+	// Each command is in one menu, the one the launcher and the shortcuts
+	// name.
+	in := map[string]string{}
+	var each func(menu string, items []flatte.MenuItem)
+	each = func(menu string, items []flatte.MenuItem) {
+		for _, it := range items {
+			each(menu, it.Items)
+			if it.ID == "" || strings.Contains(it.ID, actSep) {
+				continue
+			}
+			if was := in[it.ID]; was != "" {
+				t.Errorf("%s is in %s and %s", it.ID, was, menu)
+			}
+			in[it.ID] = menu
+			if got := menuOf(it.ID); got != menu {
+				t.Errorf("%s is said to be in %s, and is in %s", it.ID, got, menu)
+			}
+		}
+	}
+	for _, m := range menus {
+		each(m.Title, m.Items)
+	}
+	for _, c := range commands {
+		if menuOf(c.id) == otherMenuTitle && c.id != mCommandPalette && c.id != mQuit {
+			t.Errorf("%s has no menu", c.id)
+		}
+	}
+
 	var got []string
 	for _, row := range shortcutTreeNodes().VisibleRows() {
 		if row.Expandable {
