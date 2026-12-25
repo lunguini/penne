@@ -215,6 +215,40 @@ func TestFilesFollowsTheOpenFile(t *testing.T) {
 	}
 }
 
+// A filter being typed leaves the tree alone, and the follow of a file shown
+// meanwhile waits for the filter's end: it is not counted as done.
+func TestFilesFollowsAfterItsFilterEnds(t *testing.T) {
+	t.Parallel()
+	tc := explorer(t)
+	s, d := tc.s, tc.d
+	openAll(t, d, "web/src/main.ts", "service/go.mod")
+	d.Send(flatte.MenuEvent{ID: mPrevTab})
+	if s.tree.CursorID() != "web/src/main.ts" {
+		t.Fatalf("the tree is not on the open file: %q", s.tree.CursorID())
+	}
+	s.focus.Select(int(PaneTree))
+	typeText(d, "/read")
+	d.Settle()
+	if !s.treeFind.active || s.filesTree() == &s.tree {
+		t.Fatal("the filter is not showing")
+	}
+	d.Send(flatte.MenuEvent{ID: mNextTab})
+	d.Settle()
+	if s.currentFile().path != "service/go.mod" || s.filesTree() == &s.tree {
+		t.Fatalf("showing %q, the filter still shows %v", s.currentFile().path, s.treeFind.active)
+	}
+	s.focus.Select(int(PaneTree)) // back in Files
+	d.Send(key(flatte.KeyEscape))
+	d.Settle()
+	if s.treeFind.active {
+		t.Fatal("Escape left the filter on")
+	}
+	if s.tree.CursorID() != "service/go.mod" || !s.expanded("service") {
+		t.Fatalf("the filter's end left the tree on %q (service expanded %v), want the shown file",
+			s.tree.CursorID(), s.expanded("service"))
+	}
+}
+
 // Space and one click preview, Enter and two keep; Space leaves the keyboard
 // in the tree. A folder's double click opens it, not opens and shuts it.
 func TestTreeKeysAndClicks(t *testing.T) {

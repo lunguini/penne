@@ -29,7 +29,7 @@ func treeFindWorkspace(t *testing.T) (*flatest.Driver[State], string) {
 	return d, root
 }
 
-func TestFilesTreeSearchNarrowsAllFilesAndRestoresTree(t *testing.T) {
+func TestFilesTreeSearchNarrowsAllFilesAndKeepsTheTree(t *testing.T) {
 	t.Parallel()
 	d, _ := treeFindWorkspace(t)
 	s := d.State()
@@ -42,8 +42,6 @@ func TestFilesTreeSearchNarrowsAllFilesAndRestoresTree(t *testing.T) {
 	}
 	s.tree.Toggle("docs")
 	s.selectTreeID("docs")
-	before := rowIDs(s)
-	cursor := s.tree.CursorID()
 	if s.expanded("docs") {
 		t.Fatal("fixture docs folder is not collapsed")
 	}
@@ -94,15 +92,13 @@ func TestFilesTreeSearchNarrowsAllFilesAndRestoresTree(t *testing.T) {
 		t.Fatalf("Enter opened %q with focus %v, want docs/implement.md with Files focused", s.currentFile().path, s.focused())
 	}
 	d.Send(key(flatte.KeyEscape))
-	if got := rowIDs(s); !slices.Equal(got, before) {
-		t.Fatalf("clearing search changed the tree: got %v, want %v", got, before)
+	// The file opened from the search is followed as the filter ends; the
+	// rest of the tree is as it was.
+	if s.tree.CursorID() != "docs/implement.md" || !s.expanded("docs") || s.expanded("pkg") {
+		t.Fatalf("clearing search: cursor %q, docs expanded %v, pkg expanded %v", s.tree.CursorID(), s.expanded("docs"), s.expanded("pkg"))
 	}
-	if s.tree.CursorID() != cursor || s.expanded("docs") {
-		t.Fatalf("clearing search restored cursor %q (want %q), docs expanded=%v", s.tree.CursorID(), cursor, s.expanded("docs"))
-	}
-	s.expand("docs")
 	if !s.expanded("docs/deep") {
-		t.Fatalf("clearing search lost expansion under collapsed docs: %v", rowIDs(s))
+		t.Fatalf("clearing search lost the expansion under docs: %v", rowIDs(s))
 	}
 }
 
