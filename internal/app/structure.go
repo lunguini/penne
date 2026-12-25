@@ -22,7 +22,8 @@ type structureCache struct {
 	version uint64 // the text version the results are for, or the pending parse is
 	// generation tells the newest parse's result from a superseded one.
 	generation uint64
-	wait       pause // the pause before a parse after an edit
+	wait       pause        // the pause before a parse after an edit
+	folding    func(*State) // the fold command that waits for the pending parse (withFolds)
 	symbols    []symbols.Symbol
 	scopes     scopeIndex    // symbols as a tree (scopes.go): breadcrumbs and sticky scroll
 	folds      []editor.Fold // sorted by start line, one per start
@@ -45,8 +46,8 @@ func (s *State) syncStructure(fx flatte.Effects[State]) {
 	}
 }
 
-// ensureStructure parses f when its structure is stale, once typing
-// pauses, and reports whether the current one is ready. A key while the
+// ensureStructure parses f when its structure is stale, at once when it
+// opens and once typing pauses after an edit, and reports whether the current one is ready. A key while the
 // parse waits starts the wait again.
 func (s *State) ensureStructure(f *openFile, fx flatte.Effects[State]) bool {
 	if f == nil || !f.ready() || f.light() || s.files[f.path] != f {
@@ -61,6 +62,11 @@ func (s *State) ensureStructure(f *openFile, fx flatte.Effects[State]) bool {
 		return c.ready
 	}
 	c.version, c.ready, c.pending = version, false, true
+	c.folding = nil // it was for the text before
+	if c.generation == 0 {
+		s.parseStructure(f, fx)
+		return false
+	}
 	s.waitStructure(f, fx)
 	return false
 }
@@ -144,6 +150,12 @@ func (c *structureCache) follow(hs editor.Hunks) {
 func (s *State) structureArrived(f *openFile, fx flatte.Effects[State]) {
 	f.doc.ReconcileFolds(f.structure.folds)
 	s.clampScroll()
+	if run := f.structure.folding; run != nil {
+		f.structure.folding = nil
+		if s.currentFile().openFile == f {
+			run(s)
+		}
+	}
 	if s.quick.open && s.quick.symbolMode() == quickProjectSymbols && f.doc.Dirty() {
 		s.rerank(fx) // '#' waits for unsaved files' definitions
 	}

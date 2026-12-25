@@ -521,3 +521,51 @@ func TestFoldArrowKeepsAMarkWithoutLineNumbers(t *testing.T) {
 		t.Fatalf("the margin:\n%s", frame)
 	}
 }
+
+// A file's folds are read as soon as it opens, and a fold command given
+// before they are, there or right after an edit, waits for them.
+func TestFoldAllRightAfterOpeningOrTyping(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"main.go": foldFixture, "note.txt": "x\n"})
+	d := flatest.Start(App(testScannedState(t, root, "main.go")), 120)
+	t.Cleanup(d.Close)
+	d.Settle() // no pause of typing's
+	s := d.State()
+	f := s.currentFile()
+	if !f.structure.ready {
+		t.Fatal("no parse as the file opened")
+	}
+	d.Send(flatte.MenuEvent{ID: mFoldAll})
+	if len(f.doc.Folds()) == 0 {
+		t.Fatal("Fold All folded nothing")
+	}
+	d.Send(flatte.MenuEvent{ID: mUnfoldAll})
+
+	// Typed text waits for a pause before its parse; the command does not.
+	for _, tc := range []struct {
+		name string
+		id   string
+		then func()
+		want bool
+	}{
+		{"fold all", mFoldAll, func() {}, true},
+		{"level 1", mFoldLevel1, func() {}, true},
+		{"unfolded again", mFoldAll, func() { d.Send(flatte.MenuEvent{ID: mUnfoldAll}) }, false},
+		{"typed again", mFoldAll, func() { d.Send(char('y')) }, false},
+	} {
+		s.focus.Select(int(PaneEditor))
+		f.doc.UnfoldAll()
+		f.doc.SetCursor(buffer.Pos{Line: 7, Col: 4}, false)
+		d.Send(char('x'))
+		if f.structure.ready {
+			t.Fatalf("%s: the parse did not wait", tc.name)
+		}
+		d.Send(flatte.MenuEvent{ID: tc.id})
+		tc.then()
+		d.Settle()
+		d.Advance(structureDelay)
+		if got := len(f.doc.Folds()) > 0; got != tc.want {
+			t.Fatalf("%s: folds %v, want some %v", tc.name, f.doc.Folds(), tc.want)
+		}
+	}
+}

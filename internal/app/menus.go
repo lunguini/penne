@@ -529,25 +529,25 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	case mTypeHierarchy:
 		s.showHierarchy(hierarchyTypes, fx)
 	case mFold:
-		s.fold()
+		s.withFolds((*State).fold, fx)
 	case mUnfold:
 		s.unfold()
 	case mFoldAll:
-		s.foldAll()
+		s.withFolds((*State).foldAll, fx)
 	case mUnfoldAll:
 		s.unfoldAll()
 	case mFoldTree:
-		s.foldTree()
+		s.withFolds((*State).foldTree, fx)
 	case mUnfoldTree:
 		s.unfoldTree()
 	case mFoldLevel1:
-		s.foldToLevel(1)
+		s.withFolds(func(s *State) { s.foldToLevel(1) }, fx)
 	case mFoldLevel2:
-		s.foldToLevel(2)
+		s.withFolds(func(s *State) { s.foldToLevel(2) }, fx)
 	case mFoldLevel3:
-		s.foldToLevel(3)
+		s.withFolds(func(s *State) { s.foldToLevel(3) }, fx)
 	case mFoldLevel4:
-		s.foldToLevel(4)
+		s.withFolds(func(s *State) { s.foldToLevel(4) }, fx)
 	}
 }
 
