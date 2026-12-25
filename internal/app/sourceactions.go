@@ -120,7 +120,7 @@ func (s *State) needsServer(what string) string {
 		return what + " needs a language server, and there is none for this kind of file"
 	case !known:
 		return what + " needs a language server, and there is none for " + syntax.DisplayName(lang)
-	case s.servers.missing[lang]:
+	case s.servers.missing[s.serverLang(lang)]:
 		return what + " needs " + cmp.Or(server.Command, "a language server") + ", which is not installed: " + s.chord(mQuickFix) + " offers it"
 	}
 	return what + " needs the " + syntax.DisplayName(lang) + " language server, which is not running"

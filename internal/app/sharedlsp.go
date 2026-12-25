@@ -57,7 +57,7 @@ func (s *State) serviceContext(fx flatte.Effects[State]) context.Context {
 // window has it open with, or this window took from one (it stays while it
 // runs), else the one for f's folder and language here.
 func (s *State) docServiceKey(f *openFile) serviceKey {
-	if doc, ok := s.servers.docs[f.path]; ok && doc.file == f && doc.key.lang == f.lang && !s.ownsFolder(doc.key.root) && s.servers.services[doc.key] != nil {
+	if doc, ok := s.servers.docs[f.path]; ok && doc.file == f && doc.key.lang == s.serverLang(f.lang) && !s.ownsFolder(doc.key.root) && s.servers.services[doc.key] != nil {
 		return doc.key
 	}
 	for _, w := range s.shared().each() {
@@ -65,7 +65,7 @@ func (s *State) docServiceKey(f *openFile) serviceKey {
 			continue
 		}
 		for _, doc := range w.s.servers.docs {
-			if doc.file.fileDoc == f.fileDoc && doc.key.lang == f.lang {
+			if doc.file.fileDoc == f.fileDoc && doc.key.lang == s.serverLang(f.lang) {
 				return doc.key
 			}
 		}
@@ -105,7 +105,7 @@ func (s *State) closeLanguageDoc(path string, doc languageDoc) {
 // one, or a light editor file's).
 func (s *State) wantsService(key serviceKey) bool {
 	for _, doc := range s.servers.docs {
-		if doc.key == key {
+		if doc.key.uses(key) {
 			return true
 		}
 	}
@@ -129,7 +129,7 @@ func (s *State) enclosingService(key serviceKey) bool {
 		return false
 	}
 	for _, doc := range s.servers.docs {
-		if doc.key == key {
+		if doc.key.uses(key) {
 			return true
 		}
 	}
@@ -154,8 +154,13 @@ func (s *State) serviceUsers(key serviceKey, except *State) []hubWindow {
 }
 
 // languageDropped forgets a service in every window: it is out of the
-// services, and each window forgets what it said about its documents.
+// services, and each window forgets what it said about its documents. One
+// that ran beside it stops: it asks svc.
 func (s *State) languageDropped(svc *languageService) {
+	for _, other := range s.besides(svc) {
+		other.cancel()
+		s.languageDropped(other)
+	}
 	if s.servers.services[svc.key] == svc {
 		delete(s.servers.services, svc.key)
 	}

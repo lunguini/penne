@@ -57,6 +57,8 @@ type serverInfo struct {
 const (
 	idServerRetry   = "server.retry:" // + name
 	idServerJava    = "server.java"
+	idServerVue     = "server.vue"              // install what the current .vue file needs
+	idServerNoVue   = "server.noVue"            // do not offer it again
 	keyServer       = "server"                  // a server row's buttons: key:name:action
 	keyServerChoice = "languages.serverChoice." // + language
 	keyDownloads    = "languages.serverDownloads"
@@ -302,6 +304,11 @@ func (s *State) serverInstalled(name string, in lspinstall.Install, err error, f
 // restartServers ends the services that run name (and forgets that it was
 // missing), so the next sync starts them on what is installed now.
 func (s *State) restartServers(name string) {
+	if name == lsp.VueServer {
+		for _, w := range s.windowsNow() {
+			clear(w.s.servers.vue) // look again
+		}
+	}
 	for _, lang := range lsp.ServerLanguages(name) {
 		delete(s.servers.missing, lang)
 	}
@@ -569,11 +576,20 @@ func (s *State) installNews() (runs [][]layout.Run, failed string) {
 			failed = name
 		}
 	}
+	if s.vueOffered() {
+		runs = append(runs, []layout.Run{{Text: "Vue code navigation needs its language server", Style: strong}})
+	}
 	return runs, failed
 }
 
 // installActions are the status bar's buttons for a failed install.
 func (s *State) installActions(name string) []layout.Node {
+	if s.vueOffered() {
+		return []layout.Node{
+			layout.Button{NodeBase: layout.NodeBase{ID: idServerVue, Tooltip: "Into Penne's folder, nothing global"}, Label: "Install", Plain: true},
+			layout.Button{NodeBase: layout.NodeBase{ID: idServerNoVue, Tooltip: "Settings ▸ Languages installs it later"}, Label: "Not Now", Plain: true},
+		}
+	}
 	if name == "" {
 		return nil
 	}
@@ -587,6 +603,14 @@ func (s *State) installActions(name string) []layout.Node {
 func (s *State) serverStatusClick(target string, fx flatte.Effects[State]) bool {
 	if name, ok := strings.CutPrefix(target, idServerRetry); ok {
 		s.retryServer(name, fx)
+		return true
+	}
+	switch target {
+	case idServerVue:
+		s.installVue(fx)
+		return true
+	case idServerNoVue:
+		s.setServerRemoved(lsp.VueServer, true, fx)
 		return true
 	}
 	if target == idServerJava {
@@ -717,6 +741,8 @@ func (s *State) serverRow(name string) (about string, actions []string) {
 		return "Not installed; Penne has no download of it for this computer. " + installHint(name), nil
 	case s.serverRemoved(name):
 		return "Removed; Penne will not download it again until you install it.", []string{"Install"}
+	case name == lsp.VueServer:
+		return "Not installed; Penne offers it when a .vue file is opened (" + r.Version + ", " + r.Kind() + ").", []string{"Install"}
 	case s.downloads():
 		if lsp.ServerRequiresNode(name) && !s.projectUsesNode(s.rootAbs()) {
 			if s.serverExplicitlySelected(name) {
@@ -755,6 +781,10 @@ func (s *State) serverAction(option string, fx flatte.Effects[State]) {
 	name, action, _ := strings.Cut(option, ":")
 	switch action {
 	case "install", "update", "retry":
+		if name == lsp.VueServer {
+			s.installVue(fx)
+			return
+		}
 		s.retryServer(name, fx)
 	case "remove":
 		s.removeServer(name, fx)
