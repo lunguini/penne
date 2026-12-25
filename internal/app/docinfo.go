@@ -126,11 +126,7 @@ func (s *State) askInfo(kind docInfoKind, quiet bool, fx flatte.Effects[State]) 
 			}
 			return docAnswer{help: help, docs: docs}, err
 		}
-		hover, err := service.Hover(ctx, query)
-		if hover == nil {
-			return docAnswer{}, err
-		}
-		return docAnswer{docs: []docText{docTextOf(hover.Value, hover.Kind != "plaintext")}}, err
+		return hoverAnswer(ctx, service, query)
 	}, func(s *State, res docAnswer, err error) {
 		d := &s.docInfo
 		if !d.open || d.seq != seq || s.pane != pane || s.currentFile().path != path || s.currentFile().doc.Cursor() != caret {
@@ -156,6 +152,24 @@ func (s *State) askInfo(kind docInfoKind, quiet bool, fx flatte.Effects[State]) 
 			s.notice = "No " + strings.ToLower(kind.name()) + " here"
 		}
 	})
+}
+
+// hoverAnswer is the documentation service has at query's place; empty when
+// it has none.
+func hoverAnswer(ctx context.Context, service *lsp.Service, query lsp.PositionQuery) (docAnswer, error) {
+	ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
+	defer cancel()
+	hover, err := service.Hover(ctx, query)
+	if hover == nil {
+		return docAnswer{}, err
+	}
+	return docAnswer{docs: []docText{docTextOf(hover.Value, hover.Kind != "plaintext")}}, err
+}
+
+// infoWidth is how wide a panel is for documentation of so many columns,
+// with its border and inset, within a code view of view columns.
+func infoWidth(content, view int) int {
+	return min(max(content+4, infoMin), infoColumns, max(view-1, infoMin))
 }
 
 func (s *State) closeDocInfo() { s.docInfo = docInfo{seq: s.docInfo.seq} }
@@ -245,7 +259,7 @@ func (s *State) docInfoView(g bool) []layout.Node {
 	}
 	// Its border and inset, within the code view: the panel's left edge
 	// moves left of the caret rather than past the view's right edge.
-	width := min(max(content+4, infoMin), infoColumns, max(v.body.W-1, infoMin))
+	width := infoWidth(content, v.body.W)
 	x = max(min(x, float64(v.body.W-width)), 0)
 	room := max(int(max(y, float64(v.rows)-y-lineH))-2, 3)
 	if len(header) > 0 {

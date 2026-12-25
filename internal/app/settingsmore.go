@@ -60,6 +60,7 @@ const (
 	keyStartIn       = "terminal.startIn"
 	keyMarkdownFont  = "editor.markdownFont"
 	keyPreviewRename = "editor.previewRename"
+	keyHoverDocs     = "editor.hoverDocs"
 	keyLinterPrefix  = "linters." // + a linter's name
 )
 
@@ -258,6 +259,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keySmartIndent, !e.NoSmartIndent) }, changed: e.NoSmartIndent, reset: func() { e.NoSmartIndent = false }},
 		{key: keyInlayHints, group: "editor", section: "Display", name: "Inlay hints", about: "What the language server notes in the code without it being part of it: variables' types, arguments' parameter names.",
 			control: func() layout.Node { return s.choiceOf(keyInlayHints) }, changed: e.InlayHints != "", reset: func() { e.InlayHints = "" }},
+		{key: keyHoverDocs, group: "editor", section: "Display", name: "Documentation on hover", also: "tooltip quick info type", about: "Resting the pointer on a name shows its type and documentation. Its problems show either way.",
+			control: func() layout.Node { return switchOf(keyHoverDocs, !e.NoHoverDocs) }, changed: e.NoHoverDocs, reset: func() { e.NoHoverDocs = false }},
 		{key: keyBreadcrumbs, group: "editor", section: "Display", name: "Breadcrumbs", about: "A bar with the file's folders and name and the definitions around the caret; each part lists its siblings to jump to.",
 			control: func() layout.Node { return s.choiceOf(keyBreadcrumbs) }, changed: e.Breadcrumbs != "", reset: func() { e.Breadcrumbs = "" }},
 		{key: keyStickyScroll, group: "editor", section: "Display", name: "Sticky scroll", about: "The headers of the functions and types around the top of scrolled code stay pinned there; click one to go to it. Off for large files and live Markdown.",

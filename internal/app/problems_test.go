@@ -696,3 +696,28 @@ func TestProblemsListScrollsRowsOfManyHeights(t *testing.T) {
 		t.Fatalf("the wheel stopped at %v, the end is %v", s.problems.scroll.at, end)
 	}
 }
+
+// A problem's text begins at its start; the end is kept where that is what
+// tells, and what is left out is said.
+func TestProblemBrief(t *testing.T) {
+	t.Parallel()
+	props := "Property 'onPick' does not exist on type '{ $: ComponentInternalInstance; $data: {}; $props: { name: string; active?: boolean }; $options: ComponentOptionsBase<any, any> }'."
+	for _, c := range []struct {
+		message string
+		room    int
+		want    string
+	}{
+		{"undefined:  x", 24, "undefined: x"},
+		{props, 70, "Property 'onPick' does not exist on type '{ $: ComponentInternalInsta…"},
+		{"Type 'string' is not assignable to type 'number'.\n  Types of property 'id' are incompatible.\n    Type 'string' is not assignable to type 'Id'.", 100,
+			"Type 'string' is not assignable to type 'number'. … Type 'string' is not assignable to type 'Id'."},
+		{"cannot use newReader(source, options) (value of type *reader) as io.ReadCloser value in assignment: missing method Close", 80,
+			"cannot use newReader(source, options) (value of type… missing method Close"},
+		{"can't load this: no such file", 20, "can't… no such file"},
+		{"short: " + strings.Repeat("an end longer than the room ", 4), 40, "short: an end longer than the room an…"},
+	} {
+		if got := problemBrief(c.message, c.room); got != c.want {
+			t.Errorf("%d: %q, want %q", c.room, got, c.want)
+		}
+	}
+}

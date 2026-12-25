@@ -1,23 +1,31 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lsp"
 )
 
+// Resting on the code shows what is known of it: its problems, and under
+// them the type and documentation of the name there, which the language
+// server is asked for once the pointer has rested (Editor ▸ Documentation on
+// hover; Quick Documentation asks the same of the caret).
 const (
 	diagnosticHoverDelay = 500 * time.Millisecond
 	idDiagnosticAnchor   = "diagnostic.anchor"
 	idDiagnosticPanel    = "diagnostic.panel"
-	idDiagnosticScroll   = idDiagnosticPanel + ".scroll"  // the problems, when they do not fit
+	idDiagnosticScroll   = idDiagnosticPanel + ".scroll"  // what is said, when it does not fit
 	idDiagnosticContent  = idDiagnosticPanel + ".content" // the scrolled column
+	idDiagnosticDoc      = idDiagnosticPanel + ".doc:"
 )
 
 type diagnosticHoverState struct {
@@ -29,9 +37,15 @@ type diagnosticHoverState struct {
 	pointerY int
 	anchor   buffer.Pos
 	items    []diagnostic
+	word     [2]int  // the name under the pointer, in bytes of the line; none: equal
+	version  uint64  // the document's, which doc is of
+	doc      docText // the name's documentation; none yet, or none at all: no blocks
 	popup    bool
-	scroll   glide // the problems scrolled past, when they do not fit
+	scroll   glide // what is scrolled past, when it does not fit
 }
+
+// says reports that the hover has something to show.
+func (h *diagnosticHoverState) says() bool { return len(h.items) > 0 || len(h.doc.doc.Blocks) > 0 }
 
 func (s *State) stopDiagnosticHover() {
 	if s.diagnosticHover.scope != nil {
@@ -73,7 +87,7 @@ func (s *State) diagnosticItemsAt(f *openFile, line, col, x int) []diagnostic {
 
 func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 	h := &s.diagnosticHover
-	if !h.popup || h.file == nil || h.file != s.currentFile().openFile || s.activeOverlay() != overlayNone || s.completion.open || len(h.items) == 0 {
+	if !h.popup || h.file == nil || h.file != s.currentFile().openFile || s.hoverOff() || !h.says() {
 		return nil
 	}
 	v := s.paneView(h.pane)
@@ -103,6 +117,24 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 		}
 	}
 	width := pickerWidth(frameW, g)
+	if doc := h.doc; len(doc.doc.Blocks) > 0 && h.version == h.file.doc.Version() {
+		if len(h.items) > 0 {
+			children = append(children, layout.Rule{Hairline: true})
+		} else { // as wide as what it says, as Quick Documentation is
+			cells := infoWidth(doc.width, v.body.W)
+			width = layout.Fixed(cells)
+			x = max(min(x, float64(v.body.W-cells)), 0)
+			mark = v.pointAnchor(idDiagnosticAnchor, x, y)
+		}
+		said := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: s.docNodes(doc.doc, g, idDiagnosticDoc)}
+		if g { // clear of the border, as a problem's text is
+			said.PadBottom = 1
+		}
+		children = append(children, said)
+	}
+	if len(children) == 0 {
+		return nil
+	}
 	// Taller than the room beside the line (above or below it, inside the
 	// border; the editor's rows, as positionPoint has them), the problems
 	// scroll; shorter, the Scroll is as tall as they are, as the host
@@ -115,13 +147,30 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 	return []layout.Node{mark, kit.Popover{ID: idDiagnosticPanel, Anchor: idDiagnosticAnchor, Width: width, Inset: true, Children: children}.Layout()}
 }
 
+// hoverOff reports something over the code that a hover would be in the way
+// of: a dialog, a menu, a list or an answer at the caret.
+func (s *State) hoverOff() bool {
+	return s.activeOverlay() != overlayNone || s.completion.open || s.quickFix.open || s.docInfo.open
+}
+
+// nameAt is the name at byte column col of line, which a pointer past its
+// end is not on.
+func nameAt(line string, col int) (word [2]int) {
+	if col < len(line) {
+		if r, _ := utf8.DecodeRuneInString(line[max(col, 0):]); buffer.WordRune(r) {
+			word[0], word[1], _ = wordRange(line, col)
+		}
+	}
+	return word
+}
+
 func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	s.hoverCode = codeHover{}
 	h := &s.diagnosticHover
 	if h.popup && (m.Target == idDiagnosticPanel || m.Target == idDiagnosticAnchor || strings.HasPrefix(m.Target, idDiagnosticPanel+".")) {
 		return // the pointer may enter the popover to read it
 	}
-	if m.Target != idEditorBody || m.Action == flatte.MouseRelease || s.completion.open {
+	if m.Target != idEditorBody || m.Action == flatte.MouseRelease || m.Button != flatte.MouseNone || s.hoverOff() {
 		s.stopDiagnosticHover()
 		return
 	}
@@ -134,36 +183,73 @@ func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State])
 	p := s.posAt(x, y)
 	s.hoverCode = codeHover{file: f, pos: p}
 	items := s.diagnosticItemsAt(f, p.Line, p.Col, x)
-	if len(items) == 0 {
+	inGutter := x < s.gutterCols(f.doc.Lines())
+	var word [2]int
+	if svc := s.servingService(f); !inGutter && svc != nil && !s.settings.cfg.Editor.NoHoverDocs {
+		word = nameAt(f.doc.Line(p.Line), p.Col)
+	}
+	if len(items) == 0 && word[0] == word[1] {
 		s.stopDiagnosticHover()
 		return
 	}
-	if h.file == f && h.line == p.Line && h.pointerX == m.X && h.pointerY == m.Y {
-		return
+	if h.file == f && h.line == p.Line && h.version == f.doc.Version() {
+		if h.pointerX == m.X && h.pointerY == m.Y {
+			return
+		}
+		if h.popup && word[0] < word[1] && h.word == word && slices.EqualFunc(h.items, items, diagnostic.sameAs) {
+			return // still on the name it is about
+		}
 	}
 	s.stopDiagnosticHover()
 	scope := flatte.NewScope(fx, "diagnostic.hover")
 	anchorCol := p.Col
-	if x < s.gutterCols(f.doc.Lines()) {
+	switch {
+	case inGutter:
 		v := s.paneView(s.pane)
 		anchorCol = v.atDisplayCol(p.Line, s.activePane().left)
+	case word[0] < word[1]:
+		anchorCol = word[0]
 	}
 	s.diagnosticHover = diagnosticHoverState{
 		scope: scope, file: f, pane: s.pane, line: p.Line,
 		pointerX: m.X, pointerY: m.Y,
-		anchor: buffer.Pos{Line: p.Line, Col: anchorCol}, items: items,
+		anchor: buffer.Pos{Line: p.Line, Col: anchorCol}, items: items, word: word, version: f.doc.Version(),
 	}
 	_ = flatte.ScopeEvery(scope, fx, diagnosticHoverDelay, func(s *State, _ time.Time) {
 		if s.diagnosticHover.scope != scope {
 			return
 		}
-		if s.currentFile().openFile != f || s.activeOverlay() != overlayNone || f.diagnostics.version != f.lspVersion {
+		if s.currentFile().openFile != f || s.hoverOff() || len(items) > 0 && f.diagnostics.version != f.lspVersion || s.diagnosticHover.version != f.doc.Version() {
 			s.stopDiagnosticHover()
 			return
 		}
 		s.diagnosticHover.scope.Cancel()
 		s.diagnosticHover.scope = nil
 		s.diagnosticHover.popup = true
+		s.askHoverDoc(fx)
+	})
+}
+
+// askHoverDoc asks the language server about the name the pointer rests on;
+// what it says shows under the name's problems. No answer is no word.
+func (s *State) askHoverDoc(fx flatte.Effects[State]) {
+	h := &s.diagnosticHover
+	f, version := h.file, h.version
+	svc := s.servingService(f)
+	if h.word[0] == h.word[1] || svc == nil {
+		return
+	}
+	s.syncLanguageText(svc, f)
+	at := buffer.Pos{Line: h.line, Col: h.word[0]}
+	query, service := lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), at)}, svc.service
+	flatte.Latest(fx, "edit.hover", func(ctx context.Context) (docAnswer, error) {
+		return hoverAnswer(ctx, service, query)
+	}, func(s *State, res docAnswer, err error) {
+		h := &s.diagnosticHover
+		if err != nil || res.empty(docDocumentation) || !h.popup || h.file != f || h.version != version || h.line != at.Line || h.word[0] != at.Col {
+			return
+		}
+		h.doc = res.docs[0]
 	})
 }
 

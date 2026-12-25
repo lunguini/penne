@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -212,9 +213,9 @@ func TestEventUsages(t *testing.T) {
 		{files[2], buffer.Pos{Line: 1, Col: 30}, "src/Global.vue 1:27 | src/Global.vue 4:19, src/Page.vue 13:11, src/Other.vue 6:18"},
 		{files[0], buffer.Pos{Line: 12, Col: 32}, ""},
 	} {
-		declared, used, ok := r.EventUsages(c.file, c.pos, files)
+		places, ok := r.EventUsages(c.file, c.pos, files)
 		var said [2][]string
-		for i, ps := range [][]Place{declared, used} {
+		for i, ps := range [][]Place{places.Declared, places.Used} {
 			for _, p := range ps {
 				said[i] = append(said[i], r.where(p, true))
 			}
@@ -234,6 +235,33 @@ func TestDeclared(t *testing.T) {
 	r := shop(t)
 	if got := r.where(r.Declared(Place{File: filepath.Join(r.Root, "src/cart.ts"), At: buffer.Pos{Line: 3, Col: 11}})); got != "src/cart.ts 2:8" {
 		t.Fatalf("the store's total is at %q", got)
+	}
+}
+
+// What a function gives back is told apart from an object made for a call,
+// and a listener on a component nobody knows from one on a page's element.
+func TestGivenBackAndUnsure(t *testing.T) {
+	t.Parallel()
+	r := project(t, map[string]string{
+		"use.ts": "export function useChips() {\n  const picked = ref([])\n  return { picked }\n}\nconst left = 1\nscrollTo({ left })\n",
+		"A.vue":  "<script setup>\nconst emit = defineEmits(['pick'])\n</script>\n",
+		"B.vue":  "<script setup>\nimport A from './A.vue'\n</script>\n<template>\n  <A @pick=\"x\" />\n  <Lost @pick=\"x\" />\n  <component :is=\"A\" @pick=\"x\" />\n  <p @pick=\"x\" />\n</template>\n",
+	})
+	at := func(file string, line, col int) Place {
+		return Place{File: filepath.Join(r.Root, file), At: buffer.Pos{Line: line, Col: col}}
+	}
+	for _, c := range []struct {
+		line, col        int
+		shorthand, given bool
+	}{{2, 11, true, true}, {1, 8, false, true}, {5, 11, true, false}, {4, 6, false, false}} {
+		if p := at("use.ts", c.line, c.col); r.Shorthand(p) != c.shorthand || r.GivenBack(p) != c.given {
+			t.Errorf("%d:%d is a shorthand %v, given back %v", c.line, c.col, r.Shorthand(p), r.GivenBack(p))
+		}
+	}
+	b := filepath.Join(r.Root, "B.vue")
+	places, ok := r.EventUsages(filepath.Join(r.Root, "A.vue"), buffer.Pos{Line: 1, Col: 28}, []string{b})
+	if want := []Place{at("B.vue", 5, 9), at("B.vue", 6, 22)}; !ok || places.Name != "pick" || !slices.Equal(places.Unsure, want) || !slices.Equal(places.Used, []Place{at("B.vue", 4, 6)}) {
+		t.Errorf("%v %+v", ok, places)
 	}
 }
 

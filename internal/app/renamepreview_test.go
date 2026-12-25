@@ -134,24 +134,15 @@ func TestRenamePreviewFitsInsideEditorPane(t *testing.T) {
 	t.Parallel()
 	d, _ := renamePreviewFixture(t, true, "")
 	s := d.State()
-	ctx := flatte.RenderContext{Width: 120, Height: 40, Graphical: true}
-	root := View(s, ctx).Root
-	scene := layout.LayoutScene(root, 120*windowMetrics.Column, 40*windowMetrics.Line, windowMetrics)
 	bodyID := s.paneView(s.renamePreview.pane).id(idEditorBody)
-	body, ok := scene.Rects[bodyID]
-	if !ok {
-		t.Fatalf("editor body %q is not in the layout", bodyID)
-	}
-	panel, ok := scene.Rects[idRenamePreview]
-	if !ok {
-		t.Fatal("rename preview is not in the layout")
-	}
-	left, right := panel.X-body.X, body.X+body.W-panel.X-panel.W
-	if left < 2*windowMetrics.Column || right < 2*windowMetrics.Column {
-		t.Fatalf("rename preview has pane margins %.1fpt and %.1fpt: pane=%+v preview=%+v", left, right, body, panel)
-	}
-	if panel.W > 420 {
-		t.Fatalf("rename preview width %.1fpt exceeds its 420pt cap", panel.W)
+	for _, width := range []int{200, 120, 80} {
+		d.Resize(width, 40)
+		d.Settle()
+		rects := frameLayout(d).Rects
+		body, panel := rects[bodyID], rects[idRenamePreview]
+		if panel.W == 0 || panel.X <= body.X || panel.X+panel.W >= body.X+body.W || panel.W > renameColumns {
+			t.Errorf("at %d columns the preview %+v is not inside the code view %+v", width, panel, body)
+		}
 	}
 }
 
@@ -272,4 +263,36 @@ func TestRenamePreviewOrderAndTotal(t *testing.T) {
 	if frame := frameText(d.Frame()); !strings.Contains(frame, "4 changes in 4 files") {
 		t.Fatalf("no total:\n%s", frame)
 	}
+}
+
+// An edit that lands by itself (a rename, a fix, a file read again) is told
+// to the language server then, not at the user's next key: what it says of
+// the old text would stand until then.
+func TestAnAppliedEditIsToldTheServerAtOnce(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Renames = true
+	fake.Rename = func(_ context.Context, params *protocol.RenameParams) (*protocol.WorkspaceEdit, error) {
+		return &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{params.TextDocument.URI: {protoEdit(4, 8, 4, 16, params.NewName)}}}, nil
+	}
+	fake.Diagnostics = func(_ string, version int32) []protocol.Diagnostic {
+		if version < 2 {
+			return nil
+		}
+		return []protocol.Diagnostic{{Range: protocol.Range{Start: protocol.Position{Line: 4, Character: 8}, End: protocol.Position{Line: 4, Character: 15}}, Severity: protocol.DiagnosticSeverityError, Message: protocol.String("undefined: Welcome")}}
+	}
+	d := launch(t, languageFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the language server", func(*State) bool { return f.diagnostics.answered })
+	s := d.State()
+	s.settings.cfg.Editor.PreviewRename = config.RenamePreviewNever
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 10}, false)
+	d.Send(shift(flatte.KeyF6))
+	typeText(d, "Welcome")
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the rename", func(s *State) bool { return strings.Contains(s.currentFile().doc.Line(4), "Welcome") })
+	if f.lspDocVersion != f.doc.Version() {
+		t.Error("the server has the text from before the rename")
+	}
+	waitFor(t, d, "the problem it brings", func(*State) bool { return len(f.diagnostics.items) == 1 })
 }

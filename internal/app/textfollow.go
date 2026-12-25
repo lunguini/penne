@@ -81,6 +81,23 @@ func (s *State) followText(f *openFile, c editor.TextChange) {
 	}
 }
 
+// tellServer gives f's text to its language server now, once a change of it
+// is whole: one that lands by itself (a rename, a file read again) has no
+// event after it to do so (syncLanguage). What was said of a text the tab no
+// longer shows goes first, or the answer would go with it.
+func (s *State) tellServer(f *openFile) {
+	for _, w := range s.windowsNow() {
+		g := w.s.fileOf(f.fileDoc)
+		if g == nil || g.lspVersion == 0 {
+			continue
+		}
+		w.s.holdStale()
+		if svc := w.s.servingService(g); svc != nil {
+			w.s.syncLanguageText(svc, g)
+		}
+	}
+}
+
 // closedMarks are the files, by absolute path, that some window does not
 // have open and holds lines of (lineFollower.closed).
 func (s *State) closedMarks() map[string]bool {
@@ -279,4 +296,5 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	s.keepTab(f.path) // an edited preview stays
 	s.colorize(f, fx)
 	s.noteEditForAutoSave(fx)
+	s.tellServer(f)
 }

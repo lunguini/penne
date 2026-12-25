@@ -528,6 +528,8 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Editor.NoProjectStyle
 	case keyIndentGuides:
 		return &c.Editor.NoIndentGuides
+	case keyHoverDocs:
+		return &c.Editor.NoHoverDocs
 	case keyFormatOnSave:
 		return &c.Editor.FormatOnSave
 	case keyTrimSpace:
