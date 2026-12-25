@@ -249,7 +249,7 @@ func intellijFromScheme(ui map[string]string, schemeXML []byte, dark *bool) (The
 	}
 	for _, r := range intellijUI {
 		for _, k := range r.keys {
-			c, ok := parseColor(ui[k])
+			c, ok := ParseColor(ui[k])
 			f.set(r.role, c, ok)
 		}
 	}
@@ -286,7 +286,7 @@ func intellijColor(v string) (c color.NRGBA, ok bool) {
 	if len(v) < 6 {
 		v = strings.Repeat("0", 6-len(v)) + v
 	}
-	return parseColor(v)
+	return ParseColor(v)
 }
 
 // readLimited reads a single file within the size limit.

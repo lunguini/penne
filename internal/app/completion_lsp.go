@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"image/color"
+	"strings"
 	"unicode/utf8"
 
 	"go.lsp.dev/protocol"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/extension"
 	"github.com/lunguini/penne/internal/lsp"
 )
 
@@ -88,7 +91,8 @@ func completionWordStart(text buffer.Text, pos buffer.Pos) buffer.Pos {
 // a snippet's levels are unit, and an item's details resolve through service.
 func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text buffer.Text, unit string) completionList {
 	out := completionList{incomplete: list.Incomplete, items: make([]completionItem, 0, len(list.Items))}
-	for _, item := range list.Items {
+	for i := range list.Items {
+		item := &list.Items[i]
 		edit := serverTextEdit(item.Edit, text)
 		var stops []tabStop
 		if item.Snippet {
@@ -98,21 +102,30 @@ func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text bu
 		for _, e := range item.Extra {
 			extra = append(extra, serverTextEdit(e, text))
 		}
+		kind := serverCompletionKind(item.Kind)
+		var swatch color.NRGBA
+		if item.Kind == protocol.CompletionItemKindColor && strings.HasPrefix(item.Documentation, "#") {
+			if c, ok := extension.ParseColor(item.Documentation); ok {
+				kind, swatch = kindColor, c
+			}
+		}
 		out.items = append(out.items, completionItem{
 			label:     item.Label,
 			detail:    item.Detail,
 			doc:       item.Documentation,
 			md:        item.DocMarkdown,
-			kind:      serverCompletionKind(item.Kind),
+			kind:      kind,
+			swatch:    swatch,
 			filter:    item.FilterText,
 			sort:      item.SortText,
 			edit:      edit,
 			extra:     extra,
 			stops:     stops,
 			preselect: item.Preselect,
+			again:     item.Again,
 			server:    true,
 			resolve: func(ctx context.Context) (completionInfo, error) {
-				r, err := service.ResolveCompletion(ctx, item)
+				r, err := service.ResolveCompletion(ctx, *item)
 				info := completionInfo{detail: r.Detail, doc: r.Documentation, md: r.DocMarkdown}
 				if len(item.Extra) == 0 {
 					for _, e := range r.Extra {

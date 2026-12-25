@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"image/color"
 
 	"github.com/lunguini/penne/internal/buffer"
 )
@@ -27,6 +28,7 @@ const (
 	kindSnippet
 	kindFile
 	kindHeading // a Markdown heading, as a link's #anchor
+	kindColor   // a color, or what has one: completionItem.swatch
 )
 
 // textEdit replaces [from, to) with text: byte columns into the buffer
@@ -50,6 +52,10 @@ type completionItem struct {
 	edit   textEdit
 	extra  []textEdit
 	stops  []tabStop // a snippet's tab stops in edit.text (snippet.go)
+
+	swatch color.NRGBA // a kindColor's
+	skip   int         // how much of what is typed (completion.start on) is before what it replaces: not matched
+	again  bool        // chosen, more is asked for: it is the beginning of something (Tailwind's "hover:")
 
 	preselect bool // the source says to select it (ranked first of its kind of match)
 	server    bool // a language server's item

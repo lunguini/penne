@@ -48,6 +48,7 @@ type CompletionItem struct {
 	Edit          TextEdit
 	Snippet       bool
 	Extra         []TextEdit
+	Again         bool // once chosen, more is to be asked for
 
 	raw    *protocol.CompletionItem // as sent, for completionItem/resolve
 	origin *Service                 // whose item it is, when two answered (beside.go)
@@ -188,6 +189,9 @@ func defaultEditRange(value protocol.CompletionItemDefaultsEditRange, word Range
 	return word
 }
 
+// commandSuggest is the command, VS Code's, by which an item asks for more.
+const commandSuggest = "editor.action.triggerSuggest"
+
 func completionItems(items []protocol.CompletionItem, word Range, format protocol.InsertTextFormat) []CompletionItem {
 	out := make([]CompletionItem, 0, len(items))
 	for i := range items {
@@ -212,6 +216,7 @@ func completionItems(items []protocol.CompletionItem, word Range, format protoco
 			Edit:          itemEdit(*item, word),
 			Snippet:       itemFormat == protocol.InsertTextFormatSnippet,
 			Extra:         textEdits(item.AdditionalTextEdits),
+			Again:         item.Command.Command == commandSuggest,
 			raw:           item,
 		})
 	}

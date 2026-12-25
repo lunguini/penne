@@ -57,7 +57,7 @@ var schemeRoles = []struct {
 func (t Theme) Scheme() theme.SchemeColors {
 	var c theme.SchemeColors
 	for _, r := range schemeRoles {
-		if v, ok := parseColor(t.Colors[r.name]); ok {
+		if v, ok := ParseColor(t.Colors[r.name]); ok {
 			*r.of(&c) = v
 		}
 	}
@@ -147,10 +147,10 @@ func (f found) finish(label string, dark *bool) (Theme, error) {
 	return t, nil
 }
 
-// parseColor reads a color as themes write it: "#rgb", "#rgba",
+// ParseColor reads a color as themes write it: "#rgb", "#rgba",
 // "#rrggbb", "#rrggbbaa", with or without the "#"; ok is false for
 // anything else (a named color, a reference).
-func parseColor(s string) (color.NRGBA, bool) {
+func ParseColor(s string) (color.NRGBA, bool) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
 	switch len(s) {
 	case 3, 4:
@@ -204,7 +204,7 @@ func chroma(c color.NRGBA) float64 {
 func firstColorful(cs ...string) (color.NRGBA, bool) {
 	var first *color.NRGBA
 	for _, s := range cs {
-		c, ok := parseColor(s)
+		c, ok := ParseColor(s)
 		if !ok {
 			continue
 		}

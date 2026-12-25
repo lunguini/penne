@@ -66,7 +66,7 @@ func importZed(name string, b []byte) (Built, error) {
 		str := func(k string) string { s, _ := zt.Style[k].(string); return s }
 		for _, r := range zedRoles {
 			for _, k := range r.keys {
-				c, ok := parseColor(str(k))
+				c, ok := ParseColor(str(k))
 				f.set(r.role, c, ok)
 			}
 		}
@@ -74,7 +74,7 @@ func importZed(name string, b []byte) (Built, error) {
 		for _, s := range zedSyntax {
 			entry, _ := syn[s.name].(map[string]any)
 			v, _ := entry["color"].(string)
-			c, ok := parseColor(v)
+			c, ok := ParseColor(v)
 			f.set(s.role, c, ok)
 		}
 		var dark *bool

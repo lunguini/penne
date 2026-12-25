@@ -61,9 +61,10 @@ func (s *State) serveAlso(svc *languageService, key serviceKey, dir string, fx f
 
 // ownService is the service of key's language's own server, for a file in
 // dir. Most run for any file; one that is of no use in a project without
-// some file (GraphQL's schema) says so as those beside others do.
+// some file (GraphQL's schema) says so as those beside others do, and for one
+// the project may have itself (Svelte's) that is looked for the same way.
 func (s *State) ownService(key serviceKey, dir string, fx flatte.Effects[State]) *languageService {
-	if d := described(key.lang).Server; d != nil && d.When.Any() && !s.userLanguageServer(key.lang) {
+	if d := described(key.lang).Server; d != nil && (d.When.Any() || d.ProjectFirst) && !s.userLanguageServer(key.lang) {
 		return s.whereUsed(key, dir, fx)
 	}
 	return s.languageServiceFor(key, dir, fx)

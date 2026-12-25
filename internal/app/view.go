@@ -134,7 +134,7 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 			kids = append(kids, panel)
 		}
 	}
-	kids = append(kids, s.completionView(ctx.Width, g)...)
+	kids = append(kids, s.completionView(ctx.Width, pal, g)...)
 	kids = append(kids, s.quickFixView(g)...)
 	kids = append(kids, s.docInfoView(g)...)
 	kids = append(kids, s.quickFixBulbView(g)...)

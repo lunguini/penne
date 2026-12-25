@@ -46,9 +46,9 @@ func tmTheme(b []byte, label string) (Theme, string, error) {
 		str := func(k string) string { s, _ := set[k].(string); return s }
 		scope, _ := d["scope"].(string)
 		if strings.TrimSpace(scope) == "" {
-			bg, okBg := parseColor(str("background"))
+			bg, okBg := ParseColor(str("background"))
 			f.set("Content", bg, okBg)
-			fg, okFg := parseColor(str("foreground"))
+			fg, okFg := ParseColor(str("foreground"))
 			f.set("Text", fg, okFg)
 			continue
 		}
