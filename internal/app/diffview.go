@@ -178,6 +178,8 @@ type diffView struct {
 	// The current change (diffstep.go).
 	at      int    // which of its changes, counted from 1 (0: none yet)
 	atKey   string // that change's key
+	edge    int    // the step past the last (1) or first (-1) change that named the next file
+	land    int    // once compared, go to its first change (1) or its last (-1)
 	ahead   bool   // it stands where that one was: a step on lands on it
 	stepped bool   // what is picked is what a step picked, not the user
 
@@ -915,7 +917,7 @@ func (s *State) diffKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if dv.treeGone {
 		return s.removedKey(s.removedUnder(dv.path), k, fx)
 	}
-	if s.chosenKey(dv, k) {
+	if s.chosenKey(dv, k) || s.diffShortcut(k, fx) {
 		return true
 	}
 	page := float64(max(s.editorRows-1, 1))
@@ -953,7 +955,7 @@ func (s *State) diffKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 }
 
 // diffClick handles the diff bar's buttons.
-func (s *State) diffClick(target string) bool {
+func (s *State) diffClick(target string, fx flatte.Effects[State]) bool {
 	dv := s.shownDiff()
 	if dv == nil {
 		return false
@@ -963,9 +965,9 @@ func (s *State) diffClick(target string) bool {
 	}
 	switch target {
 	case idDiffPrev:
-		s.stepChange(-1)
+		s.stepChange(-1, fx)
 	case idDiffNext:
-		s.stepChange(1)
+		s.stepChange(1, fx)
 	case idDiffMode:
 		s.diffUnified = !s.diffUnified
 		s.clampDiff(s.shownDiff())

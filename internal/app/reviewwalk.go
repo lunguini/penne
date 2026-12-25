@@ -58,16 +58,26 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 			out = append(out, reviewStop{row: row, index: i, key: key, proven: r.proven(i), more: cl.rows[row].more})
 		}
 	}
-	for _, narrowed := range []bool{true, false} { // what the page is narrowed to first, and then the rest
+	for _, row := range cl.pageOrder() {
+		add(row)
+	}
+	return out
+}
+
+// pageOrder is cl's rows in the page's order: what it is narrowed to first,
+// then the rest, then the files the session's tools did not change.
+func (cl *changeList) pageOrder() []int {
+	var out []int
+	for _, narrowed := range []bool{true, false} {
 		for _, it := range cl.all {
 			if cl.shows(it.row) == narrowed {
-				add(it.row)
+				out = append(out, it.row)
 			}
 		}
 	}
 	for i, r := range cl.rows {
 		if r.more {
-			add(i)
+			out = append(out, i)
 		}
 	}
 	return out
@@ -297,6 +307,12 @@ func (s *State) showReviewHunk(dv *diffView, i int) {
 // that one is no longer there (the agent went on), the first not accepted
 // takes its place, else the walk goes on.
 func (s *State) landReview(dv *diffView, fx flatte.Effects[State]) {
+	if n := len(dv.hunks()); dv.land != 0 && !dv.loading && dv.computed {
+		if n > 0 {
+			s.showReviewHunk(dv, map[int]int{1: 0, -1: n - 1}[dv.land])
+		}
+		dv.land = 0
+	}
 	if dv.next == nil || dv.loading || !dv.computed {
 		return
 	}

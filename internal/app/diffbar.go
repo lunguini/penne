@@ -285,7 +285,7 @@ func (s *State) diffOverflowPanel(frameW int, graphical bool, dv *diffView) layo
 	return kit.Popover{ID: s.id(idDiffOverflowPanel), Anchor: anchor, Width: width, Children: children}.Layout()
 }
 
-func (s *State) diffOverflowMouse(m flatte.MouseEvent) {
+func (s *State) diffOverflowMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	dv := s.shownDiff()
 	if dv == nil || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
 		return
@@ -300,14 +300,14 @@ func (s *State) diffOverflowMouse(m flatte.MouseEvent) {
 	for _, item := range s.diffOverflowItems(dv) {
 		if m.Target == s.id(item.id) {
 			dv.diffOverflow = false
-			s.diffClick(item.id)
+			s.diffClick(item.id, fx)
 			return
 		}
 	}
 	dv.diffOverflow = false
 }
 
-func (s *State) diffOverflowKey(k flatte.KeyEvent) bool {
+func (s *State) diffOverflowKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	dv := s.shownDiff()
 	if dv == nil {
 		return false
@@ -327,7 +327,7 @@ func (s *State) diffOverflowKey(k flatte.KeyEvent) bool {
 		if dv.overflowCursor >= 0 && dv.overflowCursor < len(items) {
 			id := items[dv.overflowCursor].id
 			dv.diffOverflow = false
-			s.diffClick(id)
+			s.diffClick(id, fx)
 		}
 		return true
 	default:

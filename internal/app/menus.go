@@ -166,8 +166,11 @@ func Menus(s *State) []flatte.Menu {
 	}
 	nextChange := item(mNextChange)
 	prevChange := item(mPrevChange)
-	noChanges := s.shownDiff() == nil && !f.ready()
+	noChanges := s.shownDiff() == nil && s.shownChanges() == nil && !f.ready()
 	nextChange.Disabled, prevChange.Disabled = noChanges, noChanges
+	nextFile, prevFile := item(mNextChangedFile), item(mPrevChangedFile)
+	nextFile.Disabled = s.shownDiff() == nil
+	prevFile.Disabled = nextFile.Disabled
 	peekChange, revertChange := item(mPeekChange), item(mRevertChange)
 	peekChange.Disabled, revertChange.Disabled = !f.ready(), !f.ready()
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
@@ -274,7 +277,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mSelectOpened), item(mExpandFolder), item(mCollapseAll), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, indentation, softWrap, mdPreview, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
+		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, nextFile, prevFile, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, review, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -800,8 +803,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openChanges(s.project(), session, fx).agent = session
 	case mNextChange, mPrevChange:
 		if s.notice = s.whyNot(id); s.notice == "" {
-			s.stepChange(map[string]int{mNextChange: 1, mPrevChange: -1}[id])
+			s.stepChange(map[string]int{mNextChange: 1, mPrevChange: -1}[id], fx)
 		}
+	case mNextChangedFile, mPrevChangedFile:
+		s.stepChangedFile(map[string]int{mNextChangedFile: 1, mPrevChangedFile: -1}[id], fx)
 	case mPeekChange:
 		s.peekAtCaret()
 	case mRevertChange:
