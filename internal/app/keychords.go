@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/lunguini/flatte"
 )
@@ -91,30 +92,38 @@ func (b keyBinding) usesCmd() bool {
 	return b.first.Mod.Contains(flatte.ModSuper) || b.then.Mod.Contains(flatte.ModSuper)
 }
 
-// sendable reports a binding a plain terminal can send: no stroke with ⌘, with
-// Ctrl and Shift on a character (it emits the plain control character), or
-// Ctrl+` (Ctrl+Space), Ctrl+- (Ctrl+/) or Ctrl+Tab (Tab) — only a terminal with the kitty
-// keyboard protocol can.
+// sendable reports a binding a terminal can send (terminalStrokeRules).
 func (b keyBinding) sendable() bool {
 	return !b.tap() && !b.usesCmd() && terminalStrokeSendable(b.first) && (!b.two() || terminalStrokeSendable(b.then))
 }
 
-// terminalStrokeRule is strokes a plain terminal cannot send.
+// terminalStrokeRule is strokes a terminal cannot send.
 type terminalStrokeRule struct {
 	key  flatte.Key
-	char rune // 0: any
 	need flatte.Mod
+	but  string // the characters that arrive all the same
 }
 
+// terminalStrokeRules are what is lost on the way from a keyboard to a
+// program, whichever the terminal: Terminal.app, tmux and xterm send a
+// control character for Ctrl with a letter and with ] \ ^ _ and Space, and the
+// bare key, or nothing, for Ctrl with any other; ⌃I, ⌃M and ⌃[ are Tab,
+// Enter and Escape themselves; Enter, Tab and Backspace have no Ctrl of
+// their own, nor Enter and Backspace a Shift. Terminals with kitty's
+// keyboard protocol could send them all, but only to a program that asks,
+// and Flatte does not: they send the same as the others. ⌃/ arrives as ⌃_.
 var terminalStrokeRules = []terminalStrokeRule{
 	{key: flatte.KeyTab, need: flatte.ModCtrl},
+	{key: flatte.KeyEnter, need: flatte.ModCtrl},
+	{key: flatte.KeyEnter, need: flatte.ModShift},
+	{key: flatte.KeyBackspace, need: flatte.ModCtrl},
+	{key: flatte.KeyBackspace, need: flatte.ModShift},
 	{key: flatte.KeyCharacter, need: flatte.ModCtrl | flatte.ModShift},
-	{key: flatte.KeyCharacter, char: '`', need: flatte.ModCtrl},
-	{key: flatte.KeyCharacter, char: '-', need: flatte.ModCtrl}, // it arrives as ⌃/ does, where the terminal does not zoom
+	{key: flatte.KeyCharacter, need: flatte.ModCtrl, but: `abcdefghjklnopqrstuvwxyz ]\^_`},
 }
 
 func (r terminalStrokeRule) matches(k flatte.KeyEvent) bool {
-	return k.Key == r.key && (r.char == 0 || k.Rune == r.char) && k.Mod&r.need == r.need
+	return k.Key == r.key && k.Mod&r.need == r.need && (r.but == "" || !strings.ContainsRune(r.but, unicode.ToLower(k.Rune)))
 }
 
 func terminalStrokeSendable(k flatte.KeyEvent) bool {

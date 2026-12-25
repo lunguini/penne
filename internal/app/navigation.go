@@ -855,7 +855,7 @@ func (s *State) navigationKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 	if n == nil {
 		return false
 	}
-	if usageKey(n, k) {
+	if s.usageKey(n, k) {
 		s.keepUsages()
 		return true
 	}

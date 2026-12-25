@@ -247,6 +247,10 @@ type command struct {
 	keys      []string
 	scope     scope
 	also      string // more words the launcher finds it by, not shown
+	// terminal is its chord in a terminal, for keys that one cannot send
+	// (terminalStrokeRules); a preset's or the user's own that it can send
+	// goes first.
+	terminal string
 }
 
 // commands is every command, in the menu bar's order: a chord of two runs
@@ -267,7 +271,7 @@ var commands = []command{
 	// focused: their chords may be the editor's (⇧F6, ⌘⌫).
 	{id: mNewFile, label: "New File…", keys: []string{"cmd+n", "ctrl+n"}, scope: inFiles},
 	{id: mRenameFile, label: "Rename…", keys: []string{"f2"}, scope: inFiles},
-	{id: mTrashFile, label: treeTrashLabel(), keys: []string{"cmd+backspace", "ctrl+backspace"}, scope: inFiles},
+	{id: mTrashFile, label: treeTrashLabel(), keys: []string{"cmd+backspace", "ctrl+backspace"}, scope: inFiles, terminal: "alt+backspace"},
 	// As Fold All and Unfold All in the editor: the pane with the keyboard
 	// folds. (⌘- and ⌘= zoom the text in every keymap.)
 	{id: mCollapseAll, label: "Collapse All Folders", keys: []string{"cmd+alt+shift+[", "alt+shift+-"}, scope: inFiles, also: "files tree fold"},
@@ -285,7 +289,7 @@ var commands = []command{
 	{id: mRemoveFolder, label: "Remove Folder from Workspace"},
 	{id: mSave, label: "Save", keys: []string{"cmd+s", "ctrl+s"}},
 	{id: mSaveAll, label: "Save All", keys: []string{"cmd+alt+s", "ctrl+alt+s"}},
-	{id: mSettings, label: "Settings…", keys: []string{"cmd+,", "ctrl+,"}},
+	{id: mSettings, label: "Settings…", keys: []string{"cmd+,", "ctrl+,"}, terminal: "alt+shift+,"},
 	{id: mKeyboardShortcuts, label: "Keyboard Shortcuts…"},
 	{id: mInstallExtension, label: "Install Extension from File…"},
 	{id: mCloseTab, label: "Close Tab", keys: []string{"cmd+w", "ctrl+w"}},
@@ -305,16 +309,16 @@ var commands = []command{
 	{id: mBookmarkToggle, label: "Toggle Bookmark", keys: []string{"f3"}, scope: inEditor},
 	{id: mBookmarkMnemonic, label: "Toggle Mnemonic Bookmark…", keys: []string{"alt+f3"}, scope: inEditor},
 	{id: mShowBookmarks, label: "Show Bookmarks…", keys: []string{"cmd+f3", "ctrl+alt+q"}},
-	{id: mGoToBookmark0, label: "Go to Bookmark 0", keys: []string{"ctrl+0"}, scope: inEditor},
-	{id: mGoToBookmark1, label: "Go to Bookmark 1", keys: []string{"ctrl+1"}, scope: inEditor},
-	{id: mGoToBookmark2, label: "Go to Bookmark 2", keys: []string{"ctrl+2"}, scope: inEditor},
-	{id: mGoToBookmark3, label: "Go to Bookmark 3", keys: []string{"ctrl+3"}, scope: inEditor},
-	{id: mGoToBookmark4, label: "Go to Bookmark 4", keys: []string{"ctrl+4"}, scope: inEditor},
-	{id: mGoToBookmark5, label: "Go to Bookmark 5", keys: []string{"ctrl+5"}, scope: inEditor},
-	{id: mGoToBookmark6, label: "Go to Bookmark 6", keys: []string{"ctrl+6"}, scope: inEditor},
-	{id: mGoToBookmark7, label: "Go to Bookmark 7", keys: []string{"ctrl+7"}, scope: inEditor},
-	{id: mGoToBookmark8, label: "Go to Bookmark 8", keys: []string{"ctrl+8"}, scope: inEditor},
-	{id: mGoToBookmark9, label: "Go to Bookmark 9", keys: []string{"ctrl+9"}, scope: inEditor},
+	{id: mGoToBookmark0, label: "Go to Bookmark 0", keys: []string{"ctrl+0"}, scope: inEditor, terminal: "alt+shift+0"},
+	{id: mGoToBookmark1, label: "Go to Bookmark 1", keys: []string{"ctrl+1"}, scope: inEditor, terminal: "alt+shift+1"},
+	{id: mGoToBookmark2, label: "Go to Bookmark 2", keys: []string{"ctrl+2"}, scope: inEditor, terminal: "alt+shift+2"},
+	{id: mGoToBookmark3, label: "Go to Bookmark 3", keys: []string{"ctrl+3"}, scope: inEditor, terminal: "alt+shift+3"},
+	{id: mGoToBookmark4, label: "Go to Bookmark 4", keys: []string{"ctrl+4"}, scope: inEditor, terminal: "alt+shift+4"},
+	{id: mGoToBookmark5, label: "Go to Bookmark 5", keys: []string{"ctrl+5"}, scope: inEditor, terminal: "alt+shift+5"},
+	{id: mGoToBookmark6, label: "Go to Bookmark 6", keys: []string{"ctrl+6"}, scope: inEditor, terminal: "alt+shift+6"},
+	{id: mGoToBookmark7, label: "Go to Bookmark 7", keys: []string{"ctrl+7"}, scope: inEditor, terminal: "alt+shift+7"},
+	{id: mGoToBookmark8, label: "Go to Bookmark 8", keys: []string{"ctrl+8"}, scope: inEditor, terminal: "alt+shift+8"},
+	{id: mGoToBookmark9, label: "Go to Bookmark 9", keys: []string{"ctrl+9"}, scope: inEditor, terminal: "alt+shift+9"},
 	{id: mSurround, label: "Surround With…", keys: []string{"alt+cmd+t", "ctrl+alt+t"}, scope: inEditor},
 	{id: mReformat, label: "Reformat Code", scope: inEditor},
 	{id: mOptimizeImports, label: "Optimize Imports", scope: inEditor},
@@ -322,8 +326,8 @@ var commands = []command{
 	{id: mDeleteLine, label: "Delete Line", keys: []string{"cmd+shift+k", "alt+shift+k"}, scope: inEditor},
 	{id: mJoinLines, label: "Join Lines", keys: []string{"ctrl+shift+j", "alt+shift+j"}, scope: inEditor},
 	// VS Code's ⌘↩ and ⇧⌘↩, and IntelliJ's ⇧↩.
-	{id: mStartLine, label: "Start New Line", keys: []string{"cmd+enter", "shift+enter"}, scope: inEditor},
-	{id: mStartLineBefore, label: "Start New Line Before", keys: []string{"cmd+shift+enter", "ctrl+alt+enter"}, scope: inEditor},
+	{id: mStartLine, label: "Start New Line", keys: []string{"cmd+enter", "shift+enter"}, scope: inEditor, terminal: "ctrl+j"},
+	{id: mStartLineBefore, label: "Start New Line Before", keys: []string{"cmd+shift+enter", "ctrl+alt+enter"}, scope: inEditor, terminal: "ctrl+alt+l"},
 	{id: mMoveLineUp, label: "Move Line Up", keys: []string{"alt+up"}, scope: inEditor},
 	{id: mMoveLineDown, label: "Move Line Down", keys: []string{"alt+down"}, scope: inEditor},
 	{id: mSelectAllOccurrences, label: "Select All Occurrences", scope: inEditor},
@@ -337,8 +341,8 @@ var commands = []command{
 	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "alt+shift+h", "ctrl+shift+h"}},
 	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "alt+shift+n", "ctrl+alt+shift+f"}},
 	{id: mSearchPane, label: "Find in Files Pane"},
-	{id: mNextResult, label: "Next Result", keys: []string{"ctrl+alt+."}},
-	{id: mPrevResult, label: "Previous Result", keys: []string{"ctrl+alt+,"}},
+	{id: mNextResult, label: "Next Result", keys: []string{"ctrl+alt+."}, terminal: "f8"},
+	{id: mPrevResult, label: "Previous Result", keys: []string{"ctrl+alt+,"}, terminal: "shift+f8"},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+alt+g"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor, also: "declaration"},
@@ -347,7 +351,7 @@ var commands = []command{
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-", "ctrl+alt+left"}},
 	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "ctrl+alt+right", "alt+]"}},
-	{id: mLastEdit, label: "Last Edit Location", keys: []string{"cmd+shift+backspace", "ctrl+alt+backspace"}},
+	{id: mLastEdit, label: "Last Edit Location", keys: []string{"cmd+shift+backspace", "ctrl+alt+backspace"}, terminal: "alt+shift+z"},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
@@ -360,13 +364,13 @@ var commands = []command{
 	{id: mCallHierarchy, label: "Call Hierarchy", keys: []string{"ctrl+alt+h"}, scope: inEditor, also: "tree"},
 	{id: mTypeHierarchy, label: "Type Hierarchy", keys: []string{"ctrl+h"}, scope: inEditor, also: "tree"},
 	{id: mRefactorThis, label: "Refactor This…", keys: []string{"ctrl+t"}, scope: inEditor},
-	{id: mExtractFunction, label: "Extract Function", keys: []string{"cmd+alt+m", "ctrl+alt+m"}, scope: inEditor},
+	{id: mExtractFunction, label: "Extract Function", keys: []string{"cmd+alt+m", "ctrl+alt+m"}, scope: inEditor, terminal: "alt+x"},
 	{id: mExtractVariable, label: "Extract Variable", keys: []string{"cmd+alt+v", "ctrl+alt+v"}, scope: inEditor},
 	{id: mInline, label: "Inline", scope: inEditor},
 	{id: mMoveRefactor, label: "Move", scope: inEditor},
 	{id: mChangeSignature, label: "Change Signature", scope: inEditor},
-	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor, also: "collapse"},
-	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor, also: "expand"},
+	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor, also: "collapse", terminal: "alt+shift+["},
+	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor, also: "expand", terminal: "alt+shift+]"},
 	{id: mFoldAll, label: "Fold All", keys: []string{"cmd+ctrl+["}, scope: inEditor, also: "collapse"},
 	{id: mUnfoldAll, label: "Unfold All", keys: []string{"cmd+ctrl+]"}, scope: inEditor, also: "expand"},
 	{id: mFoldTree, label: "Fold Recursively", scope: inEditor, also: "collapse"},
@@ -393,7 +397,7 @@ var commands = []command{
 	{id: mIndentation, label: "Indentation…", also: "tabs spaces indent size"},
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
 	{id: mMarkdownPreview, label: "Markdown Live", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
-	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}},
+	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}, terminal: "alt+="},
 	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "alt+-", "ctrl+shift+-"}},
 	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "alt+0"}},
 	{id: mBranches, label: "Branches…"},
@@ -672,8 +676,8 @@ var presets = []preset{
 		mRename:            {"f2"},
 		mRefactorThis:      {"ctrl+shift+r", "ctrl+t"},
 		mLanguage:          {"cmd+k m", "f6"},
-		mKeyboardShortcuts: {"cmd+k cmd+s", "ctrl+k ctrl+s"}, // VS Code on Linux
-		mQuickDoc:          {"cmd+k cmd+i", "ctrl+k ctrl+i"}, // Show Hover (F1 is the palette there)
+		mKeyboardShortcuts: {"cmd+k cmd+s", "ctrl+k ctrl+s"},             // VS Code on Linux
+		mQuickDoc:          {"cmd+k cmd+i", "ctrl+k ctrl+i", "ctrl+k i"}, // a terminal's ⌃I is Tab; Show Hover (F1 is the palette there)
 		mSplitDown:         {`cmd+k cmd+\`, `alt+\`, `ctrl+shift+\`},
 		mNewTerm:           {"ctrl+shift+`", "alt+t"},
 		mChangedFiles:      {"ctrl+shift+g", "alt+c"},
@@ -693,14 +697,14 @@ var presets = []preset{
 		mTerminalFocus:     {"ctrl+`"},
 		mStartLine:         {"cmd+enter", "ctrl+enter"},
 		mStartLineBefore:   {"cmd+shift+enter", "ctrl+shift+enter"},
-		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
+		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0", "ctrl+k 0"}, // a terminal has no ⌃0 nor ⌃[
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
-		mFoldTree:          {"cmd+k cmd+[", "ctrl+k ctrl+["},
+		mFoldTree:          {"cmd+k cmd+[", "ctrl+k ctrl+[", "ctrl+k ["},
 		mUnfoldTree:        {"cmd+k cmd+]", "ctrl+k ctrl+]"},
-		mFoldLevel1:        {"cmd+k cmd+1", "ctrl+k ctrl+1"},
-		mFoldLevel2:        {"cmd+k cmd+2", "ctrl+k ctrl+2"},
-		mFoldLevel3:        {"cmd+k cmd+3", "ctrl+k ctrl+3"},
-		mFoldLevel4:        {"cmd+k cmd+4", "ctrl+k ctrl+4"},
+		mFoldLevel1:        {"cmd+k cmd+1", "ctrl+k ctrl+1", "ctrl+k 1"},
+		mFoldLevel2:        {"cmd+k cmd+2", "ctrl+k ctrl+2", "ctrl+k 2"},
+		mFoldLevel3:        {"cmd+k cmd+3", "ctrl+k ctrl+3", "ctrl+k 3"},
+		mFoldLevel4:        {"cmd+k cmd+4", "ctrl+k ctrl+4", "ctrl+k 4"},
 	}, terminal: map[string][]string{
 		mGoToSymbol:    {"alt+shift+s"},
 		mRecentFiles:   {"ctrl+e", "alt+e"},
@@ -730,6 +734,11 @@ var presets = []preset{
 		mGoToBookmark7:  {"alt+shift+7"},
 		mGoToBookmark8:  {"alt+shift+8"},
 		mGoToBookmark9:  {"alt+shift+9"},
+	}, terminal: map[string][]string{
+		mStartLine:     {"alt+n"},  // ⌃J is the terminal's
+		mLineComment:   {"ctrl+_"}, // as ⌃/ arrives
+		mBlockComment:  {"ctrl+alt+_"},
+		mToggleOutline: {"alt+7"},
 	}},
 }
 
@@ -793,11 +802,22 @@ func (s *State) resolveKeys() {
 			}
 		}
 	}
-	for id, chords := range p.terminal {
-		if custom, ok := st.cfg.Keymap.Bindings[id]; ok && len(custom) == 0 {
+	var users []keyBinding // the user's chords, which no fallback takes
+	for id := range st.cfg.Keymap.Bindings {
+		users = append(users, st.bindings[id]...)
+	}
+	for _, c := range commands {
+		id, chords := c.id, p.terminal[c.id]
+		_, own := p.chords[id]
+		custom, set := st.cfg.Keymap.Bindings[id]
+		ours := chords == nil && c.terminal != ""
+		if ours {
+			chords = []string{c.terminal}
+		}
+		if set && len(custom) == 0 {
 			continue // an explicit unbind stays unbound
 		}
-		if slices.ContainsFunc(st.bindings[id], func(b keyBinding) bool { return b.sendable() }) {
+		if (own || set || !ours) && slices.ContainsFunc(st.bindings[id], func(b keyBinding) bool { return b.sendable() }) {
 			continue // the chosen binding already works in a terminal
 		}
 		for _, chord := range chords {
@@ -806,6 +826,9 @@ func (s *State) resolveKeys() {
 				if st.keyErr == "" {
 					st.keyErr = id + ": terminal fallback " + chord
 				}
+				continue
+			}
+			if slices.ContainsFunc(users, b.overlaps) {
 				continue
 			}
 			st.terminalKeys[id] = append(st.terminalKeys[id], b.first)
@@ -930,8 +953,8 @@ func (s *State) splitTip() string {
 }
 
 // surfaceKey is the binding of id that works here: in a window the menu's,
-// else the first; in a terminal, a sendable binding or terminal-only
-// fallback, then the first that is not a double tap.
+// else the first; in a terminal, its terminal-only one or one that can be
+// sent, else none.
 func (s *State) surfaceKey(id string) (keyBinding, bool) {
 	bs := s.bindings(id)
 	if len(bs) == 0 {
@@ -943,26 +966,16 @@ func (s *State) surfaceKey(id string) (keyBinding, bool) {
 		}
 		return bs[0], true
 	}
-	for _, b := range bs {
-		if !b.usesCmd() && b.sendable() {
-			return b, true
-		}
+	if ks := s.settings.terminalKeys[id]; len(ks) > 0 {
+		return keyBinding{first: ks[0]}, true
 	}
-	for _, k := range s.settings.terminalKeys[id] {
-		b := keyBinding{first: k}
+	for _, b := range bs {
 		if b.sendable() {
 			return b, true
 		}
 	}
-	for _, b := range bs {
-		if !b.usesCmd() && !b.tap() {
-			return b, true
-		}
-	}
-	for _, b := range bs {
-		if !b.tap() { // a terminal never reports a double tap
-			return b, true
-		}
+	if id == mPaste { // the terminal's own ⌘V
+		return bs[0], true
 	}
 	return keyBinding{}, false
 }
@@ -1052,8 +1065,9 @@ func (s *State) leavesKey(id string, k flatte.KeyEvent) bool {
 // chordEq is whether a and b are the same chord: the key, the letter in
 // either case, and exactly the modifiers. With Shift, a punctuation key is
 // also its shifted twin on a US keyboard (⇧⌘| is ⇧⌘\), as hosts report
-// either.
+// either; a terminal's ⌥ says only that twin, without the Shift.
 func chordEq(a, b flatte.KeyEvent) bool {
+	a, b = shiftSaid(a), shiftSaid(b)
 	if a.Key == flatte.KeyCharacter && a.Rune == 'c' && a.Mod == flatte.ModCtrl && b.Key == flatte.KeyCtrlC && b.Mod&^flatte.ModCtrl == 0 {
 		return true
 	}
@@ -1065,6 +1079,14 @@ func chordEq(a, b flatte.KeyEvent) bool {
 		return true
 	}
 	return a.Mod.Contains(flatte.ModShift) && (shiftTwin(x) == y || shiftTwin(y) == x)
+}
+
+// shiftSaid is k with the Shift that typed it: a terminal sends ⌥⇧- as ⌥_.
+func shiftSaid(k flatte.KeyEvent) flatte.KeyEvent {
+	if k.Key == flatte.KeyCharacter && k.Mod == flatte.ModAlt && strings.ContainsRune(`!@#$%^&*()_+{}|:"<>?`, k.Rune) {
+		k.Mod |= flatte.ModShift
+	}
+	return k
 }
 
 // shiftTwin is the key beside r on a US keyboard's number row or its

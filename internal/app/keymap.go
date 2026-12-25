@@ -162,12 +162,13 @@ func (s *State) ensureShortcutTree() {
 // one that works here first; none when it has none.
 func (s *State) shortcutChordList(id string) []string {
 	var chords []string
-	if first, ok := s.surfaceKey(id); ok {
+	first, ok := s.surfaceKey(id)
+	if ok {
 		chords = append(chords, first.label())
-		for _, b := range s.bindings(id) {
-			if !b.eq(first) {
-				chords = append(chords, b.label())
-			}
+	}
+	for _, b := range s.bindings(id) {
+		if !ok || !b.eq(first) {
+			chords = append(chords, b.label())
 		}
 	}
 	return chords

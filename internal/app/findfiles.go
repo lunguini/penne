@@ -710,7 +710,7 @@ func (s *State) searchKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return true
 	case k.Key == flatte.KeyTab:
 		return sr.stepField(searchFields, k.Mod.Contains(flatte.ModShift))
-	case sr.field == idSearchReplace && k.Key == flatte.KeyEnter && primary(k):
+	case sr.field == idSearchReplace && s.applies(k):
 		s.confirmReplaceAll(sr, fx)
 		return true
 	case sr.field != "":
@@ -806,7 +806,7 @@ func (s *State) searchResultKey(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 		at = s.searchLeft(sr, shown, p)
 	case k.Key == flatte.KeyRight && p >= 0:
 		at = s.searchRight(sr, shown, p)
-	case k.Key == flatte.KeyEnter && primary(k) && sr.replacing:
+	case s.applies(k) && sr.replacing:
 		s.replaceAt(sr, sr.sel, fx)
 		return true
 	case k.Key == flatte.KeyEnter && sr.sel >= 0 && sr.rows[sr.sel].kind == searchSection:

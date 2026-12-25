@@ -327,7 +327,7 @@ func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.pressFindControl(at, fx)
 	case onButton && (k.Key == flatte.KeyLeft || k.Key == flatte.KeyRight):
 		f.stepControl(map[bool]int{true: -1, false: 1}[k.Key == flatte.KeyLeft])
-	case k.Key == flatte.KeyEnter && at == idFindReplace && primary(k):
+	case at == idFindReplace && s.applies(k):
 		s.replaceAll(fx)
 	case k.Key == flatte.KeyEnter && at == idFindReplace:
 		s.replaceOne(fx)

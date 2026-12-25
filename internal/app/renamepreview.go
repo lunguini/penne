@@ -316,7 +316,7 @@ func (s *State) renamePreviewKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.closeRenamePreview()
 	case k.Key == flatte.KeyEnter && k.Mod == 0:
 		s.applyRenamePreview(fx)
-	case p.unseen > 0 && k.Key == flatte.KeyEnter && primary(k):
+	case p.unseen > 0 && s.applies(k):
 		s.findUnrenamed(fx)
 	case k.Key == flatte.KeyUp && k.Mod == 0:
 		p.move(-1, len(p.rows))

@@ -662,12 +662,12 @@ func (s *State) mergeKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 }
 
 // mergeEditKey gives the text area its keys (Textarea.Handle): Esc
-// cancels, ⌘↩ applies, Tab is a level of the file's indentation.
+// cancels, ⌘↩ applies (State.applies), Tab is a level of the file's indentation.
 func (s *State) mergeEditKey(mv *mergeView, k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch {
 	case k.Key == flatte.KeyEscape:
 		mv.editing = false
-	case k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
+	case s.applies(k):
 		s.applyMergeEdit(mv)
 	case k.Key == flatte.KeyTab && k.Mod == 0:
 		unit := s.mergeIndent(mv)
