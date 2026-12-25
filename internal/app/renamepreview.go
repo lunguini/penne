@@ -217,14 +217,16 @@ func readEdits(ctx context.Context, inputs []renamePreviewInput) ([]renamePrevie
 // editsRead is the files read, unless one is not as it was then (stale says
 // which).
 func (s *State) editsRead(reads []renamePreviewRead) (files []renamePreviewFile, stale string) {
-	files = make([]renamePreviewFile, len(reads))
-	for i, read := range reads {
+	files = make([]renamePreviewFile, 0, len(reads))
+	for _, read := range reads {
 		file := read.file
 		file.diskVersion, file.diskTarget = read.diskVersion, read.diskTarget
 		if stale := s.editStaleSince(file); stale != "" {
 			return nil, stale
 		}
-		files[i] = file
+		if len(file.occurrences) > 0 {
+			files = append(files, file)
+		}
 	}
 	return files, ""
 }
@@ -282,15 +284,35 @@ func (p *renamePreviewState) chosen() (edit lsp.WorkspaceEdit, targets map[strin
 }
 
 func renameOccurrences(text buffer.Text, edits []lsp.TextEdit) []renamePreviewOccurrence {
-	out := make([]renamePreviewOccurrence, len(edits))
-	for i, edit := range edits {
+	out := make([]renamePreviewOccurrence, 0, len(edits))
+	for _, edit := range edits {
 		from, to := lsp.TextPos(text, edit.Range.Start), lsp.TextPos(text, edit.Range.End)
 		changed, _ := text.Replace(from, to, edit.NewText)
 		oldLine := text.Line(from.Line)
 		newLine := changed.Line(min(from.Line, changed.Lines()-1))
-		out[i] = renamePreviewOccurrence{edit: edit, line: from.Line, from: from, to: to, oldLine: oldLine, newLine: newLine, included: true}
+		if from.Line == to.Line && oldLine == newLine && !strings.Contains(edit.NewText, "\n") {
+			continue // gopls writes a package's name again when only its folder moves
+		}
+		out = append(out, renamePreviewOccurrence{edit: edit, line: from.Line, from: from, to: to, oldLine: oldLine, newLine: newLine, included: true})
 	}
 	return out
+}
+
+// changedPart is what differs between a path in the code and the one put in
+// its place, by whole names: lead and tail bytes of both are the same.
+func changedPart(was, now string) (lead, tail int) {
+	short := min(len(was), len(now))
+	for i := 0; i < short && was[i] == now[i]; i++ {
+		if was[i] == '/' {
+			lead = i + 1
+		}
+	}
+	for i := 1; lead > 0 && i <= short-lead && was[len(was)-i] == now[len(now)-i]; i++ {
+		if strings.IndexByte("/\"'`", was[len(was)-i]) >= 0 {
+			tail = i
+		}
+	}
+	return lead, tail
 }
 
 // closeRenamePreview leaves everything as it is; a move whose imports are
@@ -448,7 +470,12 @@ func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
 	}
 	occurrence := file.occurrences[row.occurrence]
 	toggle := p.checkNode(index)
-	hit := search.Hit{Text: occurrence.oldLine, Match: editor.Match{From: occurrence.from, To: occurrence.to}}
+	from, to, replacement := occurrence.from, occurrence.to, occurrence.edit.NewText
+	if from.Line == to.Line {
+		lead, tail := changedPart(occurrence.oldLine[from.Col:to.Col], replacement)
+		from.Col, to.Col, replacement = from.Col+lead, to.Col-tail, replacement[lead:len(replacement)-tail]
+	}
+	hit := search.Hit{Text: occurrence.oldLine, Match: editor.Match{From: from, To: to}}
 	shown, start, end := hit.Preview(renameLead) // what changes in view, however long the line
 	runs := []layout.Run{{Text: "L" + strconv.Itoa(occurrence.line+1) + "  ", Style: layout.TextStyle{Role: layout.TextMeta}}}
 	if prefix := shown[:start]; prefix != "" {
@@ -457,7 +484,7 @@ func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
 	if old := shown[start:end]; old != "" {
 		runs = append(runs, layout.Run{Text: old, Style: layout.TextStyle{Color: layout.ColorDanger, Strikethrough: true}})
 	}
-	if replacement := occurrence.edit.NewText; replacement != "" {
+	if replacement != "" {
 		runs = append(runs, layout.Run{Text: replacement, Style: layout.TextStyle{Color: layout.ColorSuccess}})
 	}
 	if suffix := shown[end:]; suffix != "" {

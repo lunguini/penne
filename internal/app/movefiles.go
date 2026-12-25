@@ -348,6 +348,15 @@ func (s *State) planMove(op *treeOperation, edit lsp.WorkspaceEdit, writes uint6
 			for i := range files {
 				files[i].moves = s.operationPathMatches(op, files[i].path)
 			}
+			if len(files) == 0 { // the edits change nothing
+				if op.mend.missed != "" {
+					s.offerMove(op, op.mend.missed)
+					return
+				}
+				s.waitedForImports()
+				s.runTreeOperation(op, fx)
+				return
+			}
 			s.waitedForImports()
 			p := &renamePreviewState{open: true, moving: op, root: s.rootAbs(), pane: s.pane, writes: writes,
 				oldName: pathBase(op.from), newName: op.target(), files: files, rows: previewRows(files, false)}
@@ -487,6 +496,9 @@ func (s *State) mendImports(op *treeOperation, m *fileMove, fx flatte.Effects[St
 		}
 		switch {
 		case missed == "":
+			if len(steps) == 0 && op.verb() == "Move" { // a drag may have been a slip
+				s.notice = "Moved " + pathBase(op.from) + " → " + op.target()
+			}
 		case len(steps) > 0:
 			s.notice += "; some imports were not updated: " + missed
 		default:

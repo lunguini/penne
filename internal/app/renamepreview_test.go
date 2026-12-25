@@ -296,3 +296,23 @@ func TestAnAppliedEditIsToldTheServerAtOnce(t *testing.T) {
 	}
 	waitFor(t, d, "the problem it brings", func(*State) bool { return len(f.diagnostics.items) == 1 })
 }
+
+func TestChangedPart(t *testing.T) {
+	t.Parallel()
+	for _, c := range [][4]string{ // was, now, what is struck out, what is put in
+		{`"example.com/a/lang"`, `"example.com/a/tongues"`, "lang", "tongues"},
+		{`"example.com/a/lang/test"`, `"example.com/a/tongues/test"`, "lang", "tongues"},
+		{`"example.com/a/tree"`, `"example.com/a/syntax/tree"`, "tree", "syntax/tree"},
+		{"./cart", "./basket", "cart", "basket"},
+		{"./cart", "../cart", "./cart", "../cart"},
+		{"a/a", "a/a/a", "a", "a/a"},
+		{"a/b/c", "a/c", "b/c", "c"},
+		{"total", "totals", "total", "totals"},
+		{"", "x", "", "x"},
+	} {
+		lead, tail := changedPart(c[0], c[1])
+		if was, now := c[0][lead:len(c[0])-tail], c[1][lead:len(c[1])-tail]; was != c[2] || now != c[3] {
+			t.Errorf("%s → %s shows %q → %q", c[0], c[1], was, now)
+		}
+	}
+}

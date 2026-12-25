@@ -891,3 +891,35 @@ func TestMovingAGoPackage(t *testing.T) {
 type protocolError struct{ text string }
 
 func (e *protocolError) Error() string { return e.text }
+
+// A file whose move changes nothing else moves unasked, and says where: a
+// drag may have been a slip. An edit that writes what is there is no change.
+func TestAMoveThatChangesNothing(t *testing.T) {
+	t.Parallel()
+	d, root, fake := openWeb(t)
+	s := d.State()
+	mend := fake.WillRename
+	fake.WillRename = func(ctx context.Context, params *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
+		if !strings.HasSuffix(params.Files[0].OldURI, "/tax.ts") {
+			return mend(ctx, params)
+		}
+		same := protocol.TextEdit{Range: protocol.Range{End: protocol.Position{Character: 6}}, NewText: "import"}
+		return &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{uri.File(filepath.Join(root, "src/main.ts")): {same}}}, nil
+	}
+	s.reveal("src/lib/note.txt")
+	for id, to := range map[string]string{"src/lib/note.txt": "src/pages/note.txt", "src/tax.ts": "src/lib/tax.ts"} {
+		s.reveal(id)
+		d.Settle()
+		s.focus.Select(int(PaneTree))
+		s.selectTreeID(id)
+		d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'x', Mod: flatte.ModCtrl})
+		s.selectTreeID(pathParent(to))
+		d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'v', Mod: flatte.ModCtrl})
+		want := "Moved " + pathBase(id) + " → " + pathParent(to)
+		waitFor(t, d, want, func(s *State) bool { return idle(s) && s.notice == want })
+		readFile(t, root, to)
+		if s.renamePreview != nil {
+			t.Error("asked about nothing")
+		}
+	}
+}
