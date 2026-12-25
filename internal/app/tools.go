@@ -148,6 +148,7 @@ func (s *State) toolBar(left bool) layout.Node {
 				b.Children = []layout.Node{
 					layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: t.icon, Style: layout.TextStyle{Color: color}},
 					layout.Label{NodeBase: layout.NodeBase{NoPadding: true}, Text: badgeText(text), Style: layout.TextStyle{Role: layout.TextMeta, Color: color, Size: badgeSize(text)}},
+					layout.Col{NodeBase: layout.NodeBase{W: layout.Points(badgeInset), NoPadding: true}},
 				}
 				b.Tooltip += " (" + text + ")"
 			}
@@ -188,6 +189,10 @@ func (s *State) toolBar(left bool) layout.Node {
 		Children: kids,
 	}
 }
+
+// badgeInset keeps a count off its button's edge, which is the window's at
+// the right bar.
+const badgeInset = 3
 
 // badgeText is a count as its button shows it; the tooltip has it whole.
 func badgeText(count string) string {

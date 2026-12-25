@@ -10,6 +10,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
@@ -155,4 +156,25 @@ func TestCommitFormStandsOffThePanesFoot(t *testing.T) {
 	if room := pane.Y + pane.H - button.Y - (button.H+size)/2; button.H == 0 || room < theme.Default().Space[1] {
 		t.Fatalf("%v points under the buttons, want at least %v", room, theme.Default().Space[1])
 	}
+}
+
+// A count beside a side bar's icon stays off the window's edge.
+func TestRailCountStaysOffTheEdge(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	for _, id := range []string{"a", "b"} {
+		s.agents.sessions[id] = &agent.Session{ID: id, Goal: "x", Root: s.rootAbs(), Cwd: s.rootAbs(), State: agent.NeedsPermission, Reported: true}
+	}
+	sc := windowScene(s)
+	b := sc.Rects[toolPrefix+toolAgents]
+	for _, op := range sc.Ops {
+		if x, ok := op.(layout.TextOp); ok && x.Text == "2" && x.Rect.X >= b.X && x.Rect.Y >= b.Y && x.Rect.Y < b.Y+b.H {
+			if room := b.X + b.W - x.Rect.X - x.Rect.W; room < 2 {
+				t.Fatalf("the count ends %v points from its button's edge", room)
+			}
+			return
+		}
+	}
+	t.Fatal("no count on the Agents button")
 }
