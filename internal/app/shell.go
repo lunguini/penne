@@ -261,6 +261,9 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 		}
 		sh.to(e.Window, ev)
 		sh.revealWorkTab(n)
+		if s := sh.windows[n.shown].s; s.workList.open && e.Rects[idWorkListButton].W == 0 {
+			s.workList.open = false // every tab fits now
+		}
 		return
 	case flatte.ResizeEvent:
 		if n := sh.native(""); n != nil {

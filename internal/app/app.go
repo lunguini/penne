@@ -292,6 +292,7 @@ type State struct {
 	restore        restoring              // the workspace's state, kept and put back
 	historyHold    historyHold            // Back or Forward held down (navigation.go)
 	switcher       switcher               // the workspace switcher (workspaceswitch.go)
+	workList       workList               // the list of the window's workspaces (worktablist.go)
 	space          space                  // the workspace open: its ID, name, file and settings layers
 	panics         panicState             // the caught-error alert
 	rects          map[string]layout.Rect // laid-out panes the splitters measure

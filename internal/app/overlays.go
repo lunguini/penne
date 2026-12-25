@@ -37,6 +37,7 @@ const (
 	overlayOpinion       // asking another agent to check a review (opinion.go)
 	overlayPeek          // a change marker's popover (changepeek.go)
 	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
+	overlayWorkList      // a window's workspaces, its tabs too many to show (worktablist.go)
 )
 
 // overlayDef is everything the app asks of an overlay: adding one is an
@@ -212,6 +213,14 @@ func init() {
 				}
 				return kids
 			},
+		},
+		{
+			kind:  overlayWorkList,
+			open:  func(s *State) bool { return s.workList.open },
+			close: func(s *State) { s.workList.open = false },
+			key:   every((*State).workListKey),
+			mouse: (*State).workListMouse,
+			view:  panel(func(s *State, w int, _ bool) layout.Node { return s.workListPanel(w) }),
 		},
 		{
 			kind:  overlaySwitcher,

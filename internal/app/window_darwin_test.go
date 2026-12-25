@@ -338,6 +338,13 @@ func designSurfaces() []designSurface {
 		{"workspace-tabs", func(t *testing.T) *State { // one waits for the user, one has unsaved files
 			return threeWorkspaces(t).keyWindow().s
 		}},
+		{"workspace-list", func(t *testing.T) *State { // more tabs than fit, and the list of them all
+			sh := shellOf(t, "penne", "vue", "flatte", "smolify", "website", "infrastructure", "notes", "design-system", "shop", "a-workspace-with-a-long-name", "blog", "docs", "playground", "scratch", "tools", "lab")
+			waits(sh.windows[sh.order()[7]].s)
+			s := sh.keyWindow().s
+			s.toggleWorkList()
+			return s
+		}},
 		{"workspace-one", func(t *testing.T) *State { // with the + for another
 			return shellOf(t, "penne").keyWindow().s
 		}},
