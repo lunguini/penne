@@ -32,7 +32,8 @@ func callServer(root string) *lsptest.Server {
 	mainURI := uri.File(filepath.Join(root, "main.go"))
 	sig := "func() string"
 	greet := protocol.CallHierarchyItem{Name: "greet", Kind: protocol.SymbolKindFunction, Detail: &sig, URI: mainURI, Range: appRange(2, 0, 2, 50), SelectionRange: appRange(2, 5, 2, 10)}
-	mainFn := protocol.CallHierarchyItem{Name: "main", Kind: protocol.SymbolKindFunction, URI: mainURI, Range: appRange(4, 0, 7, 1), SelectionRange: appRange(4, 5, 4, 9)}
+	in := "example.com/fixture • main.go" // as gopls says it
+	mainFn := protocol.CallHierarchyItem{Name: "main", Kind: protocol.SymbolKindFunction, Detail: &in, URI: mainURI, Range: appRange(4, 0, 7, 1), SelectionRange: appRange(4, 5, 4, 9)}
 	upper := protocol.CallHierarchyItem{Name: "ToUpper", Kind: protocol.SymbolKindFunction, URI: mainURI, Range: appRange(2, 29, 2, 44), SelectionRange: appRange(2, 37, 2, 44)}
 	fake.PrepareCallHierarchy = func(context.Context, *protocol.CallHierarchyPrepareParams) ([]protocol.CallHierarchyItem, error) {
 		return []protocol.CallHierarchyItem{greet}, nil
@@ -71,6 +72,9 @@ func TestCallHierarchyTree(t *testing.T) {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("the hierarchy does not show %q:\n%s", want, frame)
 		}
+	}
+	if strings.Contains(frame, "• main.go") || !strings.Contains(frame, "example.com/fixture") {
+		t.Errorf("a row names its file twice:\n%s", frame)
 	}
 	if rows := s.hierarchy.rows(); rows[1].item.Name != "main" || rows[1].depth != 1 {
 		t.Fatalf("rows = %+v", rows)
