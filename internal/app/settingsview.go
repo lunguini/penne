@@ -70,7 +70,8 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		title = "Search"
 	}
 	var sections []layout.Node
-	for _, section := range st.shownSections(defs) {
+	found, rest := s.foundSections(st.shownSections(defs))
+	for _, section := range found {
 		var rows []layout.Node
 		for _, d := range section.defs {
 			rows = append(rows, row(d))
@@ -79,6 +80,9 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	}
 	if st.showShortcutTree() {
 		sections = append(sections, kit.Section{Title: shortcutsSectionName, Children: []layout.Node{kit.WithGutter(s.shortcutTree())}, Card: true, Gutter: true}.Layout())
+	}
+	if rest > 0 {
+		sections = append(sections, s.spacerLines(rest))
 	}
 	if len(sections) == 0 {
 		sections = append(sections, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle})

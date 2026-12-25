@@ -163,6 +163,7 @@ func (s *State) revealSettingsFocus() {
 	view, haveView := s.rects[idSettingsView]
 	content := s.rects[idSettingsContent]
 	r, ok := s.rects[id]
+	st.revealDue = haveView && !ok && id != ""
 	if !haveView || !ok || view.H <= 0 || r.X < view.X {
 		return
 	}

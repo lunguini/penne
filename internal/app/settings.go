@@ -104,6 +104,11 @@ type settingsState struct {
 	field                          string
 	tabTarget                      string // the keyboard ring's focused control ID
 	focusPoints                    map[string]layout.PointRect
+	// viewLines is the page's height in lines as last laid out, and
+	// revealDue that the focused control was not laid out yet when it was
+	// to be scrolled into view (settingswindow.go).
+	viewLines float64
+	revealDue bool
 	// control is the setting whose control has the keyboard, the
 	// Translucency slider or a choice, from a press on it ("": none);
 	// choice is that choice's Select (choiceEvent). glassDrag holds the
@@ -441,7 +446,7 @@ func (s *State) openSettings(fx flatte.Effects[State]) {
 }
 
 // settingsShown reports whether the Settings page is the editor's.
-func (s *State) settingsShown() bool { return s.currentFile().path == settingsTab }
+func (s *State) settingsShown() bool { return s.currentPath() == settingsTab }
 
 // flipSetting turns switch setting key on or off, and what follows from
 // it; it reports false for a key that is not a switch. The Settings page

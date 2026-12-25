@@ -698,6 +698,12 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.pointRects[agentPrefix+id] = r
 		}
 	}
+	if s.settingsShown() && s.line > 0 {
+		s.settings.viewLines = points[idSettingsView].H / s.line
+		if s.settings.revealDue {
+			s.revealSettingsFocus()
+		}
+	}
 	s.measureBranchReview(points)
 	if r, ok := rects[idCommentText]; ok {
 		s.commentBox.text.SetSize(r.W, r.H)
