@@ -141,3 +141,18 @@ func TestFindWindowSaysNoResultsOnce(t *testing.T) {
 		t.Fatalf("not once:\n%s", text)
 	}
 }
+
+// Commit's buttons stand off the pane's foot in a low pane too, and its
+// Fetch looks as the branches popover's.
+func TestCommitFormStandsOffThePanesFoot(t *testing.T) {
+	t.Parallel()
+	s := commitSnapshot(t)
+	s.line = windowMetrics.Line
+	sc := windowScene(s)
+	pane, button := sc.Rects[idCommitPane], sc.Rects[idCommitButton]
+	// The scene has the button as tall as its text, in a row a control tall.
+	size := theme.Default().Size.Control
+	if room := pane.Y + pane.H - button.Y - (button.H+size)/2; button.H == 0 || room < theme.Default().Space[1] {
+		t.Fatalf("%v points under the buttons, want at least %v", room, theme.Default().Space[1])
+	}
+}
