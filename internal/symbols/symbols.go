@@ -10,6 +10,7 @@ import (
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/treeparse"
 )
@@ -78,6 +79,43 @@ var taggedLanguages = map[string]bool{
 	"python": true, "rust": true, "java": true, "c": true, "cpp": true,
 }
 
+// scripts are the grammars whose top-level const and let are definitions
+// (queries/script.tags.scm).
+var scripts = map[string]bool{"javascript": true, "typescript": true, "tsx": true}
+
+// constFunctions makes functions of the constants among found that hold
+// one: const load = async () => …. A query cannot tell them apart: a name
+// matched as both is dropped.
+func constFunctions(found []Symbol, program *gotreesitter.Node, lang *gotreesitter.Language) {
+	holds := map[buffer.Pos]bool{}
+	for i := range program.NamedChildCount() {
+		decl := program.NamedChild(i)
+		if decl.Type(lang) == "export_statement" {
+			decl = decl.ChildByFieldName("declaration", lang)
+		}
+		if decl == nil || decl.Type(lang) != "lexical_declaration" {
+			continue
+		}
+		for j := range decl.NamedChildCount() {
+			one := decl.NamedChild(j)
+			name, value := one.ChildByFieldName("name", lang), one.ChildByFieldName("value", lang)
+			if name == nil || value == nil {
+				continue
+			}
+			switch value.Type(lang) {
+			case "arrow_function", "function_expression", "generator_function":
+				at := name.StartPoint()
+				holds[buffer.Pos{Line: int(at.Row), Col: int(at.Column)}] = true
+			}
+		}
+	}
+	for i, s := range found {
+		if s.Kind == KindConstant && holds[buffer.Pos{Line: s.Line, Col: s.Col}] {
+			found[i].Kind = KindFunction
+		}
+	}
+}
+
 // Extract parses source as lang (a grammar's name, as the editor's
 // language for the file) and returns its tagged definitions in source
 // order. Unsupported languages and files larger than MaxBytes have none.
@@ -127,6 +165,9 @@ func inspect(lang, source string, folds bool) Structure {
 	if outlines {
 		outline, _ := outliner.OutlineTree(tree)
 		flatten(&st.Symbols, outline, "", "")
+		if scripts[entry.Name] {
+			constFunctions(st.Symbols, tree.RootNode(), entry.Language())
+		}
 	}
 	if folds {
 		st.Folds = foldables(tree.RootNode(), entry.Language(), []byte(source))
@@ -144,6 +185,11 @@ func outlinerFor(entry *grammars.LangEntry) (*gotreesitter.Outliner, bool) {
 	if entry.Name == "go" {
 		if own, err := tagQueries.ReadFile("queries/go.tags.scm"); err == nil {
 			query = string(own)
+		}
+	}
+	if scripts[entry.Name] {
+		if own, err := tagQueries.ReadFile("queries/script.tags.scm"); err == nil {
+			query += "\n" + string(own)
 		}
 	}
 	outliner, err := gotreesitter.NewOutliner(entry.Language(), query,

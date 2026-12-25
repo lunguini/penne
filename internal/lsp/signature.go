@@ -40,6 +40,22 @@ type Parameter struct {
 // SignatureHelp asks the server for the signature at q.At after q.Version
 // of q.URI has synced; it answers nil, nil when the caret is in no call.
 func (s *Service) SignatureHelp(ctx context.Context, q PositionQuery) (*SignatureHelp, error) {
+	answers, _, err := together(ctx, s, func(ctx context.Context, s *Service) (*SignatureHelp, error) { return s.signatureHelpOne(ctx, q) })
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range answers {
+		if a != nil && len(a.Signatures) > 0 {
+			return a, nil
+		}
+	}
+	if s.beside == nil {
+		return answers[0], nil
+	}
+	return nil, nil //nolint:nilnil // the contract: the caret is in no call
+}
+
+func (s *Service) signatureHelpOne(ctx context.Context, q PositionQuery) (*SignatureHelp, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return nil, err

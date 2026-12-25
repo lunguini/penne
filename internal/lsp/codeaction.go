@@ -49,6 +49,8 @@ type Command struct {
 	Title     string
 	Command   string
 	Arguments []protocol.LSPAny
+
+	origin *Service // whose command it is
 }
 
 // CodeAction is one action a server offers. Edit is applied before
@@ -62,7 +64,8 @@ type CodeAction struct {
 	Edit      *WorkspaceEdit
 	Command   *Command
 
-	raw *protocol.CodeAction // as the server sent it, for resolving; nil for a bare command
+	raw    *protocol.CodeAction // as the server sent it, for resolving; nil for a bare command
+	origin *Service             // whose action it is
 }
 
 // QuickFix reports a quick fix (its kind, or one under it).
@@ -81,6 +84,10 @@ func (a CodeAction) Source() bool {
 // synced q.Version of the document. It waits for the sync, and for a
 // server that is starting, until ctx is done.
 func (s *Service) CodeActions(ctx context.Context, q CodeActionQuery) ([]CodeAction, error) {
+	return joined(ctx, s, func(a CodeAction) [2]string { return [2]string{a.Kind, a.Title} }, func(ctx context.Context, s *Service) ([]CodeAction, error) { return s.codeActionsOne(ctx, q) })
+}
+
+func (s *Service) codeActionsOne(ctx context.Context, q CodeActionQuery) ([]CodeAction, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return nil, err
@@ -114,11 +121,11 @@ func (s *Service) CodeActions(ctx context.Context, q CodeActionQuery) ([]CodeAct
 		switch a := r.(type) {
 		case *protocol.Command:
 			if a != nil {
-				out = append(out, CodeAction{Title: a.Title, Command: command(*a)})
+				out = append(out, CodeAction{Title: a.Title, Command: command(*a)}.of(s))
 			}
 		case *protocol.CodeAction:
 			if a != nil {
-				out = append(out, codeAction(a))
+				out = append(out, codeAction(a).of(s))
 			}
 		}
 	}
@@ -155,7 +162,8 @@ func (s *Service) ResolveCodeAction(ctx context.Context, a CodeAction) (CodeActi
 	if a.raw == nil || a.Edit != nil {
 		return a, nil
 	}
-	c, err := s.running()
+	origin := s.from(a.origin)
+	c, err := origin.running()
 	if err != nil {
 		return a, err
 	}
@@ -171,13 +179,13 @@ func (s *Service) ResolveCodeAction(ctx context.Context, a CodeAction) (CodeActi
 	if resolved == nil {
 		return a, nil
 	}
-	return codeAction(resolved), nil
+	return codeAction(resolved).of(origin), nil
 }
 
 // ExecuteCommand runs a server command; the server may ask for edits
 // meanwhile (EventApplyEdit).
 func (s *Service) ExecuteCommand(ctx context.Context, cmd Command) error {
-	c, err := s.running()
+	c, err := s.from(cmd.origin).running()
 	if err != nil {
 		return err
 	}
@@ -270,6 +278,15 @@ func codeAction(a *protocol.CodeAction) CodeAction {
 		out.Command = command(a.Command)
 	}
 	return out
+}
+
+// of is a as s's own: resolving it and running its command ask s.
+func (a CodeAction) of(s *Service) CodeAction {
+	a.origin = s
+	if a.Command != nil {
+		a.Command.origin = s
+	}
+	return a
 }
 
 func command(c protocol.Command) *Command {

@@ -50,6 +50,8 @@ type client struct {
 	signatureHelp                bool     // the server offers textDocument/signatureHelp
 	formatting                   bool     // the server offers textDocument/formatting
 	settings                     []byte   // its configuration as JSON, when it asks (nil: nothing set)
+	sections                     bool     // it asks for it by section
+	options                      []byte   // its initialization options (nil: none)
 	codeActions                  bool     // the server offers code actions
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
 	features                              // workspace symbols, hierarchies, inlay hints (features.go)
@@ -81,6 +83,7 @@ func (c *client) initialize(ctx context.Context) error {
 		ClientInfo:   protocol.ClientInfo{Name: "penne"},
 		Capabilities: capabilities(),
 	}
+	params.InitializationOptions = c.options
 	params.WorkspaceFolders = protocol.NewNullable([]protocol.WorkspaceFolder{c.folder})
 	ctx, cancel := context.WithTimeout(ctx, initializeTimeout)
 	defer cancel()
@@ -248,7 +251,7 @@ func (c *client) semanticTokens(ctx context.Context, u string, r Range) ([]Token
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	result, err := c.server.SemanticTokensRange(ctx, &protocol.SemanticTokensRangeParams{
+	result, err := callCopied[*protocol.SemanticTokens](ctx, c, protocol.MethodTextDocumentSemanticTokensRange, &protocol.SemanticTokensRangeParams{
 		TextDocument: c.identifier(u),
 		Range:        protocolRange(r),
 	})
@@ -339,8 +342,11 @@ func (c *client) Configuration(_ context.Context, params *protocol.Configuration
 		settings = protocol.LSPAny("{}")
 	}
 	out := make([]protocol.LSPAny, len(params.Items))
-	for i := range out {
+	for i, item := range params.Items {
 		out[i] = settings
+		if c.sections {
+			out[i] = section(settings, optional(item.Section))
+		}
 	}
 	return out, nil
 }

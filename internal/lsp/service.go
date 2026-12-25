@@ -115,7 +115,10 @@ type syncedDocument struct {
 type Service struct {
 	command    string
 	args       []string
-	settings   []byte // the server's settings as JSON, for its configuration requests
+	settings   []byte   // the server's settings as JSON, for its configuration requests
+	init       []byte   // its initialization options as JSON (nil: none)
+	sections   bool     // it asks for its settings by section
+	beside     *Service // the TypeScript server that answers for the documents too (beside.go)
 	root       string
 	factory    Factory
 	flushLimit time.Duration // maximum time for one document sync flush
@@ -149,7 +152,12 @@ func NewService(server Server, root string, factory Factory) *Service {
 	if len(server.Settings) > 0 {
 		settings, _ = protocol.Marshal(server.Settings) // a map of JSON values: it marshals
 	}
+	var options []byte
+	if len(server.Init) > 0 {
+		options, _ = protocol.Marshal(server.Init)
+	}
 	return &Service{
+		init: options, sections: server.Sections,
 		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
 		docs: map[string]document{}, reopens: map[string]uint64{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
 		healthyRun: healthyRun, flushLimit: flushTimeout,
@@ -166,6 +174,9 @@ func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
 	s.docs[uri] = d
 	s.mu.Unlock()
 	s.wakeWorker()
+	if s.beside != nil {
+		s.beside.Sync(uri, language, text, version)
+	}
 }
 
 // Saved notes that the document's latest text was written to disk; the
@@ -178,6 +189,9 @@ func (s *Service) Saved(uri string) {
 	}
 	s.mu.Unlock()
 	s.wakeWorker()
+	if s.beside != nil {
+		s.beside.Saved(uri)
+	}
 }
 
 // Close ends the sync of a document no editor shows; the server is told
@@ -189,6 +203,9 @@ func (s *Service) Close(uri string) {
 	delete(s.docs, uri)
 	s.mu.Unlock()
 	s.wakeWorker()
+	if s.beside != nil {
+		s.beside.Close(uri)
+	}
 }
 
 // Done is closed once Run has returned.
@@ -250,7 +267,22 @@ func (s *Service) Run(ctx context.Context, emit func(Event)) {
 func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (ready bool, err error) {
 	wait := make(chan error, 1)
 	go func() { wait <- proc.Wait() }()
-	c := newClient(jsonrpc2.NewStream(proc), s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
+	stream := jsonrpc2.NewStream(proc)
+	var c *client
+	connected := make(chan struct{})
+	if s.beside != nil {
+		relaying, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		defer cancel()
+		stream = relayStream{Stream: stream, ask: func(params []byte) {
+			go func() {
+				<-connected // c, made below, reads the stream before it is assigned
+				s.relay(relaying, c, params)
+			}()
+		}}
+	}
+	c = newClient(stream, s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
+	c.options, c.sections = s.init, s.sections
+	close(connected)
 	c.onApplyEdit = applyEditHandler(emit)
 	c.onInlayRefresh = func() { emit(Event{Kind: EventInlayHintsRefresh}) }
 	s.startWatches(c)
@@ -481,11 +513,13 @@ func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[stri
 // has synced version of it (so the answer is about that text). It waits for
 // the sync, and for a server that is starting, until ctx is done.
 func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, version int32) ([]Token, error) {
-	c, err := s.whenSynced(ctx, uri, version)
-	if err != nil {
-		return nil, err
-	}
-	return c.semanticTokens(ctx, uri, r)
+	return joined(ctx, s, func(t Token) Range { return t.Range }, func(ctx context.Context, s *Service) ([]Token, error) {
+		c, err := s.whenSynced(ctx, uri, version)
+		if err != nil {
+			return nil, err
+		}
+		return c.semanticTokens(ctx, uri, r)
+	})
 }
 
 // whenSynced is the running server's client once it has synced version of

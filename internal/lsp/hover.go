@@ -22,6 +22,14 @@ type Hover struct {
 // Hover asks the server what is at q.At after q.Version of q.URI has
 // synced; it answers nil, nil when there is nothing there.
 func (s *Service) Hover(ctx context.Context, q PositionQuery) (*Hover, error) {
+	answers, _, err := together(ctx, s, func(ctx context.Context, s *Service) (*Hover, error) { return s.hoverOne(ctx, q) })
+	if err != nil {
+		return nil, err
+	}
+	return mergeHovers(answers), nil
+}
+
+func (s *Service) hoverOne(ctx context.Context, q PositionQuery) (*Hover, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return nil, err

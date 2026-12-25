@@ -9,6 +9,7 @@ package lsptest
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"sync"
 	"testing"
@@ -95,7 +96,9 @@ type Server struct {
 	waiters  map[string][]chan struct{}
 	starts   int
 	sessions []*session
-	settings []protocol.LSPAny // what it was configured with (it asks, as gopls does)
+	asked    int                          // questions for TypeScript so far (relay.go)
+	asks     map[int]chan json.RawMessage // and those waiting for their answer, by id
+	settings []protocol.LSPAny            // what it was configured with (it asks, as gopls does)
 }
 
 type session struct {
@@ -147,7 +150,7 @@ func (s *Server) start() *pipe {
 	p := &pipe{reader: s2cRead, writer: c2sWrite, done: sess.done}
 	sess.proc = p
 	serverStream := &duplex{reader: c2sRead, writer: s2cWrite}
-	_, sess.conn, sess.client = protocol.NewServer(context.Background(), &handler{s: s, sess: sess}, jsonrpc2.NewStream(serverStream))
+	_, sess.conn, sess.client = protocol.NewServer(context.Background(), &handler{s: s, sess: sess}, answers{Stream: jsonrpc2.NewStream(serverStream), s: s})
 	go func() {
 		<-sess.conn.Done()
 		sess.close.Do(func() { close(sess.done) })

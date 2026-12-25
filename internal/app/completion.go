@@ -476,7 +476,11 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	}
 	s.rememberAccepted(f.langAt(cur), it.label)
 	s.closeCompletion()
+	asked := d.Text()
 	s.afterEdit(d.ReplaceEach(own, extra), fx)
+	if it.server && len(extra) == 0 {
+		s.importAccepted(f, it, asked, fx)
+	}
 	if len(sels) == 1 { // a snippet's stops: at the one cursor
 		end := d.Cursor()
 		start := buffer.Pos{Line: end.Line - strings.Count(e.text, "\n"), Col: e.from.Col}
@@ -489,6 +493,46 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	if inside {
 		s.showParameters(fx)
 	}
+}
+
+// importAccepted makes the further edits of an accepted item that its server
+// tells only when asked about it (TypeScript's: the import the name needs),
+// once it has: a step of its own to undo. They are for text, as the item was
+// asked for; lines above an edit that changed since leave them out.
+func (s *State) importAccepted(f *paneFileView, it completionItem, text buffer.Text, fx flatte.Effects[State]) {
+	if it.resolve == nil {
+		return
+	}
+	flatte.Latest(fx, "completion.import",
+		func(ctx context.Context) ([]textEdit, error) {
+			info, err := it.resolve(ctx)
+			return info.extra, err
+		},
+		func(s *State, edits []textEdit, err error) {
+			if err != nil || len(edits) == 0 || s.files[f.path] != f.openFile {
+				return
+			}
+			slices.SortStableFunc(edits, func(a, b textEdit) int {
+				return cmp.Or(cmp.Compare(a.from.Line, b.from.Line), cmp.Compare(a.from.Col, b.from.Col))
+			})
+			d, last := f.doc, 0
+			at, texts := make([]editor.Match, len(edits)), make([]string, len(edits))
+			for i, e := range edits {
+				last = max(last, e.to.Line)
+				at[i], texts[i] = editor.Match{From: e.from, To: e.to}, e.text
+			}
+			now := d.Text()
+			if last >= now.Lines() || last >= text.Lines() {
+				return
+			}
+			for i := range last + 1 {
+				if now.Line(i) != text.Line(i) {
+					s.notice = "Not imported: the lines above changed meanwhile"
+					return
+				}
+			}
+			s.afterEdit(d.ReplaceRanges(at, texts, true), fx)
+		})
 }
 
 // sameWordEdit is edit e (made at cur of line) at another cursor p: the

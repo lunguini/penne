@@ -29,6 +29,12 @@ type Server struct {
 	// outside a project (it wants a Cargo, Gradle or Maven build to load),
 	// so the light editor does not start it.
 	NeedsProject bool
+	// Init are the options the server is started with (LSP's
+	// initializationOptions). Sections: it asks for its settings by section
+	// ("vue.server"), so Settings holds them by those names and one not set
+	// is answered as null, not with the whole table.
+	Init     map[string]any
+	Sections bool
 }
 
 // ServerOption is a built-in server a language can use. ID is persisted in
@@ -57,6 +63,7 @@ var Servers = map[string]Server{
 	"markdown":   {Command: "marksman", Args: []string{"server"}, Install: "brew install marksman"},
 	"toml":       tombiServer,
 	"json":       {Command: "vscode-json-language-server", Args: []string{"--stdio"}, Install: "npm i -g vscode-langservers-extracted", RequiresNode: true},
+	"vue":        vueServer,
 	"yaml":       {Command: "yaml-language-server", Args: []string{"--stdio"}, Install: "npm i -g yaml-language-server", RequiresNode: true},
 	"lua":        {Command: "lua-language-server", Install: "brew install lua-language-server"},
 	"zig":        {Command: "zls", Install: "brew install zls"},
@@ -96,12 +103,17 @@ func (s Server) UsesWorkspaceData() bool {
 }
 
 var (
-	typescriptServer = Server{Command: "typescript-language-server", Args: []string{"--stdio"}, Install: "npm i -g typescript-language-server typescript", RequiresNode: true}
-	pyrightServer    = Server{Command: "pyright-langserver", Args: []string{"--stdio"}, Install: "npm i -g pyright", RequiresNode: true}
-	bashServer       = Server{Command: "bash-language-server", Args: []string{"start"}, Install: "npm i -g bash-language-server", RequiresNode: true}
-	tyServer         = Server{Command: "ty", Args: []string{"server"}, Install: "curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh"}
-	tombiServer      = Server{Command: "tombi", Args: []string{"lsp", "--quiet"}, Install: "brew install tombi"}
-	clangdServer     = Server{Command: "clangd", Install: "xcode-select --install"}
+	typescriptServer = Server{Command: "typescript-language-server", Args: []string{"--stdio"}, Install: "npm i -g typescript-language-server typescript", RequiresNode: true,
+		// One tsserver, not a second one for syntax beside it: that one answers
+		// while the project loads, and takes a name to its import, not to its
+		// definition.
+		Init: map[string]any{"tsserver": map[string]any{"useSyntaxServer": "never"}}}
+	vueServer     = Server{Command: VueServer, Args: []string{"--stdio"}, Install: "npm i -D @vue/language-server", RequiresNode: true, Sections: true}
+	pyrightServer = Server{Command: "pyright-langserver", Args: []string{"--stdio"}, Install: "npm i -g pyright", RequiresNode: true}
+	bashServer    = Server{Command: "bash-language-server", Args: []string{"start"}, Install: "npm i -g bash-language-server", RequiresNode: true}
+	tyServer      = Server{Command: "ty", Args: []string{"server"}, Install: "curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh"}
+	tombiServer   = Server{Command: "tombi", Args: []string{"lsp", "--quiet"}, Install: "brew install tombi"}
+	clangdServer  = Server{Command: "clangd", Install: "xcode-select --install"}
 )
 
 // ServerOptions lists the built-in choices for language. A language with a

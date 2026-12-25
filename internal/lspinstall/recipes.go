@@ -158,6 +158,7 @@ var Recipes = map[string]Recipe{
 	}},
 	"pyright-langserver":          npm("pyright-langserver", "1.1.414", "pyright@1.1.414"),
 	"typescript-language-server":  npm("typescript-language-server", "6.1.0", "typescript-language-server@6.1.0", "typescript@6.0.3"),
+	"vue-language-server":         npm("vue-language-server", "3.4.4", "@vue/language-server@3.4.4", "typescript@6.0.3"),
 	"vscode-json-language-server": npm("vscode-json-language-server", "4.10.0", "vscode-langservers-extracted@4.10.0"),
 	"yaml-language-server":        npm("yaml-language-server", "2.0.0", "yaml-language-server@2.0.0"),
 	"bash-language-server":        npm("bash-language-server", "5.8.1", "bash-language-server@5.8.1"),

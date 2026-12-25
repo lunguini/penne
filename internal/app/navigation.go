@@ -117,8 +117,20 @@ type placeRequest struct {
 func (s *State) goToDefinition(fx flatte.Effects[State]) {
 	s.goToPlaces(placeRequest{name: placeDefinition, action: "Go to Definition", unsupported: lsp.ErrDefinitionUnsupported, fallback: true,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
-			return svc.service.Definition(ctx, q)
+			locs, err := svc.service.Definition(ctx, q)
+			return ownDefinitions(locs), err
 		}}, fx)
+}
+
+// ownDefinitions are the project's own places among a name's definitions,
+// when it has some beside a package's: TypeScript gives a call two, the name
+// and the type that makes it callable (a Pinia store's, in pinia.d.ts).
+func ownDefinitions(locs []lsp.Location) []lsp.Location {
+	packaged := func(l lsp.Location) bool { return strings.Contains(l.URI, "/node_modules/") }
+	if !slices.ContainsFunc(locs, func(l lsp.Location) bool { return !packaged(l) }) {
+		return locs
+	}
+	return slices.DeleteFunc(slices.Clone(locs), packaged)
 }
 
 // Go to Implementation asks the current language server for the

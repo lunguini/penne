@@ -685,13 +685,13 @@ func (s *State) serverInstallFixes(f *openFile) []fixAction {
 			s.retryServer(name, fx)
 		}}}
 	}
-	if !s.servers.missing[lang] {
+	if !s.servers.missing[s.serverLang(lang)] {
 		return nil
 	}
 	name := syntax.DisplayName(lang)
 	if _, found := s.deps.lspFind(server.Command); found {
 		return []fixAction{{title: "Start the " + name + " language server", icon: layout.IconPlay, run: func(s *State, _ flatte.Effects[State]) {
-			delete(s.servers.missing, lang) // the sync after this event starts it
+			s.restartServers(server.Command) // the sync after this event starts it
 		}}}
 	}
 	var fixes []fixAction

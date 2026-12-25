@@ -34,6 +34,9 @@ type languageService struct {
 	noTokens bool                // it does not serve tokens for ranges: stop asking
 	managed  *lspinstall.Install // Penne's own install it runs (nil: the user's or one on PATH)
 	pending  bool                // that install is an update trying its first start
+	beside   *languageService    // Vue's: the TypeScript server that answers with it (vueserver.go)
+	plugin   string              // TypeScript's: where the Vue plugin it runs with is ("" none)
+	dir      string              // the folder of the program it runs
 }
 
 // serviceKey names a language service: the folder it is rooted at (the
@@ -50,6 +53,7 @@ type languageState struct {
 	failed   map[serviceKey]bool    // crashed too often: one notice, no retries
 	docs     map[string]languageDoc // the documents the servers have open, by path
 	tokens   pause                  // the debounce before the next token request, keyed by what it is for
+	vue      map[string]vueChoice   // the Vue server found for a folder's files, by root (vueserver.go)
 	events   chan languageReport    // set while a snapshot drains events itself
 	frozen   bool                   // a snapshot has what it waited for: nothing syncs again
 }
@@ -76,7 +80,7 @@ func (s *State) languageRoot(path string) string {
 
 // serviceKeyOf is the service that serves f as it is now.
 func (s *State) serviceKeyOf(f *openFile) serviceKey {
-	return serviceKey{root: s.languageRoot(f.path), lang: f.lang}
+	return serviceKey{root: s.languageRoot(f.path), lang: s.serverLang(f.lang)}
 }
 
 // languageServerFor is the server for a language: the user's table first,
@@ -101,8 +105,9 @@ func (s *State) languageServerFor(lang string) (lsp.Server, bool) {
 }
 
 // languageServiceFor is the running service for a folder and language,
-// starting it the first time; nil when there is none to run.
-func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *languageService {
+// starting it the first time (for a file in dir); nil when there is none to
+// run.
+func (s *State) languageServiceFor(key serviceKey, dir string, fx flatte.Effects[State]) *languageService {
 	lang := key.lang
 	if s.servers.services == nil {
 		s.servers.services = map[serviceKey]*languageService{}
@@ -112,6 +117,9 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 	}
 	if s.servers.missing[lang] || s.servers.failed[key] {
 		return nil
+	}
+	if lang == langVue && !s.userLanguageServer(lang) {
+		return s.vueService(key, dir, fx)
 	}
 	server, ok := s.languageServerFor(lang)
 	if !s.userLanguageServer(lang) && s.settings.cfg.LanguageServerChoices[lang] == "" {
@@ -160,16 +168,29 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 		server = server.ForWorkspace(s.serverDataDir(key))
 	}
 	s.checkServerUpdates(fx, nodeProject || server.RequiresNode && (choiceIsExplicit || s.userLanguageServer(lang)))
-	ctx, cancel := context.WithCancel(s.serviceContext(fx))
-	var managedPtr *lspinstall.Install
+	svc := &languageService{key: key, server: name, pending: pending, dir: filepath.Dir(server.Command)}
 	if installed {
-		managedPtr = &managed
+		svc.managed, svc.dir = &managed, managed.Dir
+	} else if real, err := filepath.EvalSymlinks(server.Command); err == nil {
+		svc.dir = filepath.Dir(real)
 	}
-	svc := &languageService{key: key, server: name, cancel: cancel, managed: managedPtr, pending: pending}
-	svc.service = lsp.NewService(server, key.root, s.deps.lspFactory)
-	s.servers.services[key] = svc
-	go svc.service.Run(ctx, s.languageEmit(svc, fx))
+	if lang == langTypeScript {
+		server, svc.plugin = s.withVue(server, key.root, dir)
+	}
+	s.startService(svc, server, fx)
 	return svc
+}
+
+// startService runs svc's server.
+func (s *State) startService(svc *languageService, server lsp.Server, fx flatte.Effects[State]) {
+	ctx, cancel := context.WithCancel(s.serviceContext(fx))
+	svc.cancel = cancel
+	svc.service = lsp.NewService(server, svc.key.root, s.deps.lspFactory)
+	if svc.beside != nil {
+		svc.service.Beside(svc.beside.service)
+	}
+	s.servers.services[svc.key] = svc
+	go svc.service.Run(ctx, s.languageEmit(svc, fx))
 }
 
 // languageEmit is how a service reports back: a named update on the loop
@@ -253,6 +274,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 		}
 	}
 	s.stopGoneFolderServers()
+	s.startVueServers(shown, fx)
 	for path, doc := range s.servers.docs {
 		if f := shown[path]; f == doc.file && s.docServiceKey(f) == doc.key {
 			continue
@@ -261,7 +283,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	}
 	for path, f := range shown {
 		key := s.docServiceKey(f)
-		svc := s.languageServiceFor(key, fx)
+		svc := s.languageServiceFor(key, filepath.Dir(onDisk(s.root, path)), fx)
 		if svc == nil {
 			continue
 		}
@@ -330,7 +352,7 @@ func (s *State) languageSaved(f *openFile) {
 // (svc; nil: any) has it open.
 func (s *State) languageFile(svc *languageService, u string) *openFile {
 	for path, doc := range s.servers.docs {
-		if s.fileURI(path) == u && (svc == nil || s.servers.services[doc.key] == svc) {
+		if s.fileURI(path) == u && (svc == nil || s.serves(svc, doc.key)) {
 			return doc.file
 		}
 	}
@@ -400,6 +422,9 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 	}
 	if d.Version != nil && *d.Version != f.lspVersion || f.stale() {
 		return // of another text than the one shown
+	}
+	if s.servers.services[s.servers.docs[f.path].key] != svc {
+		origin = "/beside" + origin // the other server of the file's two: each has its own
 	}
 	f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)
 	s.recheckDiagnosticHover(f)
@@ -570,11 +595,16 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 		s.servers.frozen = true
 	}()
 	s.syncLanguage(flatte.Effects[State]{})
-	published := map[string]bool{}
+	type word struct{ server, uri string }
+	published := map[word]bool{}
 	for {
 		waiting := false
-		for path := range s.servers.docs {
-			waiting = waiting || !published[s.fileURI(path)]
+		for path, doc := range s.servers.docs {
+			svc := s.servers.services[doc.key]
+			for svc != nil {
+				waiting = waiting || !published[word{svc.server, s.fileURI(path)}]
+				svc = svc.beside
+			}
 		}
 		if !waiting {
 			break
@@ -585,7 +615,7 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 		case r := <-s.servers.events:
 			s.languageEvent(r.svc, r.event) // a server that is missing or failed drops its documents
 			if r.event.Kind == lsp.EventDiagnostics {
-				published[r.event.Diagnostics.URI] = true
+				published[word{r.svc.server, r.event.Diagnostics.URI}] = true
 			}
 		}
 	}
