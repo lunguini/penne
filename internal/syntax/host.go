@@ -26,6 +26,23 @@ type Nested struct {
 	head string // what the expression follows, which says how it reads: "v-for", "@", "each"
 }
 
+// Binds is the part of text, n's, that names what the elements in it are
+// given (Vue's v-for and slots): those names are not the script's.
+func (n Nested) Binds(text string) string {
+	switch n.head {
+	case "slot":
+		return text
+	case "for":
+		for _, word := range [...]string{"in", "of"} {
+			if i := topWord([]byte(text), word); i >= 0 {
+				return text[:i]
+			}
+		}
+		return text
+	}
+	return ""
+}
+
 // Element is an element, block ({#if}…{/if}), comment or frontmatter of a
 // host file, over the lines Start to End.
 type Element struct{ Start, End int }
@@ -34,6 +51,34 @@ type Element struct{ Start, End int }
 type Structure struct {
 	Nested   []Nested
 	Elements []Element
+}
+
+// Tag is a start tag of a host file: its name, where that is, and its
+// attributes.
+type Tag struct {
+	Name       string
+	At         buffer.Pos
+	Attributes []Attribute
+}
+
+// Attribute is a tag's: its name as written (":x", "@pick.once"), where that
+// is, and its value when that is quoted on one line, with the value's place.
+type Attribute struct {
+	Name    string
+	At      buffer.Pos
+	Value   string
+	ValueAt buffer.Pos
+}
+
+// TagsIn is the start tags of lines, a file in lang, in their order.
+func TagsIn(lang string, lines []string) []Tag {
+	h := hosts[lang]
+	if h == nil {
+		return nil
+	}
+	f := &findings{wantTags: true}
+	h.scan(h.start(), lineSlice(lines), 0, len(lines), f)
+	return f.tags
 }
 
 // NestedIn is the nested languages and the elements of lines, a file in
@@ -170,6 +215,9 @@ type findings struct {
 	closed   []Element
 	stack    []openElement
 	pushed   bool // the start tag being read is on the stack
+
+	wantTags bool // gather tags
+	tags     []Tag
 }
 
 // hostWord is a word of the host's at [start, end) of a line, and its capture.
@@ -210,6 +258,28 @@ func (f *findings) endBefore(n, prev int) {
 		return
 	}
 	f.end(n-1, prev)
+}
+
+func (f *findings) tag(name string, line, col int) {
+	if f != nil && f.wantTags {
+		f.tags = append(f.tags, Tag{Name: name, At: buffer.Pos{Line: line, Col: col}})
+	}
+}
+
+// attribute keeps the attribute name at col of the start tag being read, and
+// its value from the quote at quote (-1: it has none here).
+func (f *findings) attribute(name, text string, line, col, quote int) {
+	if f == nil || len(f.tags) == 0 {
+		return
+	}
+	a := Attribute{Name: name, At: buffer.Pos{Line: line, Col: col}}
+	if quote >= 0 {
+		if end := strings.IndexByte(text[quote+1:], text[quote]); end >= 0 {
+			a.Value, a.ValueAt = text[quote+1:quote+1+end], buffer.Pos{Line: line, Col: quote + 1}
+		}
+	}
+	t := &f.tags[len(f.tags)-1]
+	t.Attributes = append(t.Attributes, a)
 }
 
 func (f *findings) push(name string, line int) {
@@ -449,6 +519,7 @@ func (h *host) text(st hostState, line string, n, i int, f *findings) (hostState
 		end := nameEnd(line, i+1)
 		name := line[i+1 : end]
 		f.name(n, i+1, end, "tag")
+		f.tag(name, n, i+1)
 		next := hostState{mode: inTag}
 		lower := strings.ToLower(name)
 		switch {
@@ -509,12 +580,18 @@ func (h *host) tag(st hostState, line string, n, i int, f *findings, quote *buff
 	for i < len(line) && !strings.ContainsRune(" \t=>\"'<{", rune(line[i])) && !strings.HasPrefix(line[i:], "/>") {
 		i++
 	}
-	name := line[from:i]
+	name, nameAt := line[from:i], from
+	keep := func(quote int) {
+		if !st.closing {
+			f.attribute(name, line, n, nameAt, quote)
+		}
+	}
 	eq := i
 	for eq < len(line) && (line[eq] == ' ' || line[eq] == '\t') {
 		eq++
 	}
 	if eq >= len(line) || line[eq] != '=' {
+		keep(-1)
 		return st, max(i, from+1)
 	}
 	i = eq + 1
@@ -522,9 +599,11 @@ func (h *host) tag(st hostState, line string, n, i int, f *findings, quote *buff
 		i++
 	}
 	if i >= len(line) {
+		keep(-1)
 		return st, i
 	}
 	if c := line[i]; c == '"' || c == '\'' {
+		keep(i)
 		*quote = buffer.Pos{Line: n, Col: i}
 		if head := h.directive(name); head != "" {
 			f.begin(n, i+1, h.expr, head, true)
@@ -537,7 +616,7 @@ func (h *host) tag(st hostState, line string, n, i int, f *findings, quote *buff
 		}
 		st.mode, st.quote, st.expr = inValue, c, false
 		return st, i + 1
-	} else if c == '{' && h.braces == "{" {
+	} else if keep(-1); c == '{' && h.braces == "{" {
 		return st, i
 	}
 	from = i

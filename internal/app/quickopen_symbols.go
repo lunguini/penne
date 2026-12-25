@@ -338,7 +338,7 @@ func rankQuickSymbols(sources []quickSymbolSource, query string, project bool) [
 	var entries []quickEntry
 	for _, source := range sources {
 		for _, symbol := range source.symbols {
-			if project && (symbol.Kind == symbols.KindField || symbol.Kind == symbols.KindInterfaceMethod || symbol.Container != "" && symbol.Kind != symbols.KindMethod) {
+			if project && (symbol.Kind == symbols.KindField || symbol.Kind == symbols.KindInterfaceMethod || symbol.Container != "" && symbol.Kind != symbols.KindMethod && !symbol.Member) {
 				continue
 			}
 			indent := ""
