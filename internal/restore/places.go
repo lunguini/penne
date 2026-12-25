@@ -9,10 +9,12 @@ import (
 
 // Place is where the user put a floating window inside Penne's, and how it
 // is divided: its top left and size in columns and lines, and its first
-// part's share. It is the user's, whatever workspace is open.
+// part's share, and Replace, whether its replace field is open. It is the
+// user's, whatever workspace is open.
 type Place struct {
 	X, Y, W, H float64 `json:",omitempty"`
 	Share      float64 `json:",omitempty"`
+	Replace    bool    `json:",omitempty"`
 }
 
 // PlacesFile is the file in dir that keeps them, by the window's name.

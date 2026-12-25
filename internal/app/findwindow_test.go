@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/search"
 )
 
@@ -306,5 +307,64 @@ func TestFindInAFolder(t *testing.T) {
 	d.Send(cmdKey('f', flatte.ModShift))
 	if s.findWin.search.include.Value != "*.md" {
 		t.Fatalf("the user's own glob: %q", s.findWin.search.include.Value)
+	}
+}
+
+// The Find window's replace field is folded away until its arrow or ⇧⌘H
+// opens it, then stays, in this window's life and the next.
+func TestFindWindowFoldsReplaceAway(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d, _, _ := searchWorkspace(t, stateAt(dir))
+	s := d.State()
+	s.focus.Select(int(PaneEditor))
+	shown := func() bool {
+		t.Helper()
+		_, ok := s.rects[idFindWin+strings.TrimPrefix(idSearchReplace, idSearchPane)]
+		if ok != s.findWin.replace {
+			t.Fatalf("the field shows: %v, want %v", ok, s.findWin.replace)
+		}
+		return ok
+	}
+	d.Send(cmdKey('f', flatte.ModShift))
+	typeText(d, "handler")
+	d.Settle()
+	rows := s.findWinRows()
+	if shown() {
+		t.Fatal("Replace shows at first")
+	}
+	d.Send(key(flatte.KeyTab))
+	if s.findWin.search.field != idSearchInclude {
+		t.Fatalf("Tab from the query: %s", s.findWin.search.field)
+	}
+	clickTarget(t, d, idFindWinArrow)
+	if !shown() || s.findWin.search.field != idSearchReplace || s.findWinRows() >= rows {
+		t.Fatalf("the arrow: shown %v, field %s, %d rows of %d", s.findWin.replace, s.findWin.search.field, s.findWinRows(), rows)
+	}
+	typeText(d, "serve")
+	if text := frameText(d.Frame()); !strings.Contains(text, "handlerserve") {
+		t.Fatalf("no preview of the replacement:\n%s", text)
+	}
+	d.Send(key(flatte.KeyEscape))
+	d.Send(cmdKey('f', flatte.ModShift))
+	d.Settle()
+	if !shown() || s.findWin.search.field != idSearchQuery {
+		t.Fatalf("opened again: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
+	}
+	if !restore.LoadPlace(s.restore.dir, idFindWin).Replace {
+		t.Fatal("not kept for the next launch")
+	}
+	// Folded, nothing previews a replacement and Replace is not in Tab's way.
+	clickTarget(t, d, idFindWinArrow)
+	if text := frameText(d.Frame()); shown() || strings.Contains(text, "handlerserve") {
+		t.Fatalf("folded:\n%s", text)
+	}
+	d.Send(cmdKey('h', flatte.ModShift))
+	if !shown() || s.findWin.search.field != idSearchReplace {
+		t.Fatalf("⇧⌘H: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
+	}
+	d.Send(cmdKey('h', flatte.ModShift))
+	if shown() || s.findWin.search.field != idSearchQuery {
+		t.Fatalf("⇧⌘H again: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
 	}
 }

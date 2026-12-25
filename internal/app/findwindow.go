@@ -39,7 +39,8 @@ const (
 	idFindWinNames = "findwin.name:" // a Find Files row, by index
 	idFindWinView  = "findwin.view"
 	idFindWinSplit = "findwin.split"
-	previewContext = 4 // lines around a hit that come with it, shown until its file is read
+	idFindWinArrow = "findwin.arrow" // opens and folds the replace field
+	previewContext = 4               // lines around a hit that come with it, shown until its file is read
 )
 
 // Find window modes, the segmented control's options in order.
@@ -61,6 +62,7 @@ type findWindow struct {
 	preview   findPreview
 	float     floating
 	share     float64
+	replace   bool        // the replace field shows, once opened until folded
 	folder    string      // the folder's glob the window put in "Files to include" ("": none)
 	split     pointerHold // the line between results and preview held
 	splitFrom float64     // the results' size when it was
@@ -109,7 +111,7 @@ func (s *State) openFindFor(files bool, text, folder string, fx flatte.Effects[S
 	}
 	fw.open, fw.files = true, files
 	fw.preview = findPreview{} // its file may have changed
-	sr.field, sr.replacing = idSearchQuery, sr.repl.Value != ""
+	sr.field, sr.replacing = idSearchQuery, fw.replace && sr.repl.Value != ""
 	sr.query.SelectAll()
 	s.findWinChanged(fx)
 }
@@ -126,12 +128,42 @@ func (sr *searchState) pickedIs(path, text string) bool {
 }
 
 // openReplaceInFiles opens the window in Text mode with the keyboard in
-// its replace field and the previews on.
+// its replace field and the previews on; asked again there, it folds the
+// field away.
 func (s *State) openReplaceInFiles(fx flatte.Effects[State]) {
+	if fw := &s.findWin; fw.open && !fw.files && fw.search.field == idSearchReplace {
+		s.showFindReplace(false, fx)
+		return
+	}
 	s.openFindWindow(false, fx)
-	sr := &s.findWin.search
-	sr.field, sr.replacing = idSearchReplace, true
-	sr.repl.SelectAll()
+	s.showFindReplace(true, fx)
+}
+
+// showFindReplace opens the replace field, the keyboard in it and the
+// previews on, or folds it away; it stays so, here and in the next window.
+func (s *State) showFindReplace(on bool, fx flatte.Effects[State]) {
+	fw := &s.findWin
+	sr := &fw.search
+	if fw.replace != on {
+		fw.replace = on
+		s.keepFindPlace(fx)
+	}
+	sr.replacing = on
+	if on {
+		sr.field = idSearchReplace
+		sr.repl.SelectAll()
+	} else if sr.field == idSearchReplace {
+		sr.field = idSearchQuery
+	}
+}
+
+// fields are the window's in Tab's order.
+func (fw *findWindow) fields() []string {
+	out := slices.Clone(searchFields[:len(searchFields)-1])
+	if !fw.replace {
+		out = slices.DeleteFunc(out, func(id string) bool { return id == idSearchReplace })
+	}
+	return out
 }
 
 // closeFindWindow hides the window; a search still running stops, to run
@@ -257,7 +289,7 @@ func (s *State) findWinKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case k.Key == flatte.KeyTab:
 		if !fw.files {
-			sr.stepField(searchFields[:len(searchFields)-1], k.Mod.Contains(flatte.ModShift))
+			sr.stepField(fw.fields(), k.Mod.Contains(flatte.ModShift))
 		}
 		return
 	case fw.files:
@@ -390,6 +422,9 @@ func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		sr.opts.Word = !sr.opts.Word
 	case m.Target == kit.OptionID(idFindWinMode, 0) || m.Target == kit.OptionID(idFindWinMode, 1):
 		fw.files = m.Target == kit.OptionID(idFindWinMode, 1)
+	case m.Target == idFindWinArrow:
+		s.showFindReplace(!fw.replace, fx)
+		return
 	case m.Target == idFindWinKeep:
 		s.keepFindResults(fx)
 		return
@@ -473,8 +508,11 @@ const (
 // each line and after the last.
 func (s *State) findChrome(g bool, gap int) float64 {
 	lines := 4.0
-	if s.findWin.files {
+	switch {
+	case s.findWin.files:
 		lines = 2
+	case !s.findWin.replace:
+		lines = 3
 	}
 	if !g {
 		return lines + 1 + 2
@@ -642,7 +680,8 @@ func (s *State) findWinWheel(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	fw.scrollRows(rows, fw.count(), int(sh.rows))
 }
 
-// keepFindPlace keeps where the window is and its divider, for the user
+// keepFindPlace keeps where the window is, its divider and whether it shows
+// the replace field, for the user
 // rather than the workspace: Penne's other windows take them now, a launch
 // later.
 func (s *State) keepFindPlace(fx flatte.Effects[State]) {
@@ -650,6 +689,9 @@ func (s *State) keepFindPlace(fx flatte.Effects[State]) {
 	for _, w := range s.shared().each() {
 		if w.s != s {
 			w.s.findWin.float.kept, w.s.findWin.share = fw.float.kept, fw.share
+			if !w.s.findWin.open { // what is typed there stays in view
+				w.s.findWin.replace = fw.replace
+			}
 		}
 	}
 	dir := s.restore.dir
@@ -657,7 +699,7 @@ func (s *State) keepFindPlace(fx flatte.Effects[State]) {
 		return
 	}
 	k := fw.float.kept
-	place, ticket := restore.Place{X: k.x, Y: k.y, W: k.w, H: k.h, Share: fw.share}, writes.ticket()
+	place, ticket := restore.Place{X: k.x, Y: k.y, W: k.w, H: k.h, Share: fw.share, Replace: fw.replace}, writes.ticket()
 	flatte.Go(fx, "findwin.place",
 		func(context.Context) (struct{}, error) {
 			return struct{}{}, writes.write(restore.PlacesFile(dir), ticket, func() error { return restore.SavePlace(dir, idFindWin, place) })
@@ -672,7 +714,7 @@ func (s *State) keepFindPlace(fx flatte.Effects[State]) {
 // applyFindPlace puts the window where it was kept.
 func (s *State) applyFindPlace(p restore.Place) {
 	fw := &s.findWin
-	fw.share = p.Share
+	fw.share, fw.replace = p.Share, p.Replace
 	fw.float.kept = floatPlace{}
 	if p.W > 0 && p.H > 0 {
 		fw.float.kept = floatPlace{p.X, p.Y, p.W, p.H}
@@ -724,15 +766,23 @@ func (s *State) findWinPanel(frameW, frameH int, g bool, p *theme.Palette) layou
 	if fw.files {
 		content = append(content, line(field(idSearchQuery, "File name", "")), apart)
 	} else {
+		// The arrow leads the query; the lines under it start where it does.
+		arrow := kit.Action{ID: idFindWinArrow, Icon: layout.IconDisclosureClosed, Glyph: "▸", Tooltip: s.tip("Replace", mReplaceInFiles), Label: "Show replace"}
+		if fw.replace {
+			arrow.Icon, arrow.Glyph, arrow.Label = layout.IconDisclosureOpen, "▾", "Hide replace"
+		}
+		lead := kit.Action{Icon: layout.IconBlank, Glyph: " "}.Layout()
 		content = append(content,
-			line(field(idSearchQuery, "Find in files", ""),
+			line(arrow.Layout(), field(idSearchQuery, "Find in files", ""),
 				toggle(idSearchCase, "Aa", commandTip(g, "Match case", "⌥⌘C"), sr.opts.Case),
 				toggle(idSearchRegex, ".*", commandTip(g, "Regular expression", "⌥⌘R"), sr.opts.Regex),
-				toggle(idSearchWord, "W", commandTip(g, "Whole words", "⌥⌘W"), sr.opts.Word)), apart,
-			line(field(idSearchReplace, "Replace", "Regular expressions: $1 or ${name} for a group"),
-				button(s.sid(sr, idSearchReplaceAll), "Replace All", "Replace every result not excluded")), apart,
-			line(field(idSearchInclude, "Files to include", "Globs, comma-separated: *.go, cmd"),
-				field(idSearchExclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")), apart)
+				toggle(idSearchWord, "W", commandTip(g, "Whole words", "⌥⌘W"), sr.opts.Word)), apart)
+		if fw.replace {
+			content = append(content, line(lead, field(idSearchReplace, "Replace", "Regular expressions: $1 or ${name} for a group"),
+				button(s.sid(sr, idSearchReplaceAll), "Replace All", "Replace every result not excluded")), apart)
+		}
+		content = append(content, line(lead, field(idSearchInclude, "Files to include", "Globs, comma-separated: *.go, cmd"),
+			field(idSearchExclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")), apart)
 	}
 	list, preview := s.findWinList(sh, g), s.findPreviewNode(sh, p)
 	parts := layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), NoPadding: true}
