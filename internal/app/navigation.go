@@ -510,16 +510,27 @@ func (s *State) projectDefinitionTargets(word string) []navigationTarget {
 
 func (s *State) navigationSources() map[string]buffer.Text {
 	sources := make(map[string]buffer.Text, len(s.files))
-	for path, f := range s.files {
-		if !f.ready() {
-			continue
+	// One language server answers for every window, in the coordinates of
+	// their buffers: this window's texts come first, then the others'.
+	windows := []hubWindow{{s: s}}
+	for _, w := range s.windowsNow() {
+		if w.s != s {
+			windows = append(windows, w)
 		}
-		absolute := path
-		if !filepath.IsAbs(absolute) {
-			absolute = filepath.Join(s.rootAbs(), filepath.FromSlash(absolute))
-		}
-		if text, disk := f.serverText(); !f.stale() || disk != nil {
-			sources[filepath.Clean(absolute)] = text
+	}
+	for _, w := range windows {
+		for path, f := range w.s.files {
+			if !f.ready() {
+				continue
+			}
+			absolute := path
+			if !filepath.IsAbs(absolute) {
+				absolute = filepath.Join(w.s.rootAbs(), filepath.FromSlash(absolute))
+			}
+			text, disk := f.serverText()
+			if _, own := sources[absolute]; (!f.stale() || disk != nil) && !own {
+				sources[filepath.Clean(absolute)] = text
+			}
 		}
 	}
 	return sources
