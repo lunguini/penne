@@ -34,6 +34,7 @@ type scriptAsk struct {
 	roots []string // the workspace's folder, by each of its names
 	vue   []search.File
 	open  map[string]buffer.Text // the open files' texts, by path on disk
+	files map[string]string      // the project's files, by path in the workspace and on disk
 }
 
 // scriptAsk is a request about at in f; nil when f is no script, or not the
@@ -44,7 +45,7 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 	}
 	root := s.rootAbs()
 	sources := s.navigationSources()
-	a := &scriptAsk{file: filepath.Clean(onDisk(root, f.path)), at: at, roots: []string{root}, open: sources}
+	a := &scriptAsk{file: filepath.Clean(onDisk(root, f.path)), at: at, roots: []string{root}, open: sources, files: s.symbolFiles().files}
 	a.r = &modules.Resolver{Root: s.languageRoot(f.path), Text: func(file string) (string, bool) {
 		text, ok := sources[file]
 		if !ok {
@@ -52,11 +53,19 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 		}
 		return text.String(), true
 	}}
-	for rel, abs := range s.symbolFiles().files {
+	return a
+}
+
+// pick fills vue, the project's .vue files with the open ones' texts, and
+// the Resolver's Globals, the files that may declare Global components: a
+// walk of every file of the project, so not on the loop (under and naming
+// call it, once).
+func (a *scriptAsk) pick() {
+	for rel, abs := range a.files {
 		switch {
 		case strings.HasSuffix(rel, ".vue"):
 			one := search.File{Rel: path.Base(rel), Path: filepath.Clean(abs)}
-			if text, ok := sources[one.Path]; ok {
+			if text, ok := a.open[one.Path]; ok {
 				one.Text = &text
 			}
 			a.vue = append(a.vue, one)
@@ -64,13 +73,15 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 			a.r.Globals = append(a.r.Globals, filepath.Clean(abs))
 		}
 	}
+	a.files = nil
 	slices.Sort(a.r.Globals)
-	return a
 }
 
-// under is a in ctx: it stops when ctx is done.
+// under is a in ctx: it stops when ctx is done, and has picked the
+// project's files.
 func (a *scriptAsk) under(ctx context.Context) *scriptAsk {
 	a.r.Stop = func() bool { return ctx.Err() != nil }
+	a.pick()
 	return a
 }
 
@@ -213,6 +224,7 @@ func (a *scriptAsk) through(ctx context.Context, locations []lsp.Location, ask f
 // naming is how many .vue files have word in them.
 func (a *scriptAsk) naming(ctx context.Context, word string) int {
 	n := 0
+	a.pick()
 	search.Run(ctx, a.vue, search.Query{Text: word, Options: wholeName}, int(^uint(0)>>1), func(b search.Batch) { n += len(b.Results) })
 	return n
 }
