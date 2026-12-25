@@ -3,11 +3,14 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
@@ -19,6 +22,60 @@ import (
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/syntax"
 )
+
+// A usage's runs cost what its spans cost, not what its bytes do: no style
+// a byte of the row, on every frame the popover draws it. Not in parallel:
+// it counts the bytes allocated.
+func TestCodeRunsCostIsInItsSpansNotItsBytes(t *testing.T) {
+	kinds := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Foreground(lipgloss.Color("203"))}
+	var spans []syntax.Span
+	for i := range 50 {
+		spans = append(spans, syntax.Span{Start: i * 8, End: i*8 + 5, Kind: syntax.KindKeyword})
+	}
+	cost := func(n int) float64 { // the bytes a call allocates, the least of three tries
+		text := strings.Repeat("keyword ", n/8+1)
+		best := math.MaxFloat64
+		for range 3 {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			const calls = 10
+			for range calls {
+				codeRuns(text, 0, spans, kinds, 1, 2)
+			}
+			runtime.ReadMemStats(&after)
+			best = min(best, float64(after.TotalAlloc-before.TotalAlloc)/calls)
+		}
+		return best
+	}
+	small, large := cost(400), cost(4000)
+	if large > small*3/2 {
+		t.Errorf("%.0f bytes a run for a row of 4000 bytes, %.0f for one of 400", large, small)
+	}
+}
+
+func TestCodeRunsColorsTheSpansAndBoldsTheMatch(t *testing.T) {
+	t.Parallel()
+	red := lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	spans := []syntax.Span{{Start: 0, End: 6, Kind: syntax.KindKeyword}, {Start: 7, End: 8, Kind: syntax.KindVariable}}
+	kinds := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: red} // Variable: the palette lacks it
+	runs := codeRuns("return x", 0, spans, kinds, 7, 8)
+	var text strings.Builder
+	for _, r := range runs {
+		text.WriteString(r.Text)
+	}
+	if text.String() != "return x" || len(runs) != 3 {
+		t.Fatalf("runs %d for %q", len(runs), text.String())
+	}
+	if runs[0].Text != "return" || runs[0].Style.Fg == nil || runs[0].Style.Role != layout.TextCode || runs[0].Style.Bold {
+		t.Errorf("the keyword's run: %+v", runs[0])
+	}
+	if runs[1].Text != " " || runs[1].Style.Fg != nil {
+		t.Errorf("the plain run: %+v", runs[1])
+	}
+	if runs[2].Text != "x" || !runs[2].Style.Bold || runs[2].Style.Fg != nil {
+		t.Errorf("the match's run: %+v", runs[2])
+	}
+}
 
 // shopUsages opens the shop with Total's usages in the popover, or, kept,
 // in the pane.
