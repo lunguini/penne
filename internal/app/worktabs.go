@@ -311,19 +311,35 @@ func (sh *Shell) settleNatives() {
 }
 
 // windowsOpen are the workspaces open, as the next launch is to open them.
+// A window showing a New Tab or the Welcome, which are not kept, shows the
+// folder tab nearest it: the first after it, else the last before.
 func (sh *Shell) windowsOpen() []restore.Window {
 	var out []restore.Window
 	for _, n := range sh.natives {
 		var win restore.Window
-		for _, id := range n.spaces {
-			if s := sh.windows[id].s; !s.noFolder {
-				win.Open = append(win.Open, s.workspaceID())
-				if id == n.shown {
-					win.Shown = s.workspaceID()
-				}
+		at, after, before := slices.Index(n.spaces, n.shown), "", ""
+		for i, id := range n.spaces {
+			s := sh.windows[id].s
+			if s.noFolder {
+				continue
+			}
+			win.Open = append(win.Open, s.workspaceID())
+			switch {
+			case i == at:
+				win.Shown = s.workspaceID()
+			case i > at && after == "":
+				after = s.workspaceID()
+			case i < at:
+				before = s.workspaceID()
 			}
 		}
 		if len(win.Open) > 0 {
+			if win.Shown == "" {
+				win.Shown = after
+				if after == "" {
+					win.Shown = before
+				}
+			}
 			out = append(out, win)
 		}
 	}

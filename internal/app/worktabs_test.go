@@ -567,3 +567,63 @@ func TestWorkTabsAreKept(t *testing.T) {
 	}
 	wantTabs(t, relaunch("flatte"), "penne vue [flatte] notes")
 }
+
+// A window showing a New Tab, which is not kept, reopens on the folder tab
+// nearest it: the first after it, else the last before it.
+func TestAWindowOnANewTabReopensOnANearbyWorkspace(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	roots := map[string]string{}
+	for _, name := range []string{"penne", "flatte", "vue"} {
+		roots[name] = namedFixture(t, name)
+	}
+	relaunch := func(sh *Shell, first string) *Shell {
+		next := NewShell(NewIn(restore.Info{ID: restore.FolderID(roots[first]), Root: roots[first]}))
+		next.deps, next.windows[""].s.deps = sh.deps, sh.deps
+		next.RestoreOpen()
+		return next
+	}
+	d, sh := launchShell(t, roots["penne"], stateAt(dir))
+	openFolderIn(t, d, roots["flatte"])
+	d.Send(flatte.MenuEvent{ID: mMoveWorkTabOut})
+	openFolderIn(t, d, roots["vue"])
+	d.Send(cmdKey('t'))
+	wantTabs(t, sh, "[penne]", "flatte vue [New Tab]")
+	d.Send(flatte.QuitRequest{})
+	if !d.Quit() {
+		t.Fatal("did not quit")
+	}
+	wantTabs(t, relaunch(sh, "penne"), "[penne]", "flatte [vue]") // the last folder tab before the New Tab
+
+	// One in the middle of the window: the first folder tab after it.
+	d, sh = launchShell(t, roots["flatte"], stateAt(dir))
+	openFolderIn(t, d, roots["vue"])
+	wantTabs(t, sh, "flatte [vue]")
+	var first *shellWindow
+	for _, id := range sh.order() {
+		if w := sh.windows[id]; w.s.rootAbs() == roots["flatte"] {
+			first = w
+		}
+	}
+	if first == nil {
+		t.Fatal("no flatte tab")
+	}
+	pressTab(d, first, workTabPrefix, flatte.MouseLeft) // a New Tab opens after the shown tab
+	d.Send(cmdKey('t'))
+	var blank *shellWindow
+	for _, id := range sh.order() {
+		if w := sh.windows[id]; w.s.onNewTab() {
+			blank = w
+		}
+	}
+	if blank == nil {
+		t.Fatal("no New Tab")
+	}
+	pressTab(d, blank, workTabPrefix, flatte.MouseLeft)
+	wantTabs(t, sh, "flatte [New Tab] vue")
+	d.Send(flatte.QuitRequest{})
+	if !d.Quit() {
+		t.Fatal("did not quit")
+	}
+	wantTabs(t, relaunch(sh, "flatte"), "flatte [vue]")
+}
