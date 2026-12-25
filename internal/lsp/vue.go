@@ -126,5 +126,6 @@ func (s Server) WithVue(p NodePackage) Server {
 		s.Init = map[string]any{}
 	}
 	s.Init["plugins"] = []any{map[string]any{"name": vuePlugin, "location": p.Dir, "languages": []any{"vue"}}}
+	s.Extensions = []string{".vue"}
 	return s
 }

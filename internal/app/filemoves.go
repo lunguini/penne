@@ -83,6 +83,9 @@ func pathFollowers() []pathFollower {
 				for _, c := range set.files {
 					c.disk = m.disk(c.disk)
 				}
+				if set.move != nil {
+					set.move.follow(m)
+				}
 			}
 		}},
 		{name: "read-only files agreed to", hub: func(h *hub, m *fileMove) { h.readOnlyOK = moveKeys(h.readOnlyOK, m.disk) }},
@@ -209,6 +212,10 @@ func pathFollowers() []pathFollower {
 			}
 		}},
 		{name: "Files", window: (*State).moveTree},
+		{name: "a row cut or dragged in Files", window: func(s *State, m *windowMove) {
+			s.treeCut = m.names(s.treeCut)
+			s.endTreeDrag("", false)
+		}},
 	}
 }
 

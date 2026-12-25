@@ -20,8 +20,19 @@ import (
 // with the end of what was printed, which mostly says why. All of it opens
 // in a tab, where the places it names are links.
 
-// outputTab is that tab.
+// outputTab is that tab. A language server's log is one too (serverlog.go).
 const outputTab = "\x00output"
+
+// outputOf is the page of lines a tab shows (nil: another tab).
+func (s *State) outputOf(tab string) *outputPage {
+	switch tab {
+	case outputTab:
+		return s.output
+	case serverLogTab:
+		return s.serverLog.page
+	}
+	return nil
+}
 
 // Layout IDs of the failed commit and of its output's tab.
 const (
@@ -48,16 +59,22 @@ type outputPage struct {
 // commitFailed keeps what a failed commit printed, and shows it in the tab
 // when that is open.
 func (s *State) commitFailed(top, output string) {
-	plain := codeStyle{tabs: s.tabStops()}
-	var lines []string
-	for line := range strings.SplitSeq(strings.Trim(agent.PlainCode(output), "\n"), "\n") {
-		lines = append(lines, strings.TrimRight(ansi.Strip(renderLine(line, nil, lineSel{}, plain)), " "))
-	}
+	lines := outputLines(output, codeStyle{tabs: s.tabStops()})
 	s.commit.failed, s.commit.failedTop = lines, top
 	s.commit.messageShown = false // a low pane scrolls to it and the message
 	if s.output != nil {
 		s.output = newOutputPage(lines, top)
 	}
+}
+
+// outputLines is what a program printed as lines to show: no control
+// characters, tabs expanded as style has them.
+func outputLines(output string, style codeStyle) []string {
+	var lines []string
+	for line := range strings.SplitSeq(strings.Trim(agent.PlainCode(output), "\n"), "\n") {
+		lines = append(lines, strings.TrimRight(ansi.Strip(renderLine(line, nil, lineSel{}, style)), " "))
+	}
+	return lines
 }
 
 // newOutputPage finds what each line names, and starts on the first line
@@ -152,21 +169,14 @@ func (s *State) dropOutput(tab string) {
 	if _, ok := s.closedPage(outputTab, tab); ok {
 		s.output = nil
 	}
+	if _, ok := s.closedPage(serverLogTab, tab); ok {
+		s.dropServerLog()
+	}
 }
 
-func (s *State) shownOutput() *outputPage {
-	if s.currentFile().path != outputTab {
-		return nil
-	}
-	return s.output
-}
+func (s *State) shownOutput() *outputPage { return s.outputOf(s.currentFile().path) }
 
-func (v paneView) shownOutput() *outputPage {
-	if v.file.path != outputTab {
-		return nil
-	}
-	return v.state.output
-}
+func (v paneView) shownOutput() *outputPage { return v.state.outputOf(v.file.path) }
 
 // outputPageAt is the output, the lines from pos that the pane has room for.
 func (s *State) outputPageAt(v paneView, p *outputPage) layout.Node {

@@ -89,3 +89,10 @@ func clampRuneBoundary(text string, at int) int {
 	}
 	return at
 }
+
+func (p Position) before(q Position) bool {
+	return p.Line < q.Line || p.Line == q.Line && p.Character < q.Character
+}
+
+// overlaps reports that r and o share text, or that one is inside the other.
+func (r Range) overlaps(o Range) bool { return r.Start.before(o.End) && o.Start.before(r.End) }

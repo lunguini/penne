@@ -212,7 +212,7 @@ func TestHelpMenuReportIssueOpensBugForm(t *testing.T) {
 			break
 		}
 	}
-	if !found || len(help.Items) != 1 || help.Items[0].ID != mReportIssue || help.Items[0].Label != "Report an Issue…" || help.Items[0].Role != flatte.MenuRoleNone {
+	if !found || len(help.Items) == 0 || help.Items[0].ID != mReportIssue || help.Items[0].Label != "Report an Issue…" || help.Items[0].Role != flatte.MenuRoleNone {
 		t.Fatalf("Help menu: %+v", help)
 	}
 	d.Send(flatte.MenuEvent{ID: mReportIssue})

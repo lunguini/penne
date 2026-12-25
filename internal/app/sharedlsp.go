@@ -208,6 +208,9 @@ func (s *State) reportLanguage(svc *languageService, e lsp.Event) {
 		first.s.applyEditRequest(e, first.fx) // a command's edit (quickfix.go)
 		return
 	}
+	if s.serverSaid(svc, e, users) {
+		return
+	}
 	if first.s.managedEvent(svc, e, first.fx) {
 		return // an update that did not start: the version before it starts instead
 	}
@@ -216,7 +219,7 @@ func (s *State) reportLanguage(svc *languageService, e lsp.Event) {
 			break // the first window dropped it: languageDropped told the others
 		}
 		w.s.languageEvent(svc, e)
-		if e.Kind == lsp.EventReady && w.s.toolOn(toolProblems) {
+		if (e.Kind == lsp.EventReady || e.Kind == lsp.EventDiagnosticsRefresh) && w.s.toolOn(toolProblems) {
 			w.s.pullWorkspaceProblems(w.fx) // the window shows: what it has found
 		}
 		w.s.languageTokensLater(w.fx)

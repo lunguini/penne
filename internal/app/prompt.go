@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.lsp.dev/jsonrpc2"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -42,17 +44,19 @@ type prompt struct {
 	path      string
 	name      buffer.Pos // Rename: where the name to rename starts
 	old       string
+	refused   string // Rename: why the name cannot be ("": it can, or it is not known)
 	query     flatui.TextField
 }
 
 // openRename asks for a new name for the name at the caret, which the
 // language server renames wherever it is used.
-func (s *State) openRename(_ flatte.Effects[State]) {
+func (s *State) openRename(fx flatte.Effects[State]) {
 	f := s.currentFile()
 	if !f.ready() {
 		return
 	}
 	word, at, ok := wordUnderCaret(f.doc)
+	own := false // a name in a string or a template, which Penne renames itself
 	if f.lang == langVue {
 		line, caret := f.doc.Line(f.doc.Cursor().Line), f.doc.Cursor()
 		from, to, is := modelName(line, caret.Col) // a model's: update:open
@@ -60,7 +64,7 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 			from, to, is = hyphened(line, caret.Col) // an event's: change-lang
 		}
 		if is {
-			word, at, ok = line[from:to], buffer.Pos{Line: caret.Line, Col: from}, true
+			word, at, ok, own = line[from:to], buffer.Pos{Line: caret.Line, Col: from}, true, true
 		}
 	}
 	if !ok {
@@ -77,6 +81,83 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 	p.query.InsertText(word)
 	p.query.SelectAll()
 	s.prompt = p
+	if !own {
+		s.prepareRename(f.openFile, p, fx)
+	}
+}
+
+// prepareRename asks the server what a rename at p's name renames: the field
+// starts with that, or the prompt says why nothing can be, unless the user
+// typed meanwhile.
+func (s *State) prepareRename(f *openFile, p prompt, fx flatte.Effects[State]) {
+	svc := s.servingService(f)
+	s.syncLanguageText(svc, f)
+	service, version, script := svc.service, f.doc.Version(), s.scriptAsk(f, p.name)
+	query := lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), p.name)}
+	flatte.Latest(fx, "edit.rename.prepare", func(ctx context.Context) (lsp.RenameSpot, error) {
+		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
+		defer cancel()
+		spot, err := service.PrepareRename(ctx, query)
+		if err != nil && refusedRename(err) && script != nil && script.under(ctx).renames() {
+			return lsp.RenameSpot{Word: true}, nil // an event, which no server renames
+		}
+		return spot, err
+	}, func(s *State, spot lsp.RenameSpot, err error) {
+		q := &s.prompt
+		if !q.open || q.ask != askRename || q.path != p.path || q.name != p.name || s.files[p.path] != f || f.doc.Version() != version {
+			return
+		}
+		if err != nil {
+			if refusedRename(err) {
+				q.refused = refusalWords(err)
+			}
+			return // else the rename itself says it
+		}
+		text := spot.Text
+		if text == "" && !spot.Word && spot.Range.Start.Line == spot.Range.End.Line {
+			from, to := lsp.TextPos(f.doc.Text(), spot.Range.Start), lsp.TextPos(f.doc.Text(), spot.Range.End)
+			text = f.doc.Line(from.Line)[from.Col:max(from.Col, to.Col)]
+		}
+		if f.lang == "go" && strings.Contains(text, "/") {
+			q.refused = "A package is renamed with its folder, in " + s.filesTitle()
+			return
+		}
+		if text == "" || text == q.old || !isName(text) {
+			return
+		}
+		untouched := q.query.Value == q.old
+		q.old = text
+		if untouched {
+			q.query = flatui.TextField{}
+			q.query.InsertText(text)
+			q.query.SelectAll()
+		}
+	})
+}
+
+// refusedRename reports a server's word that there is nothing to rename, not
+// that it could not say.
+func refusedRename(err error) bool {
+	var said *jsonrpc2.Error
+	return errors.Is(err, lsp.ErrNotRenamed) || errors.As(err, &said) && said.Code != jsonrpc2.MethodNotFound
+}
+
+// refusalWords is why, without the name of the request that servers put
+// before it.
+func refusalWords(err error) string {
+	text := err.Error()
+	var said *jsonrpc2.Error
+	if errors.As(err, &said) {
+		text = said.Message
+	}
+	if _, after, ok := strings.Cut(text, "failed with message: "); ok {
+		text = after
+	}
+	text = sayLine(text)
+	if text == "" {
+		return "This cannot be renamed"
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
 }
 
 func (s *State) closePrompt() {
@@ -142,6 +223,10 @@ func (s *State) promptAccept(fx flatte.Effects[State]) {
 // server's edits, in every file that refers to it, are applied as a quick
 // fix's are.
 func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
+	if p.refused != "" {
+		s.notice = "Nothing renamed: " + p.refused
+		return
+	}
 	name := strings.TrimSpace(p.query.Value)
 	f := s.files[p.path]
 	hyphens := f != nil && f.lang == langVue && strings.Contains(name, "-") // an event may have them, nothing else
@@ -295,6 +380,9 @@ func (s *State) promptHint() string {
 		return "Names the new workspace of " + s.workspaceDetail(restore.Info{Root: s.prompt.folders[0], Folders: s.prompt.folders[1:]})
 	case askWorkspaceName:
 		return "Renames the workspace"
+	}
+	if s.prompt.refused != "" {
+		return s.prompt.refused
 	}
 	f := s.files[s.prompt.path]
 	if f == nil || !f.ready() || s.prompt.name.Line >= f.doc.Lines() {

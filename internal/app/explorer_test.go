@@ -120,6 +120,14 @@ func launchFx(t *testing.T, root string, options ...testOption) (*flatest.Driver
 	return d, fx
 }
 
+// clickTreeRow is one click on a file of Files: it opens as it is let go.
+func clickTreeRow(d *flatest.Driver[State], id string, fx flatte.Effects[State]) {
+	m := pressTarget(treeRowPrefix+id, 1)
+	Handle(d.State(), m, fx)
+	m.Action = flatte.MouseRelease
+	Handle(d.State(), m, fx)
+}
+
 func pressTarget(target string, clicks int) flatte.MouseEvent {
 	return flatte.MouseEvent{Target: target, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: clicks}
 }
@@ -266,7 +274,7 @@ func TestTreeKeysAndClicks(t *testing.T) {
 	if preview() || s.focused() != PaneEditor {
 		t.Fatalf("Enter: preview %v, focus %v", preview(), s.focused())
 	}
-	Handle(d.State(), pressTarget(treeRowPrefix+"Makefile", 1), fx)
+	clickTreeRow(d, "Makefile", fx)
 	d.Settle()
 	if s.currentFile().path != "Makefile" || !preview() {
 		t.Fatal("one click did not preview")
@@ -443,7 +451,7 @@ func TestBackAndForwardLandOnTheExactView(t *testing.T) {
 	}
 	for name, goes := range map[string]func(d *flatest.Driver[State], fx flatte.Effects[State]){
 		"tree click": func(d *flatest.Driver[State], fx flatte.Effects[State]) {
-			Handle(d.State(), pressTarget(treeRowPrefix+"c.go", 1), fx)
+			clickTreeRow(d, "c.go", fx)
 		},
 		"definition": func(d *flatest.Driver[State], fx flatte.Effects[State]) {
 			d.Send(flatte.MenuEvent{ID: mGoToDefinition})
@@ -471,7 +479,7 @@ func TestBackAndForwardLandOnTheExactView(t *testing.T) {
 		"split": func(d *flatest.Driver[State], fx flatte.Effects[State]) {
 			d.Send(flatte.MenuEvent{ID: mSplit})
 			d.Settle()
-			Handle(d.State(), pressTarget(treeRowPrefix+"c.go", 1), fx)
+			clickTreeRow(d, "c.go", fx)
 		},
 		"closed tab": func(d *flatest.Driver[State], fx flatte.Effects[State]) {
 			Handle(d.State(), pressTarget(treeRowPrefix+"c.go", 2), fx)

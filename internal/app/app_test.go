@@ -261,8 +261,7 @@ func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 	d := start(t, 120)
 	// Rows start below the header (0) and the section title (1): build 2,
 	// cmd/demo 3, docs 4, .gitignore 5, logo.bin 6, long.txt 7, README.md 8.
-	d.Send(click(8, 7))
-	d.Settle()
+	clickXY(d, 8, 7)
 	s := d.State()
 	if s.currentFile().path != "long.txt" || s.tree.CursorID() != "long.txt" {
 		t.Fatalf("click opened %q, cursor %q; want long.txt", s.currentFile().path, s.tree.CursorID())

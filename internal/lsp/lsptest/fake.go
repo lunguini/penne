@@ -92,6 +92,8 @@ type Server struct {
 	// Features answers workspace symbols, hierarchies and inlay hints
 	// (features.go).
 	Features
+	// Files answers about files and renames (files.go).
+	Files
 
 	mu       sync.Mutex
 	messages []Message
@@ -309,7 +311,8 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 		},
 		ServerInfo: protocol.ServerInfo{Name: "lsptest"},
 	}
-	h.s.advertise(&result.Capabilities)
+	h.s.Features.advertise(&result.Capabilities)
+	h.s.Files.advertise(result)
 	return result, nil
 }
 

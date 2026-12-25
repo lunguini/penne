@@ -436,3 +436,13 @@ func hyphened(line string, col int) (from, to int, ok bool) {
 		(strings.HasSuffix(before, "@") || strings.HasSuffix(before, "v-on:") ||
 			before != "" && to < len(line) && before[len(before)-1] == line[to] && strings.IndexByte("'\"`", line[to]) >= 0)
 }
+
+// renames reports that the name at the caret is one Penne renames itself: a
+// component's event, or its model's.
+func (a *scriptAsk) renames() bool {
+	if _, model, _ := a.r.ModelProp(a.file, a.at); model {
+		return true
+	}
+	_, err := a.eventPlaces()
+	return err == nil
+}

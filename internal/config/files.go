@@ -21,7 +21,16 @@ type Files struct {
 	// LineBlame ends the caret's line with who last changed it, when and
 	// why (git blame).
 	LineBlame bool `json:"lineBlame,omitempty"`
+	// UpdateImports is what becomes of the imports of a file or folder that
+	// is renamed or moved: UpdateImportsAlways, UpdateImportsNever, or "" to
+	// show those that change and ask.
+	UpdateImports string `json:"updateImports,omitempty"`
 }
+
+const (
+	UpdateImportsAlways = "always"
+	UpdateImportsNever  = "never"
+)
 
 // Values of the settings that are a choice.
 const (

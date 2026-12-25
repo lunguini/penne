@@ -396,7 +396,7 @@ func (s *State) tabIcon(t paneTab) layout.IconName {
 	switch {
 	case t.path == settingsTab:
 		return layout.IconGear
-	case t.path == outputTab:
+	case t.path == outputTab, t.path == serverLogTab:
 		return layout.IconTerminal
 	case strings.HasPrefix(t.path, historyPrefix+"\x01"), localDiffTab(t.path):
 		return layout.IconClock // Penne's kept versions, not version control's
@@ -642,6 +642,9 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	}
 	if path == outputTab {
 		return "Commit Output"
+	}
+	if path == serverLogTab {
+		return s.serverLog.name + " Log"
 	}
 	if key, ok := diffOf(path); ok {
 		p, rev := splitDiffKey(key)

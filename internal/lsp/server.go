@@ -37,7 +37,10 @@ type Server struct {
 	// is answered as null, not with the whole table.
 	Init     map[string]any
 	Sections bool
-	About    string // what Settings adds of it
+	// Extensions are the files (".vue") a plugin makes it answer for beyond
+	// those it says itself that it follows when they move.
+	Extensions []string
+	About      string // what Settings adds of it
 }
 
 // ServerOption is a built-in server a language can use. ID is persisted in

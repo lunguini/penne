@@ -213,6 +213,12 @@ type State struct {
 	lastEditAt        int             // which of lastEdits was last gone to
 	prompt            prompt
 	renamePreview     *renamePreviewState
+	mover             movePicker // where to move a file (moveto.go)
+	treeDrag          treeDrag   // a row of Files held down (treemove.go)
+	treeSpring        pause      // until the folder under it opens
+	treeEdge          pause      // until the tree scrolls under it
+	treeCut           string     // the row of Files cut there, for a paste to move
+	madeFile          string     // a file just made in Files, which the servers hear of once it is open
 	docInfo           docInfo
 	columnDrag        columnDrag
 	steps             stepQueue // selection steps and statement moves waiting on their parse
@@ -274,6 +280,7 @@ type State struct {
 	commitMessages map[string]string       // whole commit messages read for blame's hover, by hash
 	histories      map[string]*historyList // history tabs, by key
 	output         *outputPage             // the failed commit's output, in its tab
+	serverLog      serverLog               // a language server's log, in its tab (serverlog.go)
 	removed        map[string]removedTree  // worktrees of sessions and lists whose folders are gone (trees.go)
 	lochist        localHistory            // the workspace's kept versions (localhistory.go)
 	merges         map[string]*mergeView   // merge views, by file
@@ -975,6 +982,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.cancelRailDrag()
 		return
 	}
+	if s.treeDrag.hold.held && k.Key == flatte.KeyEscape && k.Mod == 0 {
+		s.endTreeDrag("", false)
+		return
+	}
 	if s.settings.recording != "" && s.settingsShown() { // a chord being recorded is never run
 		s.recordShortcut(k, fx)
 		return
@@ -1123,6 +1134,10 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	switch {
+	case s.treeCut != "" && k.Key == flatte.KeyEscape && k.Mod == 0:
+		s.treeCut = ""
+	case s.treeCut != "" && k.Mod == flatte.ModCtrl && k.Rune == 'v' && !s.inWindow(): // a terminal keeps ⌘V to itself
+		s.editMenu(mPaste, fx)
 	case isRune(k, 'k'):
 		tree.MoveUp()
 	case isRune(k, 'j'):

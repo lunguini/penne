@@ -86,6 +86,7 @@ type deps struct {
 	welcome            bool                                     // a first launch shows the welcome (tests: off)
 	trueColor          func() bool                              // the terminal shows any color (a window always does)
 	formatBudget       time.Duration                            // how long a save waits for Format on save
+	importsBudget      time.Duration                            // how long a file that moves waits for the edits of its imports
 }
 
 // StateDir is where Penne keeps its session (restore) and shell
@@ -159,6 +160,7 @@ func defaultDeps() deps {
 		findProgram:        func(name string) bool { _, err := exec.LookPath(name); return err == nil },
 		welcome:            true,
 		formatBudget:       formatSaveBudget,
+		importsBudget:      importsBudget,
 	}
 }
 

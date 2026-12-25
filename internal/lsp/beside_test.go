@@ -324,3 +324,28 @@ func TestFindingTheVueServer(t *testing.T) {
 		t.Fatalf("TypeScript's lib is %q", got)
 	}
 }
+
+// A name one of the two has nothing to rename at is the other's to say;
+// refused by both, it is refused.
+func TestTwoServersSayWhatIsRenamed(t *testing.T) {
+	t.Parallel()
+	vue, ts := lsptest.New(), lsptest.New()
+	vue.Renames, ts.Renames = true, true
+	var answer protocol.PrepareRenameResult = &protocol.PrepareRenamePlaceholder{Placeholder: "item"}
+	var none protocol.PrepareRenameResult
+	vue.PrepareRename = func(context.Context, *protocol.PrepareRenameParams) (protocol.PrepareRenameResult, error) {
+		return none, nil
+	}
+	ts.PrepareRename = func(context.Context, *protocol.PrepareRenameParams) (protocol.PrepareRenameResult, error) {
+		return answer, nil
+	}
+	s, _ := pair(t, vue, ts)
+	q := PositionQuery{URI: vueURI, Version: 1, At: Position{Line: 1, Character: 4}}
+	if spot, err := s.PrepareRename(within(t), q); err != nil || spot.Text != "item" {
+		t.Errorf("got %+v, %v", spot, err)
+	}
+	answer = nil
+	if _, err := s.PrepareRename(within(t), q); !errors.Is(err, ErrNotRenamed) {
+		t.Errorf("got %v", err)
+	}
+}
