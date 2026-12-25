@@ -125,3 +125,103 @@ func TestAskingWhichPageShowsAllocatesNothing(t *testing.T) {
 		t.Fatalf("%v allocations, want none", n)
 	}
 }
+
+// The Shortcuts page lays out the rows in view: the page stays as long as
+// with every row laid out, a scroll moves what is in view by itself, and
+// the keyboard reaches rows that were not laid out.
+//
+// Kept serial, as the search's above.
+func TestShortcutsLayOutWhatIsInView(t *testing.T) {
+	d := launchWindow(t, copyFixture(t))
+	s := d.State()
+	st := &s.settings
+	d.Send(cmdKey(','))
+	d.Settle()
+	m := windowMetrics
+	send := func(ev flatte.Event) { Handle(s, ev, flatte.Effects[State]{}) }
+	layoutOnce := func() {
+		scene := layout.LayoutScene(View(s, flatte.RenderContext{Width: 160, Height: 40, Graphical: true}).Root, 160*m.Column, 40*m.Line, m)
+		rects := map[string]layout.Rect{}
+		for id, r := range scene.Rects {
+			rects[id] = r.Cells(m)
+		}
+		send(flatte.LayoutEvent{Frame: layout.Rect{W: 160, H: 40}, Rects: rects, PointRects: maps.Clone(scene.Rects), Line: m.Line})
+	}
+	st.group, st.shortcutsRow = "keyboard", 0
+	s.ensureShortcutTree()
+	rows := st.shortcuts.VisibleRows()
+	laid := func() (n int) {
+		for _, row := range rows {
+			if _, ok := st.focusPoints[row.ID]; ok {
+				n++
+			}
+		}
+		return n
+	}
+	inView := func(id string) bool {
+		r, ok := st.focusPoints[id]
+		v := st.focusPoints[idSettingsView]
+		return ok && r.Y >= v.Y-1 && r.Y+r.H <= v.Y+v.H+1
+	}
+	for range 3 { // nothing known of the rows: all are laid out
+		st.shortcutsRow = 0
+		layoutOnce()
+	}
+	if laid() != len(rows) {
+		t.Fatalf("%d of %d rows laid out first", laid(), len(rows))
+	}
+	height := st.focusPoints[idSettingsContent].H
+	for _, row := range rows {
+		if h := st.focusPoints[row.ID].H; math.Abs(h/m.Line-st.shortcutsRow) > 0.01 {
+			t.Fatalf("%s is %v high, the rows are taken to be %v lines", row.ID, h, st.shortcutsRow)
+		}
+	}
+	layoutOnce()
+	if n := laid(); n == 0 || n > len(rows)/2 {
+		t.Fatalf("%d of %d rows laid out", n, len(rows))
+	}
+	same := func(when string) {
+		t.Helper()
+		if h := st.focusPoints[idSettingsContent].H; math.Abs(h-height) > 1.5 {
+			t.Fatalf("%s the page is %v high, want %v", when, h, height)
+		}
+		v := st.focusPoints[idSettingsView]
+		top, bottom := math.Inf(1), math.Inf(-1)
+		for _, row := range rows {
+			if r, ok := st.focusPoints[row.ID]; ok {
+				top, bottom = min(top, r.Y), max(bottom, r.Y+r.H)
+			}
+		}
+		end := st.focusPoints[idShortcutTree]
+		if top > max(v.Y, end.Y)+1 || bottom < min(v.Y+v.H, end.Y+end.H)-1 {
+			t.Fatalf("%s rows stand from %v to %v in a view from %v to %v", when, top, bottom, v.Y, v.Y+v.H)
+		}
+	}
+	same("at the top")
+	for i := 0; ; i++ {
+		at := st.scroll.at
+		send(trackpad(s, idSettingsView, 10))
+		if st.scroll.at == at {
+			break
+		}
+		if i > 5000 {
+			t.Fatal("the page never ends")
+		}
+		layoutOnce()
+		same("scrolled")
+	}
+	if !inView(rows[len(rows)-1].ID) {
+		t.Fatal("the last row is not in view at the page's end")
+	}
+	st.field, st.tabTarget = "", idShortcutTree // as Tab from the search does
+	for _, k := range []struct {
+		key  flatte.Key
+		want int
+	}{{flatte.KeyHome, 0}, {flatte.KeyDown, 1}, {flatte.KeyEnd, len(rows) - 1}, {flatte.KeyUp, len(rows) - 2}} {
+		send(flatte.KeyEvent{Key: k.key})
+		layoutOnce()
+		if id := st.shortcuts.CursorID(); id != rows[k.want].ID || !inView(id) {
+			t.Fatalf("%v: on %q at %v in %v, scrolled to %v, tree at %v; want %q", k.key, id, st.focusPoints[id], st.focusPoints[idSettingsView], st.scroll.at, st.shortcutsTop, rows[k.want].ID)
+		}
+	}
+}

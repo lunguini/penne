@@ -112,8 +112,12 @@ func (s *State) shortcutTree() layout.Node {
 	rows := st.shortcuts.VisibleRows()
 	cursor := st.shortcuts.CursorID()
 	focused := s.settingsListActive() && st.tabTarget != idSettingsGroups
-	nodes := make([]layout.Node, 0, len(rows))
-	for _, row := range rows {
+	first, end := s.shortcutsInView(len(rows))
+	nodes := make([]layout.Node, 0, end-first+2)
+	if first > 0 {
+		nodes = append(nodes, s.listSpacer(first, st.shortcutsRow))
+	}
+	for _, row := range rows[first:end] {
 		r := kit.ListRow{ID: row.ID, Title: row.Label, Selected: row.ID == cursor, Active: focused, Plain: true}
 		if row.Expandable {
 			r.Disclosure = kit.DisclosureClosed
@@ -144,6 +148,9 @@ func (s *State) shortcutTree() layout.Node {
 			}
 		}
 		nodes = append(nodes, r.Layout())
+	}
+	if end < len(rows) {
+		nodes = append(nodes, s.listSpacer(len(rows)-end, st.shortcutsRow))
 	}
 	// No padding of its own: a row pads itself a step, as the Setting rows
 	// above it do, so the tree's text lines up with theirs on the card.

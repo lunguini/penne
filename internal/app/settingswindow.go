@@ -1,6 +1,12 @@
 package app
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/layout"
+)
 
 // A search of the settings can match them all, every command's shortcut
 // too: some three hundred rows, of which a window shows twenty. Each letter
@@ -58,4 +64,48 @@ func (sec settingsSection) has(id string) bool {
 		}
 	}
 	return false
+}
+
+// measureShortcuts records where the Shortcuts tree starts on the page and
+// the height of its rows, all one, from one that was laid out.
+func (s *State) measureShortcuts(points map[string]layout.PointRect) {
+	st := &s.settings
+	tree, ok := points[idShortcutTree]
+	if !ok {
+		return
+	}
+	st.shortcutsTop = (tree.Y - points[idSettingsContent].Y) / s.line
+	for _, row := range st.shortcuts.VisibleRows() {
+		if r, ok := points[row.ID]; ok && r.H > 0 {
+			st.shortcutsRow = r.H / s.line
+			return
+		}
+	}
+}
+
+// shortcutsInView is the rows of the Shortcuts tree's n to lay out: those in
+// view (listLines.window), all of them in a terminal and before the first
+// layout.
+func (s *State) shortcutsInView(n int) (first, end int) {
+	st := &s.settings
+	if s.line <= 0 || st.shortcutsRow <= 0 || st.viewLines <= 0 {
+		return 0, n
+	}
+	l := listLines{view: st.viewLines, row: st.shortcutsRow}
+	first, end, _ = l.window(n, max(st.scroll.at-st.shortcutsTop, 0))
+	return first, end
+}
+
+// shortcutSpan is where the Shortcuts tree's row id, or the one whose reset
+// is id, stands on the page, in lines, laid out or not.
+func (s *State) shortcutSpan(id string) (top, bottom float64, ok bool) {
+	st := &s.settings
+	if s.line <= 0 || st.shortcutsRow <= 0 || st.viewLines <= 0 || !st.showShortcutTree() {
+		return 0, 0, false
+	}
+	i := slices.IndexFunc(st.shortcuts.VisibleRows(), func(row flatui.TreeRow) bool {
+		return row.ID == id || setPrefix+row.ID+resetSuffix == id
+	})
+	top = st.shortcutsTop + float64(i)*st.shortcutsRow
+	return top, top + st.shortcutsRow, i >= 0
 }

@@ -108,7 +108,10 @@ type settingsState struct {
 	// revealDue that the focused control was not laid out yet when it was
 	// to be scrolled into view (settingswindow.go).
 	viewLines float64
-	revealDue bool
+	// shortcutsTop and shortcutsRow are where the Shortcuts tree starts on
+	// the page and a row's height, in lines, as last laid out (0: not yet).
+	shortcutsTop, shortcutsRow float64
+	revealDue                  bool
 	// control is the setting whose control has the keyboard, the
 	// Translucency slider or a choice, from a press on it ("": none);
 	// choice is that choice's Select (choiceEvent). glassDrag holds the
