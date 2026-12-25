@@ -101,26 +101,28 @@ func (s *State) endLook(dv *diffView) {
 // are new since the last look; nil when none is, or there was no look. cl is
 // the review's open page (nil: none).
 func (s *State) newIn(cl *changeList, review, path string) func(key string) bool {
+	i := -1
+	if cl != nil {
+		i = cl.rowOf(path)
+	}
+	return s.newInAt(cl, i, review, path)
+}
+
+// newInAt is newIn for the file of row i of cl (-1: one it has not).
+func (s *State) newInAt(cl *changeList, i int, review, path string) func(key string) bool {
 	if !restore.IsBranchReview(review) {
 		l := s.agents.looks[acceptedKey(review, path)]
 		if l != nil && l.had != nil {
 			return func(key string) bool { return !l.had[key[:seenKey]] }
 		}
 		if l == nil && s.inRound(review) {
-			if cl == nil {
-				cl = &changeList{}
-			}
-			if i := cl.rowOf(path); i < 0 || !cl.rows[i].more { // the page did not have it when the round began
+			if i < 0 || !cl.rows[i].more { // the page did not have it when the round began
 				return func(string) bool { return true }
 			}
 		}
 		return nil
 	}
-	if cl == nil || cl.branch == nil {
-		return nil
-	}
-	i := cl.rowOf(path)
-	if i < 0 {
+	if i < 0 || cl.branch == nil {
 		return nil
 	}
 	fresh := cl.branch.fresh[cl.rows[i].Path]

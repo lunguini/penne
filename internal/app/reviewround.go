@@ -247,7 +247,7 @@ func (s *State) freshIn(cl *changeList, i int) (t tally) {
 	if r == nil || r.uncompared() || cl.branch != nil || !s.inRound(id) {
 		return t
 	}
-	isNew := s.newIn(cl, id, path)
+	isNew := s.newInAt(cl, i, id, path) // its row is known: not looked for again
 	if isNew == nil {
 		return t
 	}

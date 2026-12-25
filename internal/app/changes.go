@@ -688,11 +688,11 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		short.Text = strings.Replace(summary.Text, bySession, "", 1)
 		headKids[0] = layout.Fit{Preferred: summary, Measure: layout.Label{Text: summary.Text}, Fallback: short}
 	}
-	if left := s.reviewLeft(cl); left != "" {
+	if left, short := s.reviewHeading(cl); left != "" {
 		label := layout.Label{NodeBase: layout.NodeBase{Tooltip: cl.leftTip(left)}, Text: left, Truncate: true}
-		if says, short := s.roundLeft(cl); says == left {
+		if short != "" {
 			few := label
-			few.Text, few.Tooltip = short, says
+			few.Text, few.Tooltip = short, left
 			headKids = append(headKids, layout.Fit{Preferred: label, Fallback: few})
 		} else {
 			headKids = append(headKids, label)

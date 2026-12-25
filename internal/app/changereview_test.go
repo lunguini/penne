@@ -15,6 +15,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/testfile"
 )
@@ -644,4 +645,27 @@ func BenchmarkReviewPage(b *testing.B) {
 			cl.reviewStops(nil)
 		}
 	})
+}
+
+// The heading of a round's page counts each row twice: what is left, and
+// what the round brought. Each count asks the row's key, a string past
+// what the compiler keeps on the stack, so the heading's allocations say
+// how many walks of the rows a frame makes: five came to 13.6 a row, two
+// with the page's own come to 8.5.
+func TestARoundPageCountsItsRowsTwice(t *testing.T) {
+	s, cl := bigReview(t, 100, 10)
+	cl.agent = "session-0123456789abcdef0123456789abcdef"
+	cl.reviewsRev = cl.reviewRev()
+	acc := map[string]map[string]bool{}
+	for _, r := range cl.rows {
+		acc[acceptedKey(cl.agent, r.path)] = s.agents.accepted[acceptedKey("a", r.path)]
+	}
+	s.agents.accepted, s.agents.rounds = acc, map[string]restore.Round{cl.agent: {}}
+	cl.items = nil // the heading alone
+	v := s.paneView(s.pane)
+	heading := func() { s.changesPageAt(v, cl, false, darkPalette()) }
+	heading()
+	if got := testing.AllocsPerRun(5, heading); got > 11*float64(len(cl.rows)) {
+		t.Errorf("%.0f allocations for the heading of %d rows, %.1f a row: want at most 11", got, len(cl.rows), got/float64(len(cl.rows)))
+	}
 }
