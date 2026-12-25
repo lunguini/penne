@@ -1,30 +1,74 @@
+astro [true,{"Command":"astro-ls","Args":["--stdio"],"Settings":null,"Install":"npm i -g @astrojs/language-server typescript","RequiresNode":true,"NeedsProject":false,"Init":{"typescript":{"tsdk":"${typescriptLib}"}},"Sections":false},"astro-ls"]
+	{"ID":"astro-ls","Label":"astro-ls","Server":{"Command":"astro-ls","Args":["--stdio"],"Settings":null,"Install":"npm i -g @astrojs/language-server typescript","RequiresNode":true,"NeedsProject":false,"Init":{"typescript":{"tsdk":"${typescriptLib}"}},"Sections":false},"Legacy":false}
 bash is shellscript to servers
 bash [false,{"Command":"","Args":null,"Settings":null,"Install":"","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"none"]
 	{"ID":"none","Label":"ShellCheck (no language server)","Server":{"Command":"","Args":null,"Settings":null,"Install":"","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
 	{"ID":"bash-language-server","Label":"Bash Language Server (Node)","Server":{"Command":"bash-language-server","Args":["start"],"Settings":null,"Install":"npm i -g bash-language-server","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":true}
 c [true,{"Command":"clangd","Args":null,"Settings":null,"Install":"xcode-select --install","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"clangd"]
 	{"ID":"clangd","Label":"clangd","Server":{"Command":"clangd","Args":null,"Settings":null,"Install":"xcode-select --install","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+c_sharp is csharp to servers
+c_sharp [true,{"Command":"csharp-ls","Args":null,"Settings":null,"Install":"dotnet tool install --global csharp-ls","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"csharp-ls"]
+	{"ID":"csharp-ls","Label":"csharp-ls","Server":{"Command":"csharp-ls","Args":null,"Settings":null,"Install":"dotnet tool install --global csharp-ls","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"Legacy":false}
 cpp [true,{"Command":"clangd","Args":null,"Settings":null,"Install":"xcode-select --install","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"clangd"]
 	{"ID":"clangd","Label":"clangd","Server":{"Command":"clangd","Args":null,"Settings":null,"Install":"xcode-select --install","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+css [true,{"Command":"vscode-css-language-server","Args":["--stdio"],"Settings":{"css":{"validate":true},"less":{"validate":true},"scss":{"validate":true}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":true},"vscode-css-language-server"]
+	{"ID":"vscode-css-language-server","Label":"vscode-css-language-server","Server":{"Command":"vscode-css-language-server","Args":["--stdio"],"Settings":{"css":{"validate":true},"less":{"validate":true},"scss":{"validate":true}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":true},"Legacy":false}
+dart [true,{"Command":"dart","Args":["language-server","--protocol=lsp"],"Settings":{"dart":{"completeFunctionCalls":true}},"Install":"brew install dart-sdk","RequiresNode":false,"NeedsProject":false,"Init":{"onlyAnalyzeProjectsWithOpenFiles":true,"suggestFromUnimportedLibraries":true},"Sections":true},"dart"]
+	{"ID":"dart","Label":"dart","Server":{"Command":"dart","Args":["language-server","--protocol=lsp"],"Settings":{"dart":{"completeFunctionCalls":true}},"Install":"brew install dart-sdk","RequiresNode":false,"NeedsProject":false,"Init":{"onlyAnalyzeProjectsWithOpenFiles":true,"suggestFromUnimportedLibraries":true},"Sections":true},"Legacy":false}
+dockerfile [true,{"Command":"docker-langserver","Args":["--stdio"],"Settings":null,"Install":"npm i -g dockerfile-language-server-nodejs","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"docker-langserver"]
+	{"ID":"docker-langserver","Label":"docker-langserver","Server":{"Command":"docker-langserver","Args":["--stdio"],"Settings":null,"Install":"npm i -g dockerfile-language-server-nodejs","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+elixir [true,{"Command":"expert","Args":["--stdio"],"Settings":null,"Install":"gh release download --repo expert-lsp/expert","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false,"When":{"files":["mix.exs"],"packages":null}},"expert"]
+	{"ID":"expert","Label":"expert","Server":{"Command":"expert","Args":["--stdio"],"Settings":null,"Install":"gh release download --repo expert-lsp/expert","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false,"When":{"files":["mix.exs"],"packages":null}},"Legacy":false}
 go [true,{"Command":"gopls","Args":["serve"],"Settings":{"semanticTokens":true},"Install":"go install golang.org/x/tools/gopls@latest","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"gopls"]
 	{"ID":"gopls","Label":"gopls","Server":{"Command":"gopls","Args":["serve"],"Settings":{"semanticTokens":true},"Install":"go install golang.org/x/tools/gopls@latest","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+graphql [true,{"Command":"graphql-lsp","Args":["server","-m","stream"],"Settings":null,"Install":"npm i -g graphql-language-service-cli","RequiresNode":true,"NeedsProject":true,"Init":null,"Sections":false,"When":{"files":["graphql.config.*",".graphqlrc*"],"packages":null}},"graphql-lsp"]
+	{"ID":"graphql-lsp","Label":"graphql-lsp","Server":{"Command":"graphql-lsp","Args":["server","-m","stream"],"Settings":null,"Install":"npm i -g graphql-language-service-cli","RequiresNode":true,"NeedsProject":true,"Init":null,"Sections":false,"When":{"files":["graphql.config.*",".graphqlrc*"],"packages":null}},"Legacy":false}
+haskell [true,{"Command":"haskell-language-server-wrapper","Args":["--lsp"],"Settings":null,"Install":"ghcup install hls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"haskell-language-server-wrapper"]
+	{"ID":"haskell-language-server-wrapper","Label":"haskell-language-server-wrapper","Server":{"Command":"haskell-language-server-wrapper","Args":["--lsp"],"Settings":null,"Install":"ghcup install hls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+html [true,{"Command":"vscode-html-language-server","Args":["--stdio"],"Settings":{"css":{},"html":{},"javascript":{}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"embeddedLanguages":{"css":true,"javascript":true},"provideFormatter":true},"Sections":true},"vscode-html-language-server"]
+	{"ID":"vscode-html-language-server","Label":"vscode-html-language-server","Server":{"Command":"vscode-html-language-server","Args":["--stdio"],"Settings":{"css":{},"html":{},"javascript":{}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"embeddedLanguages":{"css":true,"javascript":true},"provideFormatter":true},"Sections":true},"Legacy":false}
 java [true,{"Command":"jdtls","Args":["-data","${workspaceData}"],"Settings":null,"Install":"brew install jdtls","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"jdtls"]
 	{"ID":"jdtls","Label":"jdtls","Server":{"Command":"jdtls","Args":["-data","${workspaceData}"],"Settings":null,"Install":"brew install jdtls","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"Legacy":false}
 javascript [true,{"Command":"typescript-language-server","Args":["--stdio"],"Settings":null,"Install":"npm i -g typescript-language-server typescript","RequiresNode":true,"NeedsProject":false,"Init":{"tsserver":{"useSyntaxServer":"never"}},"Sections":false},"typescript-language-server"]
 	{"ID":"typescript-language-server","Label":"typescript-language-server","Server":{"Command":"typescript-language-server","Args":["--stdio"],"Settings":null,"Install":"npm i -g typescript-language-server typescript","RequiresNode":true,"NeedsProject":false,"Init":{"tsserver":{"useSyntaxServer":"never"}},"Sections":false},"Legacy":false}
-json [true,{"Command":"vscode-json-language-server","Args":["--stdio"],"Settings":null,"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"vscode-json-language-server"]
-	{"ID":"vscode-json-language-server","Label":"vscode-json-language-server","Server":{"Command":"vscode-json-language-server","Args":["--stdio"],"Settings":null,"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+json [true,{"Command":"vscode-json-language-server","Args":["--stdio"],"Settings":null,"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":false},"vscode-json-language-server"]
+	{"ID":"vscode-json-language-server","Label":"vscode-json-language-server","Server":{"Command":"vscode-json-language-server","Args":["--stdio"],"Settings":null,"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":false},"Legacy":false}
 kotlin [true,{"Command":"kotlin-lsp","Args":["--stdio"],"Settings":null,"Install":"brew install JetBrains/utils/kotlin-lsp","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"kotlin-lsp"]
 	{"ID":"kotlin-lsp","Label":"kotlin-lsp","Server":{"Command":"kotlin-lsp","Args":["--stdio"],"Settings":null,"Install":"brew install JetBrains/utils/kotlin-lsp","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"Legacy":false}
+less [true,{"Command":"vscode-css-language-server","Args":["--stdio"],"Settings":{"css":{"validate":true},"less":{"validate":true},"scss":{"validate":true}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":true},"vscode-css-language-server"]
+	{"ID":"vscode-css-language-server","Label":"vscode-css-language-server","Server":{"Command":"vscode-css-language-server","Args":["--stdio"],"Settings":{"css":{"validate":true},"less":{"validate":true},"scss":{"validate":true}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":true},"Legacy":false}
 lua [true,{"Command":"lua-language-server","Args":null,"Settings":null,"Install":"brew install lua-language-server","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"lua-language-server"]
 	{"ID":"lua-language-server","Label":"lua-language-server","Server":{"Command":"lua-language-server","Args":null,"Settings":null,"Install":"brew install lua-language-server","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
 markdown [true,{"Command":"marksman","Args":["server"],"Settings":null,"Install":"brew install marksman","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"marksman"]
 	{"ID":"marksman","Label":"marksman","Server":{"Command":"marksman","Args":["server"],"Settings":null,"Install":"brew install marksman","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+php [true,{"Command":"phpactor","Args":["language-server"],"Settings":null,"Install":"curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar \u0026\u0026 chmod +x ~/.local/bin/phpactor","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false,"Label":"Phpactor"},"phpactor"]
+	{"ID":"phpactor","Label":"Phpactor","Server":{"Command":"phpactor","Args":["language-server"],"Settings":null,"Install":"curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar \u0026\u0026 chmod +x ~/.local/bin/phpactor","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false,"Label":"Phpactor"},"Legacy":false}
+	{"ID":"intelephense","Label":"Intelephense (Node)","Server":{"Command":"intelephense","Args":["--stdio"],"Settings":null,"Install":"npm i -g intelephense","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+proto [true,{"Command":"buf","Args":["lsp","serve"],"Settings":null,"Install":"brew install bufbuild/buf/buf","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"buf"]
+	{"ID":"buf","Label":"buf","Server":{"Command":"buf","Args":["lsp","serve"],"Settings":null,"Install":"brew install bufbuild/buf/buf","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
 python [true,{"Command":"ty","Args":["server"],"Settings":null,"Install":"curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false,"Label":"ty (Rust)"},"ty"]
 	{"ID":"ty","Label":"ty (Rust)","Server":{"Command":"ty","Args":["server"],"Settings":null,"Install":"curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false,"Label":"ty (Rust)"},"Legacy":false}
 	{"ID":"pyright-langserver","Label":"Pyright (Node)","Server":{"Command":"pyright-langserver","Args":["--stdio"],"Settings":null,"Install":"npm i -g pyright","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":true}
+ruby [true,{"Command":"ruby-lsp","Args":null,"Settings":null,"Install":"gem install ruby-lsp","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"ruby-lsp"]
+	{"ID":"ruby-lsp","Label":"ruby-lsp","Server":{"Command":"ruby-lsp","Args":null,"Settings":null,"Install":"gem install ruby-lsp","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
 rust [true,{"Command":"rust-analyzer","Args":null,"Settings":null,"Install":"rustup component add rust-analyzer","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"rust-analyzer"]
 	{"ID":"rust-analyzer","Label":"rust-analyzer","Server":{"Command":"rust-analyzer","Args":null,"Settings":null,"Install":"rustup component add rust-analyzer","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"Legacy":false}
+scala [true,{"Command":"metals","Args":null,"Settings":null,"Install":"coursier install metals","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"metals"]
+	{"ID":"metals","Label":"metals","Server":{"Command":"metals","Args":null,"Settings":null,"Install":"coursier install metals","RequiresNode":false,"NeedsProject":true,"Init":null,"Sections":false},"Legacy":false}
+scss [true,{"Command":"vscode-css-language-server","Args":["--stdio"],"Settings":{"css":{"validate":true},"less":{"validate":true},"scss":{"validate":true}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":true},"vscode-css-language-server"]
+	{"ID":"vscode-css-language-server","Label":"vscode-css-language-server","Server":{"Command":"vscode-css-language-server","Args":["--stdio"],"Settings":{"css":{"validate":true},"less":{"validate":true},"scss":{"validate":true}},"Install":"npm i -g vscode-langservers-extracted","RequiresNode":true,"NeedsProject":false,"Init":{"provideFormatter":true},"Sections":true},"Legacy":false}
+sql [false,{"Command":"","Args":null,"Settings":null,"Install":"","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"none"]
+	{"ID":"none","Label":"None","Server":{"Command":"","Args":null,"Settings":null,"Install":"","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+	{"ID":"sqls","Label":"sqls","Server":{"Command":"sqls","Args":null,"Settings":null,"Install":"go install github.com/sqls-server/sqls@latest","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+svelte [true,{"Command":"svelteserver","Args":["--stdio"],"Settings":null,"Install":"npm i -g svelte-language-server","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"svelteserver"]
+	{"ID":"svelteserver","Label":"svelteserver","Server":{"Command":"svelteserver","Args":["--stdio"],"Settings":null,"Install":"npm i -g svelte-language-server","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+swift [true,{"Command":"sourcekit-lsp","Args":null,"Settings":null,"Install":"xcode-select --install","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"sourcekit-lsp"]
+	{"ID":"sourcekit-lsp","Label":"sourcekit-lsp","Server":{"Command":"sourcekit-lsp","Args":null,"Settings":null,"Install":"xcode-select --install","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+terraform [true,{"Command":"terraform-ls","Args":["serve"],"Settings":null,"Install":"brew install hashicorp/tap/terraform-ls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"terraform-ls"]
+	{"ID":"terraform-ls","Label":"terraform-ls","Server":{"Command":"terraform-ls","Args":["serve"],"Settings":null,"Install":"brew install hashicorp/tap/terraform-ls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
+terraform_vars is terraform-vars to servers
+terraform_vars [true,{"Command":"terraform-ls","Args":["serve"],"Settings":null,"Install":"brew install hashicorp/tap/terraform-ls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"terraform-ls"]
+	{"ID":"terraform-ls","Label":"terraform-ls","Server":{"Command":"terraform-ls","Args":["serve"],"Settings":null,"Install":"brew install hashicorp/tap/terraform-ls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
 toml [true,{"Command":"tombi","Args":["lsp","--quiet"],"Settings":null,"Install":"brew install tombi","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"tombi"]
 	{"ID":"tombi","Label":"tombi","Server":{"Command":"tombi","Args":["lsp","--quiet"],"Settings":null,"Install":"brew install tombi","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
 tsx is typescriptreact to servers
@@ -38,19 +82,37 @@ yaml [true,{"Command":"yaml-language-server","Args":["--stdio"],"Settings":null,
 	{"ID":"yaml-language-server","Label":"yaml-language-server","Server":{"Command":"yaml-language-server","Args":["--stdio"],"Settings":null,"Install":"npm i -g yaml-language-server","RequiresNode":true,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
 zig [true,{"Command":"zls","Args":null,"Settings":null,"Install":"brew install zls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"zls"]
 	{"ID":"zls","Label":"zls","Server":{"Command":"zls","Args":null,"Settings":null,"Install":"brew install zls","RequiresNode":false,"NeedsProject":false,"Init":null,"Sections":false},"Legacy":false}
-choices: bash python
+choices: bash php python sql
+astro-ls: astro (Node)
 bash-language-server: bash (Node)
+buf: proto
 clangd: c cpp
+csharp-ls: c_sharp
+dart: dart
+docker-langserver: dockerfile (Node)
+expert: elixir
 gopls: go
+graphql-lsp: graphql (Node)
+haskell-language-server-wrapper: haskell
+intelephense: php (Node)
 jdtls: java
 kotlin-lsp: kotlin
 lua-language-server: lua
 marksman: markdown
+metals: scala
+phpactor: php
 pyright-langserver: python (Node)
+ruby-lsp: ruby
 rust-analyzer: rust
+sourcekit-lsp: swift
+sqls: sql
+svelteserver: svelte (Node)
+terraform-ls: terraform terraform_vars
 tombi: toml
 ty: python
 typescript-language-server: javascript tsx typescript (Node)
+vscode-css-language-server: css less scss (Node)
+vscode-html-language-server: html (Node)
 vscode-json-language-server: json (Node)
 vue-language-server: vue (Node)
 yaml-language-server: yaml (Node)

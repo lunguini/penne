@@ -189,6 +189,13 @@ func (s *State) languageServiceFor(key serviceKey, dir string, fx flatte.Effects
 		}
 		return nil
 	}
+	if server.UsesTypeScript() {
+		bin := server.Command
+		if real, err := filepath.EvalSymlinks(bin); err == nil {
+			bin = real
+		}
+		server = server.ForTypeScript(lsp.TypeScriptLib(dir, managed.Dir, filepath.Dir(bin)))
+	}
 	if server.UsesWorkspaceData() {
 		server = server.ForWorkspace(s.serverDataDir(key))
 	}
@@ -320,7 +327,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	for path, f := range shown {
 		key, dir := s.docServiceKey(f), filepath.Dir(onDisk(s.root, path))
 		s.lookAgain(key, path, f)
-		svc := s.serveAlso(s.languageServiceFor(key, dir, fx), key, dir, fx)
+		svc := s.serveAlso(s.ownService(key, dir, fx), key, dir, fx)
 		if svc == nil {
 			continue
 		}

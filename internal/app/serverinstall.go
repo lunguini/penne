@@ -517,7 +517,7 @@ func builtinServerNames() []string {
 // serverLanguages names the languages name serves, as Settings lists them.
 func serverLanguages(name string) string {
 	var langs []string
-	for _, lang := range lsp.ServerLanguages(name) {
+	for _, lang := range lsp.ServedLanguages(name) {
 		langs = append(langs, syntax.DisplayName(lang))
 	}
 	sort.Strings(langs)

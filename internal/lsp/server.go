@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -97,7 +98,28 @@ const (
 
 // forRoot is settings with the folder at root filled in.
 func forRoot(settings map[string]any, root string) map[string]any {
-	names := strings.NewReplacer(WorkspaceURI, string(uri.File(root)), WorkspaceName, filepath.Base(root))
+	return filled(settings, strings.NewReplacer(WorkspaceURI, string(uri.File(root)), WorkspaceName, filepath.Base(root)))
+}
+
+// TypeScriptFolder in a server's initialization options is the lib folder of
+// a TypeScript it reads a project's types with (Astro's): ForTypeScript fills
+// it in.
+const TypeScriptFolder = "${typescriptLib}"
+
+// UsesTypeScript reports whether s wants that folder.
+func (s Server) UsesTypeScript() bool {
+	raw, err := json.Marshal(s.Init)
+	return err == nil && strings.Contains(string(raw), TypeScriptFolder)
+}
+
+// ForTypeScript is s with lib for TypeScriptFolder.
+func (s Server) ForTypeScript(lib string) Server {
+	s.Init = filled(s.Init, strings.NewReplacer(TypeScriptFolder, lib))
+	return s
+}
+
+// filled is settings with names replaced in its texts.
+func filled(settings map[string]any, names *strings.Replacer) map[string]any {
 	var fill func(any) any
 	fill = func(v any) any {
 		switch v := v.(type) {
@@ -174,7 +196,7 @@ func ServerChoiceLanguages() []string {
 // ServerNames lists every known built-in program once, sorted.
 func ServerNames() []string {
 	var names []string
-	for _, language := range lang.Now().Names() {
+	for _, language := range lang.Now().Servers() {
 		for _, option := range ServerOptions(language) {
 			if option.Server.Command != "" {
 				names = append(names, option.Server.Command)
@@ -185,10 +207,24 @@ func ServerNames() []string {
 	return slices.Compact(names)
 }
 
-// ServerLanguages lists the languages that know server name, sorted.
+// ServerLanguages lists the folders that know server name, sorted: languages,
+// and what describes one beside theirs ("_eslint").
 func ServerLanguages(name string) (languages []string) {
-	for _, language := range lang.Now().Names() {
+	for _, language := range lang.Now().Servers() {
 		if slices.ContainsFunc(ServerOptions(language), func(o ServerOption) bool { return o.Server.Command == name }) {
+			languages = append(languages, language)
+		}
+	}
+	return languages
+}
+
+// ServedLanguages lists the languages server name answers for, sorted: as
+// their own, or beside it.
+func ServedLanguages(name string) (languages []string) {
+	folders := ServerLanguages(name)
+	langs := lang.Now()
+	for _, language := range langs.Names() {
+		if slices.Contains(folders, language) || slices.ContainsFunc(langs.For(language).AlsoServers, func(id string) bool { return slices.Contains(folders, id) }) {
 			languages = append(languages, language)
 		}
 	}

@@ -9,5 +9,14 @@
 		["(", ")"],
 		{"open": "\"", "close": "\"", "notIn": ["string"]},
 		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
-	]
+	],
+	"server": {
+		"command": "vscode-css-language-server",
+		"args": ["--stdio"],
+		"init": {"provideFormatter": true},
+		"settings": {"css": {"validate": true}, "scss": {"validate": true}, "less": {"validate": true}},
+		"sectionedSettings": true,
+		"install": "npm i -g vscode-langservers-extracted",
+		"needsNode": true
+	}
 }

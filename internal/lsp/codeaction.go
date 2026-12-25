@@ -11,8 +11,9 @@ import (
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 
-	"github.com/lunguini/penne/internal/lang"
 	"go.lsp.dev/uri"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // ErrCodeActionsUnsupported is what a code-action request returns from a

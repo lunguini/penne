@@ -35,21 +35,23 @@ type vueChoice struct {
 	vue2    bool   // the project is Vue 2, which servers after 3.0 half know
 }
 
-// serverLang is the language whose server serves lang's files: TypeScript's
-// serves JavaScript's and TSX's as well, unless the user gave one of them a
-// server of its own.
+// serverLang is the language whose server serves lang's files: the one it
+// extends, while both have the same (TypeScript's serves JavaScript's and
+// TSX's as well, CSS's SCSS's), unless the user gave one of them a server of
+// its own.
 func (s *State) serverLang(lang string) string {
-	if lang != "javascript" && lang != "tsx" || s.userLanguageServer(lang) || s.userLanguageServer(langTypeScript) {
-		return lang
+	for {
+		base := described(lang).Extends
+		if base == "" || adds(base) || s.userLanguageServer(lang) || s.userLanguageServer(base) {
+			return lang
+		}
+		own, ok := s.deps.lspServer(lang)
+		theirs, served := s.deps.lspServer(base)
+		if !ok || !served || theirs.Command != own.Command || !slices.Equal(described(lang).AlsoServers, described(base).AlsoServers) {
+			return lang
+		}
+		lang = base
 	}
-	own, ok := s.deps.lspServer(lang)
-	if ts, served := s.deps.lspServer(langTypeScript); !ok || !served || ts.Command != own.Command {
-		return lang
-	}
-	if !slices.Equal(described(lang).AlsoServers, described(langTypeScript).AlsoServers) {
-		return lang
-	}
-	return langTypeScript
 }
 
 // vueChoiceFor finds the Vue server for the files of a service's root, the

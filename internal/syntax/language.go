@@ -117,8 +117,8 @@ func ResolveLanguage(name string) (string, bool) {
 		return PlainText, true
 	}
 	langs := lang.Now()
-	if id := strings.ToLower(name); langs.Has(id) && langs.For(id).User {
-		return id, true // with a grammar or without
+	if id := strings.ToLower(name); langs.Has(id) {
+		return id, true // with a grammar or without, before another's alias (Terraform's is HCL's)
 	}
 	if e := highlighted(grammars.DetectLanguageByName(name)); e != nil && name != "" {
 		return e.Name, true

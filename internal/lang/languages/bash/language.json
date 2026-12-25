@@ -21,5 +21,6 @@
 				}
 			}
 		]
-	}
+	},
+	"indentationRules": {"increaseIndentPattern": "(\\b(then|do|else)|^\\s*case\\b.*\\bin)$"}
 }

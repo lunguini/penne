@@ -17,8 +17,10 @@ import (
 
 const (
 	// The least height of a setting's row in lines, and the usual heights of
-	// one without and with a description, for those not laid out.
+	// one without and with a description of one line, for those not laid out;
+	// settingAboutLine is a line of it, about settingAboutText letters.
 	settingRowLeast, settingRowPlain, settingRowAbout = 2, 3.7, 4.8
+	settingAboutLine, settingAboutText                = 1.1, 110
 	// settingsAhead is how far below the view sections are laid out, and
 	// settingsUnseen the view's height before the first layout, in lines.
 	settingsAhead, settingsUnseen = 12, 100
@@ -46,7 +48,7 @@ func (s *State) foundSections(all []settingsSection) (shown []settingsSection, r
 		rest += settingRowPlain // its title
 		for _, d := range sec.defs {
 			if d.about != "" {
-				rest += settingRowAbout
+				rest += settingRowAbout + settingAboutLine*float64((len(d.about)-1)/settingAboutText)
 			} else {
 				rest += settingRowPlain
 			}

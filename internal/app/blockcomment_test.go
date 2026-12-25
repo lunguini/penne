@@ -138,11 +138,12 @@ func TestBlockCommentNeedsASyntax(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "docs/notes.md")
 	s := d.State()
+	s.currentFile().lang = "python"
 	if s.canEditMenu(mBlockComment) {
-		t.Fatal("Markdown can toggle a block comment")
+		t.Fatal("Python can toggle a block comment")
 	}
 	s.toggleBlockComment(flatte.Effects[State]{})
-	if s.notice != "No block comment syntax for markdown." {
+	if s.notice != "No block comment syntax for python." {
 		t.Fatalf("notice %q", s.notice)
 	}
 	d, _ = editing(t, "cmd/demo/main.go")

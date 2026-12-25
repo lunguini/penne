@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 // Every fold query is named after a grammar, resolves its bases and has
@@ -21,7 +19,7 @@ func TestShippedFoldQueries(t *testing.T) {
 		if q, ok := FoldQuery(name); !ok || !strings.Contains(q, "@fold") {
 			t.Errorf("%s has no fold query: %q", name, q)
 		}
-		if e := grammars.DetectLanguageByName(name); !strings.HasPrefix(name, "_") && (e == nil || e.Name != name) {
+		if !strings.HasPrefix(name, "_") && Grammar(name) == nil {
 			t.Errorf("no grammar is named %s", name)
 		}
 	}

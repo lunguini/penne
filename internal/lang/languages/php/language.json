@@ -1,7 +1,23 @@
 {
 	"name": "PHP",
 	"extensions": [".php"],
-	"indentationRules": {"increaseIndentPattern": "^\\s*(case .*|default.*):$"},
 	"strings": {"single": true},
-	"testFiles": ["*Test.php"]
+	"testFiles": ["*Test.php"],
+	"extends": "_braces",
+	"serverChoices": {
+		"about": "Phpactor is free and open. Intelephense is a product of its own: its licence asks to be bought for renames and more.",
+		"others": [{
+			"id": "intelephense",
+			"label": "Intelephense (Node)",
+			"server": {"command": "intelephense", "args": ["--stdio"], "install": "npm i -g intelephense", "needsNode": true}
+		}]
+	},
+	"server": {
+		"label": "Phpactor",
+		"command": "phpactor",
+		"args": ["language-server"],
+		"install": "curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar && chmod +x ~/.local/bin/phpactor",
+		"needsProject": true,
+		"about": "It needs PHP."
+	}
 }

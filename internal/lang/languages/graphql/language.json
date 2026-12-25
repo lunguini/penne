@@ -1,4 +1,15 @@
 {
 	"name": "GraphQL",
-	"extensions": [".graphql", ".gql"]
+	"extensions": [".graphql", ".gql"],
+	"comments": {"lineComment": "#"},
+	"strings": {"endOnLine": true, "multiline": ["\"\"\""]},
+	"server": {
+		"command": "graphql-lsp",
+		"args": ["server", "-m", "stream"],
+		"install": "npm i -g graphql-language-service-cli",
+		"needsNode": true,
+		"needsProject": true,
+		"when": {"files": ["graphql.config.*", ".graphqlrc*"]},
+		"about": "It runs where a graphql.config or .graphqlrc says what the schema is."
+	}
 }

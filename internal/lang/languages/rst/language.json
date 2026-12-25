@@ -1,4 +1,6 @@
 {
 	"extensions": [".rst"],
-	"folding": {"offSide": true}
+	"folding": {"offSide": true},
+	"name": "reStructuredText",
+	"comments": {"lineComment": ".."}
 }

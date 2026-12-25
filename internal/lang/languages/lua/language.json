@@ -1,5 +1,15 @@
 {
 	"name": "Lua",
 	"extensions": [".lua"],
-	"server": {"command": "lua-language-server", "install": "brew install lua-language-server"}
+	"server": {"command": "lua-language-server", "install": "brew install lua-language-server"},
+	"comments": {"lineComment": "--", "blockComment": ["--[[", "]]"]},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"indentationRules": {"increaseIndentPattern": "(\\b(then|do|else|repeat)|\\bfunction\\b[^()]*\\([^()]*\\))$"},
+	"strings": {"endOnLine": true, "multiline": ["[["], "single": true}
 }

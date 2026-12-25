@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -87,22 +86,21 @@ func watchCapabilities(cs *protocol.ClientCapabilities) {
 	}
 }
 
-// RegisterCapability takes the files a server wants to hear of, the one
-// thing Penne lets it register.
+// RegisterCapability takes the files a server wants to hear of. Anything else
+// it registers is let be, though Penne said it takes none: it answers what it
+// offered at the start alone, and several servers end when they are refused
+// (Docker's, ESLint's).
 func (c *client) RegisterCapability(_ context.Context, params *protocol.RegistrationParams) error {
-	var err error
 	var list []watch
 	for _, r := range params.Registrations {
-		if r.Method != protocol.MethodWorkspaceDidChangeWatchedFiles {
-			err = fmt.Errorf("%s cannot be registered", r.Method)
-			continue
+		if r.Method == protocol.MethodWorkspaceDidChangeWatchedFiles {
+			list = append(list, c.watchesOf(strings.Clone(r.ID), r.RegisterOptions)...)
 		}
-		list = append(list, c.watchesOf(strings.Clone(r.ID), r.RegisterOptions)...)
 	}
 	if len(list) > 0 && c.onWatch != nil {
 		c.onWatch(func(old []watch) []watch { return append(slices.Clone(old), list...) })
 	}
-	return err
+	return nil
 }
 
 // UnregisterCapability forgets a registration's files.

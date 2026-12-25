@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/odvcencio/gotreesitter/grammars"
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // TestServersSaid holds every server a language has, its choices and what is
@@ -15,20 +16,31 @@ import (
 func TestServersSaid(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder
-	for _, e := range grammars.AllLanguages() {
-		if id := LanguageID(e.Name); id != e.Name {
-			b.WriteString(e.Name + " is " + id + " to servers\n")
+	langs := lang.Now()
+	names := langs.Servers()
+	for _, id := range langs.Names() {
+		if !slices.Contains(names, id) {
+			names = append(names, id)
 		}
-		if _, ok := ConfigFor(e.Name); !ok && len(ServerOptions(e.Name)) == 0 {
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if id := LanguageID(name); id != name {
+			b.WriteString(name + " is " + id + " to servers\n")
+		}
+		if also := langs.For(name).AlsoServers; len(also) > 0 {
+			b.WriteString(name + " has " + strings.Join(also, " ") + " too\n")
+		}
+		if _, ok := ConfigFor(name); !ok && len(ServerOptions(name)) == 0 {
 			continue
 		}
-		config, ok := ConfigFor(e.Name)
-		raw, err := json.Marshal([]any{ok, config, DefaultServerOption(e.Name)})
+		config, ok := ConfigFor(name)
+		raw, err := json.Marshal([]any{ok, config, DefaultServerOption(name)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		b.WriteString(e.Name + " " + string(raw) + "\n")
-		for _, o := range ServerOptions(e.Name) {
+		b.WriteString(name + " " + string(raw) + "\n")
+		for _, o := range ServerOptions(name) {
 			raw, err := json.Marshal(o)
 			if err != nil {
 				t.Fatal(err)
@@ -38,7 +50,7 @@ func TestServersSaid(t *testing.T) {
 	}
 	b.WriteString("choices: " + strings.Join(ServerChoiceLanguages(), " ") + "\n")
 	for _, name := range ServerNames() {
-		b.WriteString(name + ": " + strings.Join(ServerLanguages(name), " "))
+		b.WriteString(name + ": " + strings.Join(ServedLanguages(name), " "))
 		if ServerRequiresNode(name) {
 			b.WriteString(" (Node)")
 		}

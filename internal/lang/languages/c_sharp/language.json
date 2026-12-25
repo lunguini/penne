@@ -1,5 +1,21 @@
 {
 	"name": "C#",
 	"extensions": [".cs"],
-	"testFiles": ["*Test.cs", "*Tests.cs"]
+	"testFiles": ["*Test.cs", "*Tests.cs"],
+	"extends": "_braces",
+	"languageId": "csharp",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"strings": {"endOnLine": true, "multiline": ["\"\"\"", "@\""]},
+	"server": {
+		"command": "csharp-ls",
+		"install": "dotnet tool install --global csharp-ls",
+		"needsProject": true,
+		"about": "It needs the .NET SDK."
+	}
 }

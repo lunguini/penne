@@ -1,4 +1,16 @@
 {
 	"name": "Elixir",
-	"extensions": [".ex", ".exs"]
+	"extensions": [".ex", ".exs"],
+	"comments": {"lineComment": "#"},
+	"indentationRules": {"increaseIndentPattern": "(\\b(do|else|rescue|catch|after|fn)|->)$"},
+	"strings": {"multiline": ["\"\"\"", "'''"], "single": true},
+	"testFiles": ["*_test.exs"],
+	"server": {
+		"command": "expert",
+		"args": ["--stdio"],
+		"install": "gh release download --repo expert-lsp/expert",
+		"needsProject": true,
+		"when": {"files": ["mix.exs"]},
+		"about": "It needs Elixir, and a project with a mix.exs."
+	}
 }

@@ -39,7 +39,7 @@ type alsoServer struct {
 func (s *State) serveAlso(svc *languageService, key serviceKey, dir string, fx flatte.Effects[State]) *languageService {
 	var also []*languageService
 	for _, id := range described(key.lang).AlsoServers {
-		if one := s.alsoService(serviceKey{root: key.root, lang: id}, dir, fx); one != nil && one != svc {
+		if one := s.whereUsed(serviceKey{root: key.root, lang: id}, dir, fx); one != nil && one != svc {
 			also = append(also, one)
 		}
 	}
@@ -59,9 +59,20 @@ func (s *State) serveAlso(svc *languageService, key serviceKey, dir string, fx f
 	return svc
 }
 
-// alsoService is the service of a server beside others, started the first
-// time a file in dir shows that the project uses it.
-func (s *State) alsoService(key serviceKey, dir string, fx flatte.Effects[State]) *languageService {
+// ownService is the service of key's language's own server, for a file in
+// dir. Most run for any file; one that is of no use in a project without
+// some file (GraphQL's schema) says so as those beside others do.
+func (s *State) ownService(key serviceKey, dir string, fx flatte.Effects[State]) *languageService {
+	if d := described(key.lang).Server; d != nil && d.When.Any() && !s.userLanguageServer(key.lang) {
+		return s.whereUsed(key, dir, fx)
+	}
+	return s.languageServiceFor(key, dir, fx)
+}
+
+// whereUsed is the service of a server that says where it runs
+// (lang.When), started the first time a file in dir shows that the project
+// uses it.
+func (s *State) whereUsed(key serviceKey, dir string, fx flatte.Effects[State]) *languageService {
 	if svc := s.servers.services[key]; svc != nil {
 		return svc
 	}
@@ -93,16 +104,16 @@ func (s *State) alsoService(key serviceKey, dir string, fx flatte.Effects[State]
 			}
 			return found
 		}
-		found := func(s *State, got alsoServer) {
+		found := func(got alsoServer) {
 			a.looking, a.uses, a.program = false, got.uses, got.program
 			a.looked[dir] = true
 		}
 		if s.servers.events != nil { // a snapshot has no loop to come back to
-			found(s, look())
+			found(look())
 		} else {
 			flatte.Go(fx, "lsp.also:"+key.lang, func(context.Context) (alsoServer, error) { return look(), nil },
 				func(s *State, got alsoServer, _ error) {
-					found(s, got)
+					found(got)
 					s.syncLanguage(fx)
 				})
 		}
@@ -215,7 +226,7 @@ func (s *State) lookAgain(key serviceKey, path string, f *openFile) {
 	}
 	s.servers.lookedFor[path] = f
 	dir := filepath.Dir(onDisk(s.root, path))
-	for _, id := range described(key.lang).AlsoServers {
+	for _, id := range append([]string{key.lang}, described(key.lang).AlsoServers...) {
 		if a := s.servers.also[serviceKey{root: key.root, lang: id}]; a != nil {
 			delete(a.looked, dir)
 		}

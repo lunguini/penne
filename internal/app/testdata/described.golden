@@ -12,9 +12,9 @@ true
 	= go gomod make
 # joins '
 false
-	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
+	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl foam forth fortran fsharp git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl pkl powershell prisma prolog promql properties pug puppet purescript ql r racket regex rego requirements rescript robot ron rst rust scala scheme scss smithy solidity sparql sql squirrel ssh_config svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
 true
-	= bash javascript php python ruby tsx typescript
+	= bash dart elixir fish gdscript javascript lua php proto python ruby starlark tsx typescript
 # live templates
 
 	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
@@ -32,9 +32,9 @@ test: "func Test${1:Name}(t *testing.T) {\n\t$0\n}"
 	= go
 # means Node
 false
-	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram xml yaml yuck zig
+	= "" plain unheard-of ada agda angular apex arduino asm authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram xml yaml yuck zig
 true
-	= javascript svelte tsx typescript vue
+	= astro javascript svelte tsx typescript vue
 # postfix templates
 
 	= "" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
@@ -122,19 +122,31 @@ quotes "": "\"${1:$EXPR}\"$0" false
 parentheses (): "(${1:$EXPR})$0" false
 square brackets []: "[${1:$EXPR}]$0" false
 braces {}: "{${1:$EXPR}}$0" false
-	= "" plain unheard-of ada agda angular apex arduino asm authzed awk bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal csv cuda cue cylc d dart devicetree dhall diff disassembly djot dot doxygen dtd earthfile ebnf eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_rebase gitcommit gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe heex hlsl http hurl hyprlang janet jinja2 jq jsdoc json jsonnet julia just kconfig kdl ledger linkerscript liquid llvm lua luau markdown markdown_inline matlab mermaid meson mojo move nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst scala scheme smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yuck zig
+	= "" plain unheard-of ada agda angular apex arduino asm authzed awk bass beancount bibtex bicep bitbake blade brightscript caddy cairo capnp chatito circom cmake cobol comment cooklang corn cpon crystal csv cuda cue cylc d devicetree dhall diff disassembly djot dot doxygen dtd earthfile ebnf eds eex elsa embedded_template enforce erlang facility faust fennel fidl firrtl foam forth fortran git_rebase gitcommit gleam glsl gn godot_resource groovy hack hare haxe heex hlsl http hurl hyprlang janet jinja2 jq jsdoc jsonnet julia just kconfig kdl ledger linkerscript liquid llvm luau matlab mermaid meson mojo move nickel ninja norg nushell objc odin org pascal pem perl pkl powershell prisma prolog promql puppet purescript ql r racket regex rego requirements rescript robot ron smithy solidity sparql squirrel ssh_config tablegen tcl teal templ textproto thrift tlaplus tmux todotxt turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yuck
 quotes "": "\"${1:$EXPR}\"$0" false
 parentheses (): "(${1:$EXPR})$0" false
 square brackets []: "[${1:$EXPR}]$0" false
 braces {}: "{${1:$EXPR}}$0" false
 region comment: "# region\n\t$EXPR\n# endregion$0" true
-	= bash desktop dockerfile editorconfig git_config gitattributes gitignore hcl ini make nginx properties ruby toml yaml
+	= bash desktop dockerfile editorconfig elixir fish gdscript git_config gitattributes gitignore graphql hcl ini make nginx nim nix properties ruby starlark toml yaml
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "(* region *)\n\t$EXPR\n(* endregion *)$0" true
+	= ocaml
 quotes "": "\"${1:$EXPR}\"$0" false
 parentheses (): "(${1:$EXPR})$0" false
 square brackets []: "[${1:$EXPR}]$0" false
 braces {}: "{${1:$EXPR}}$0" false
 region comment: "-- region\n\t$EXPR\n-- endregion$0" true
-	= sql
+	= elm haskell lua sql
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: ".. region\n\t$EXPR\n.. endregion$0" true
+	= rst
 quotes "": "\"${1:$EXPR}\"$0" false
 parentheses (): "(${1:$EXPR})$0" false
 square brackets []: "[${1:$EXPR}]$0" false
@@ -146,13 +158,31 @@ parentheses (): "(${1:$EXPR})$0" false
 square brackets []: "[${1:$EXPR}]$0" false
 braces {}: "{${1:$EXPR}}$0" false
 region comment: "// region\n\t$EXPR\n// endregion$0" true
-	= c cpp java json5 kotlin less scss swift
+	= c c_sharp cpp dart fsharp gomod java json json5 kotlin less php proto scala scss swift zig
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "//- region\n\t$EXPR\n//- endregion$0" true
+	= pug
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: "; region\n\t$EXPR\n; endregion$0" true
+	= commonlisp elisp scheme
+quotes "": "\"${1:$EXPR}\"$0" false
+parentheses (): "(${1:$EXPR})$0" false
+square brackets []: "[${1:$EXPR}]$0" false
+braces {}: "{${1:$EXPR}}$0" false
+region comment: ";; region\n\t$EXPR\n;; endregion$0" true
+	= clojure
 quotes "": "\"${1:$EXPR}\"$0" false
 parentheses (): "(${1:$EXPR})$0" false
 square brackets []: "[${1:$EXPR}]$0" false
 braces {}: "{${1:$EXPR}}$0" false
 region comment: "<!-- region -->\n\t$EXPR\n<!-- endregion -->$0" true
-	= astro svelte vue
+	= astro markdown markdown_inline svelte vue
 quotes "": "\"${1:$EXPR}\"$0" false
 parentheses (): "(${1:$EXPR})$0" false
 square brackets []: "[${1:$EXPR}]$0" false
@@ -172,34 +202,73 @@ break case chan const continue default defer else fallthrough for func go goto i
 # settings
 languages.serverDownloads | Download language servers | A missing server is downloaded into Penne's own folder, nothing global, and kept up to date. Off: servers come from your PATH. | 
 languages.serverChoice.bash | Shell server | ShellCheck supplies shell diagnostics without Node. The optional Bash Language Server needs Node.js. | lsp language server node native bash
+languages.serverChoice.php | PHP server | Phpactor is free and open. Intelephense is a product of its own: its licence asks to be bought for renames and more. | lsp language server node native php
 languages.serverChoice.python | Python server | ty is a native Rust type checker with a full language server. Pyright is the previous Node-based server. | lsp language server node native python
+languages.serverChoice.sql | SQL server | sqls suggests the tables and columns of a database it is connected to: a config.yml of its own says which. | lsp language server node native sql
+server:astro-ls | astro-ls | Astro. Not installed. Install it with: npm i -g @astrojs/language-server typescript Requires Node.js (missing). | lsp language server install update remove
 server:bash-language-server | bash-language-server | Shell. Not installed. Install it with: npm i -g bash-language-server Requires Node.js (missing). | lsp language server install update remove
+server:buf | buf | Protocol Buffers. Not installed. Install it with: brew install bufbuild/buf/buf No Node.js required. | lsp language server install update remove
 server:clangd | clangd | C, C++. Not installed. Install it with: xcode-select --install No Node.js required. | lsp language server install update remove
+server:csharp-ls | csharp-ls | C#. Not installed. Install it with: dotnet tool install --global csharp-ls No Node.js required. | lsp language server install update remove
+server:dart | dart | Dart. Not installed. Install it with: brew install dart-sdk No Node.js required. | lsp language server install update remove
+server:docker-langserver | docker-langserver | Dockerfile. Not installed. Install it with: npm i -g dockerfile-language-server-nodejs Requires Node.js (missing). | lsp language server install update remove
+server:expert | expert | Elixir. Not installed. Install it with: gh release download --repo expert-lsp/expert No Node.js required. | lsp language server install update remove
 server:gopls | gopls | Go. Not installed. Install it with: go install golang.org/x/tools/gopls@latest No Node.js required. | lsp language server install update remove
+server:graphql-lsp | graphql-lsp | GraphQL. Not installed. Install it with: npm i -g graphql-language-service-cli Requires Node.js (missing). It runs where a graphql.config or .graphqlrc says what the schema is. | lsp language server install update remove
+server:haskell-language-server-wrapper | haskell-language-server-wrapper | Haskell. Not installed. Install it with: ghcup install hls No Node.js required. | lsp language server install update remove
+server:intelephense | intelephense | PHP. Not installed. Install it with: npm i -g intelephense Requires Node.js (missing). | lsp language server install update remove
 server:jdtls | jdtls | Java. Not installed. Install it with: brew install jdtls No Node.js required. | lsp language server install update remove
 server:kotlin-lsp | kotlin-lsp | Kotlin. Not installed. Install it with: brew install JetBrains/utils/kotlin-lsp No Node.js required. | lsp language server install update remove
 server:lua-language-server | lua-language-server | Lua. Not installed. Install it with: brew install lua-language-server No Node.js required. | lsp language server install update remove
 server:marksman | marksman | Markdown. Not installed. Install it with: brew install marksman No Node.js required. | lsp language server install update remove
+server:metals | metals | Scala. Not installed. Install it with: coursier install metals No Node.js required. | lsp language server install update remove
+server:phpactor | phpactor | PHP. Not installed. Install it with: curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar && chmod +x ~/.local/bin/phpactor No Node.js required. | lsp language server install update remove
 server:pyright-langserver | pyright-langserver | Python. Not installed. Install it with: npm i -g pyright Requires Node.js (missing). | lsp language server install update remove
+server:ruby-lsp | ruby-lsp | Ruby. Not installed. Install it with: gem install ruby-lsp No Node.js required. | lsp language server install update remove
 server:rust-analyzer | rust-analyzer | Rust. Not installed. Install it with: rustup component add rust-analyzer No Node.js required. | lsp language server install update remove
+server:sourcekit-lsp | sourcekit-lsp | Swift. Not installed. Install it with: xcode-select --install No Node.js required. | lsp language server install update remove
+server:sqls | sqls | SQL. Not installed. Install it with: go install github.com/sqls-server/sqls@latest No Node.js required. | lsp language server install update remove
+server:svelteserver | svelteserver | Svelte. Not installed. Install it with: npm i -g svelte-language-server Requires Node.js (missing). | lsp language server install update remove
+server:terraform-ls | terraform-ls | Terraform, Terraform Variables. Not installed. Install it with: brew install hashicorp/tap/terraform-ls No Node.js required. | lsp language server install update remove
 server:tombi | tombi | TOML. Not installed. Install it with: brew install tombi No Node.js required. | lsp language server install update remove
 server:ty | ty | Python. Not installed. Install it with: curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh No Node.js required. | lsp language server install update remove
 server:typescript-language-server | typescript-language-server | JavaScript, TSX, TypeScript. Not installed. Install it with: npm i -g typescript-language-server typescript Requires Node.js (missing). | lsp language server install update remove
+server:vscode-css-language-server | vscode-css-language-server | CSS, Less, SCSS. Not installed. Install it with: npm i -g vscode-langservers-extracted Requires Node.js (missing). | lsp language server install update remove
+server:vscode-html-language-server | vscode-html-language-server | HTML. Not installed. Install it with: npm i -g vscode-langservers-extracted Requires Node.js (missing). | lsp language server install update remove
 server:vscode-json-language-server | vscode-json-language-server | JSON. Not installed. Install it with: npm i -g vscode-langservers-extracted Requires Node.js (missing). | lsp language server install update remove
 server:vue-language-server | vue-language-server | Vue. Not installed. Install it with: npm i -D @vue/language-server Requires Node.js (missing). | lsp language server install update remove
 server:yaml-language-server | yaml-language-server | YAML. Not installed. Install it with: npm i -g yaml-language-server Requires Node.js (missing). YAML has no schema completion without this server. | lsp language server install update remove
 server:zls | zls | Zig. Not installed. Install it with: brew install zls No Node.js required. | lsp language server install update remove
+editor.formatOnSave:astro | Astro | Format Astro files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save astro
 editor.formatOnSave:c | C | Format C files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save c
+editor.formatOnSave:c_sharp | C# | Format C# files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save c_sharp
 editor.formatOnSave:cpp | C++ | Format C++ files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save cpp
+editor.formatOnSave:css | CSS | Format CSS files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save css
+editor.formatOnSave:dart | Dart | Format Dart files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save dart
+editor.formatOnSave:dockerfile | Dockerfile | Format Dockerfile files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save dockerfile
+editor.formatOnSave:elixir | Elixir | Format Elixir files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save elixir
 editor.formatOnSave:go | Go | Format Go files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save go
+editor.formatOnSave:graphql | GraphQL | Format GraphQL files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save graphql
+editor.formatOnSave:haskell | Haskell | Format Haskell files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save haskell
+editor.formatOnSave:html | HTML | Format HTML files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save html
 editor.formatOnSave:java | Java | Format Java files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save java
 editor.formatOnSave:javascript | JavaScript | Format JavaScript files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save javascript
 editor.formatOnSave:json | JSON | Format JSON files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save json
 editor.formatOnSave:kotlin | Kotlin | Format Kotlin files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save kotlin
+editor.formatOnSave:less | Less | Format Less files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save less
 editor.formatOnSave:lua | Lua | Format Lua files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save lua
 editor.formatOnSave:markdown | Markdown | Format Markdown files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save markdown
+editor.formatOnSave:php | PHP | Format PHP files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save php
+editor.formatOnSave:proto | Protocol Buffers | Format Protocol Buffers files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save proto
 editor.formatOnSave:python | Python | Format Python files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save python
+editor.formatOnSave:ruby | Ruby | Format Ruby files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save ruby
 editor.formatOnSave:rust | Rust | Format Rust files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save rust
+editor.formatOnSave:scala | Scala | Format Scala files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save scala
+editor.formatOnSave:scss | SCSS | Format SCSS files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save scss
+editor.formatOnSave:svelte | Svelte | Format Svelte files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save svelte
+editor.formatOnSave:swift | Swift | Format Swift files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save swift
+editor.formatOnSave:terraform | Terraform | Format Terraform files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save terraform
+editor.formatOnSave:terraform_vars | Terraform Variables | Format Terraform Variables files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save terraform_vars
 editor.formatOnSave:toml | TOML | Format TOML files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save toml
 editor.formatOnSave:tsx | TSX | Format TSX files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save tsx
 editor.formatOnSave:typescript | TypeScript | Format TypeScript files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save typescript

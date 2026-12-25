@@ -1,4 +1,7 @@
 {
 	"extensions": [".elm"],
-	"folding": {"offSide": true}
+	"folding": {"offSide": true},
+	"name": "Elm",
+	"comments": {"lineComment": "--", "blockComment": ["{-", "-}"]},
+	"indentationRules": {"increaseIndentPattern": "(=|->|\\b(of|let|in|then|else))$"}
 }

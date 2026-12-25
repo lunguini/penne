@@ -2,5 +2,6 @@
 	// Prose: a new line keeps the indentation.
 	"brackets": [],
 	"autoClosingPairs": [["{", "}"], ["[", "]"], ["(", ")"], {"open": "`", "close": "`", "notIn": ["string", "comment"]}],
-	"surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""], ["'", "'"], ["`", "`"], ["*", "*"], ["_", "_"], ["~", "~"]]
+	"surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""], ["'", "'"], ["`", "`"], ["*", "*"], ["_", "_"], ["~", "~"]],
+	"comments": {"blockComment": ["<!--", "-->"]}
 }

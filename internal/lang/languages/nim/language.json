@@ -1,4 +1,8 @@
 {
 	"extensions": [".nim", ".nims"],
-	"folding": {"offSide": true}
+	"folding": {"offSide": true},
+	"name": "Nim",
+	"comments": {"lineComment": "#", "blockComment": ["#[", "]#"]},
+	"indentationRules": {"increaseIndentPattern": "(:|=|\\b(object|enum|tuple|type|var|let|const))$"},
+	"strings": {"endOnLine": true, "multiline": ["\"\"\""]}
 }

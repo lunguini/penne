@@ -10,35 +10,61 @@ true
 	unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon cpp crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet java javascript jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml tsx turtle twig typescript typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yuck zig
 # block comment
   false
-	"" plain unheard-of ada agda angular apex arduino asm authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe heex hlsl http hurl hyprlang ini janet jinja2 jq jsdoc json jsonnet julia just kconfig kdl ledger linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby scala scheme smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yaml yuck zig
+	"" plain unheard-of ada agda angular apex arduino asm authzed awk bash bass beancount bibtex bicep bitbake blade brightscript caddy cairo capnp chatito circom clojure cmake cobol comment cooklang corn cpon crystal csv cuda cue cylc d desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haxe heex hlsl http hurl hyprlang ini janet jinja2 jq jsdoc jsonnet julia just kconfig kdl ledger linkerscript liquid llvm luau make matlab mermaid meson mojo move nginx nickel ninja norg nushell objc odin org pascal pem perl pkl powershell prisma prolog promql properties pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yaml yuck zig
+#[ ]# true
+	nim
+#| |# true
+	commonlisp scheme
+(* *) true
+	fsharp ocaml
+--[[ ]] true
+	lua
 /* */ true
-	c cpp css go hcl java javascript json5 kotlin less rust scss sql swift tsx typescript
+	c c_sharp cpp css dart go hcl java javascript json json5 kotlin less nix php proto rust scala scss sql swift tsx typescript
 <!-- --> true
-	astro html svelte vue xml
+	astro html markdown markdown_inline svelte vue xml
+{- -} true
+	elm haskell
 # deeper after
 
 	"" plain markdown markdown_inline
 "x {" "x(" "x["
-	unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl ledger less linkerscript liquid llvm lua luau make matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yuck zig
+	unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal css csv cuda cue cylc d desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl foam forth fortran fsharp git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl ledger less linkerscript liquid llvm lua luau matlab mermaid meson mojo move nginx nickel ninja nix norg nushell objc ocaml odin org pascal pem perl pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst rust scheme scss smithy solidity sparql sql squirrel ssh_config svelte tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yuck zig
+"x {" "x(" "x[" "case x:"
+	fish
 "x {" "x(" "x[" "case x:" "\tdefault:" "default x:"
-	c cpp go java javascript kotlin php swift tsx typescript
+	c c_sharp cpp dart go java javascript kotlin php swift tsx typescript
+"x {" "x(" "x[" "case x:" "in case x:"
+	ruby
 "x {" "x(" "x[" "x:" "case x:" "\tdefault:" "default x:" "in case x:"
-	python
+	gdscript nim python scala starlark
+"x {" "x(" "x[" "x:" "case x:" "default x:" "in case x:"
+	make
 "x:" "case x:" "\tdefault:" "default x:" "in case x:"
 	yaml
 # in a literal, by its line
 ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ?
-	"" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal css csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet jinja2 jq jsdoc json json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm lua luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby rust scala scheme scss smithy solidity sparql sql squirrel ssh_config starlark svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck zig
+	"" plain unheard-of ada agda angular apex arduino asm astro authzed awk bash bass beancount bibtex bicep bitbake blade brightscript caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal css csv cuda cue cylc d desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn godot_resource gomod groovy hack hare haskell haxe hcl heex hlsl html http hurl hyprlang ini janet jinja2 jq jsdoc json5 jsonnet julia just kconfig kdl kotlin ledger less linkerscript liquid llvm luau make markdown markdown_inline matlab mermaid meson mojo move nginx nickel ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql properties pug puppet purescript ql r racket regex rego requirements rescript robot ron rst ruby rust scheme scss smithy solidity sparql sql squirrel ssh_config svelte swift tablegen tcl teal templ textproto thrift tlaplus tmux todotxt toml turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yaml yuck
+code ? code code code comment code code code code code code code code code code ?
+	lua
 code ? code code comment code code code code code comment code code ? ? code ?
-	python
+	gdscript python starlark
+code ? code code comment code code code code code comment code code ? code code ?
+	graphql nim
 code ? code comment code code ? ? ? ? code ? ? code code code ?
 	javascript tsx typescript
 code ? code comment code code ? code code code ? ? code code code ? ?
 	c cpp
+code ? code comment code code ? code code code code ? code ? ? code ?
+	dart
 code ? code comment code code ? code code code code ? code ? code code ?
-	java
+	c_sharp java scala
+code ? code comment code code ? code code code code ? code code code code ?
+	json proto
 code ? code comment code code ? string code code code ? ? code code code ?
 	go
+code ? code comment code code code code code code code code code code code code ?
+	zig
 # language of a file
  false
 	CMakeLists.txt LICENSE README a.TXT a.lock a.log a.mdx a.phtml a.sass a.styl a.txt a.unknown go.sum noext
@@ -209,7 +235,7 @@ haskell true
 haxe true
 	x.hx
 hcl true
-	a.nomad a.tf x.hcl x.tf x.tfvars
+	a.nomad x.hcl
 heex true
 	x.heex
 hlsl true
@@ -372,6 +398,10 @@ teal true
 	x.tl
 templ true
 	x.templ
+terraform true
+	a.tf x.tf
+terraform_vars true
+	x.tfvars
 textproto true
 	x.pbtxt x.textproto x.txtpb
 thrift true
@@ -488,13 +518,21 @@ yaml
 	yml dockercompose
 # line comment
  false
-	"" plain unheard-of ada agda angular apex arduino asm astro authzed awk bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom clojure cmake cobol comment commonlisp cooklang corn cpon crystal css csv cuda cue cylc d dart devicetree dhall diff disassembly djot dot doxygen dtd earthfile ebnf eds eex elisp elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_rebase gitcommit gleam glsl gn godot_resource gomod graphql groovy hack hare haskell haxe heex hlsl html http hurl hyprlang janet jinja2 jq jsdoc json jsonnet julia just kconfig kdl ledger linkerscript liquid llvm lua luau markdown markdown_inline matlab mermaid meson mojo move nickel nim ninja nix norg nushell objc ocaml odin org pascal pem perl php pkl powershell prisma prolog promql proto pug puppet purescript ql r racket regex rego requirements rescript robot ron rst scala scheme smithy solidity sparql squirrel ssh_config starlark svelte tablegen tcl teal templ textproto thrift tlaplus tmux todotxt turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yuck zig
+	"" plain unheard-of ada agda angular apex arduino asm astro authzed awk bass beancount bibtex bicep bitbake blade brightscript caddy cairo capnp chatito circom cmake cobol comment cooklang corn cpon crystal css csv cuda cue cylc d devicetree dhall diff disassembly djot dot doxygen dtd earthfile ebnf eds eex elsa embedded_template enforce erlang facility faust fennel fidl firrtl foam forth fortran git_rebase gitcommit gleam glsl gn godot_resource groovy hack hare haxe heex hlsl html http hurl hyprlang janet jinja2 jq jsdoc jsonnet julia just kconfig kdl ledger linkerscript liquid llvm luau markdown markdown_inline matlab mermaid meson mojo move nickel ninja norg nushell objc ocaml odin org pascal pem perl pkl powershell prisma prolog promql puppet purescript ql r racket regex rego requirements rescript robot ron smithy solidity sparql squirrel ssh_config svelte tablegen tcl teal templ textproto thrift tlaplus tmux todotxt turtle twig typst uxntal v verilog vhdl vimdoc vue wat wgsl wolfram xml yuck
 # true
-	bash desktop dockerfile editorconfig git_config gitattributes gitignore hcl ini make nginx properties python ruby toml yaml
+	bash desktop dockerfile editorconfig elixir fish gdscript git_config gitattributes gitignore graphql hcl ini make nginx nim nix properties python ruby starlark toml yaml
 -- true
-	sql
+	elm haskell lua sql
+.. true
+	rst
 // true
-	c cpp go java javascript json5 kotlin less rust scss swift tsx typescript
+	c c_sharp cpp dart fsharp go gomod java javascript json json5 kotlin less php proto rust scala scss swift tsx typescript zig
+//- true
+	pug
+; true
+	commonlisp elisp scheme
+;; true
+	clojure
 # name shown
 Ada
 	ada
@@ -620,6 +658,8 @@ Enforce
 	enforce
 Erlang
 	erlang
+F#
+	fsharp
 Facility
 	facility
 Faust
@@ -638,9 +678,7 @@ Forth
 	forth
 Fortran
 	fortran
-Fsharp
-	fsharp
-Gdscript
+GDScript
 	gdscript
 Git Attributes
 	gitattributes
@@ -822,8 +860,6 @@ Robot
 	robot
 Ron
 	ron
-Rst
-	rst
 Ruby
 	ruby
 Rust
@@ -912,15 +948,17 @@ Yuck
 	yuck
 Zig
 	zig
+reStructuredText
+	rst
 # pairs around a selection
 {} [] ()
 	"" plain
 {} [] () ""
 	json rust
 {} [] () "" ''
-	astro c cpp css html ini java kotlin less properties scss sql svelte swift toml vue xml yaml
+	astro c c_sharp cpp css dart html ini java kotlin less lua properties proto scala scss sql svelte swift toml vue xml yaml zig
 {} [] () "" '' ``
-	unheard-of ada agda angular apex arduino asm authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom cmake cobol comment cooklang corn cpon crystal csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haxe hcl heex hlsl http hurl hyprlang janet javascript jinja2 jq jsdoc json5 jsonnet julia just kconfig kdl ledger linkerscript liquid llvm lua luau make matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc odin org pascal pem perl php pkl powershell prisma prolog promql proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby scala smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt tsx turtle twig typescript typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yuck zig
+	unheard-of ada agda angular apex arduino asm authzed awk bash bass beancount bibtex bicep bitbake blade brightscript caddy cairo capnp chatito circom cmake cobol comment cooklang corn cpon crystal csv cuda cue cylc d desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haxe hcl heex hlsl http hurl hyprlang janet javascript jinja2 jq jsdoc json5 jsonnet julia just kconfig kdl ledger linkerscript liquid llvm luau make matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc odin org pascal pem perl php pkl powershell prisma prolog promql pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt tsx turtle twig typescript typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yuck
 {} [] () "" '' `` ** __ ~~
 	markdown markdown_inline
 {} [] () "" ``
@@ -931,9 +969,9 @@ Zig
 {} [] () ""(string)
 	json rust
 {} [] () ""(string) ''(string,comment)
-	astro c cpp css html ini java kotlin less properties scss sql svelte swift toml vue xml yaml
+	astro c c_sharp cpp css dart html ini java kotlin less lua properties proto scala scss sql svelte swift toml vue xml yaml zig
 {} [] () ""(string) ''(string,comment) ``(string,comment)
-	unheard-of ada agda angular apex arduino asm authzed awk bash bass beancount bibtex bicep bitbake blade brightscript c_sharp caddy cairo capnp chatito circom cmake cobol comment cooklang corn cpon crystal csv cuda cue cylc d dart desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haxe hcl heex hlsl http hurl hyprlang janet javascript jinja2 jq jsdoc json5 jsonnet julia just kconfig kdl ledger linkerscript liquid llvm lua luau make matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc odin org pascal pem perl php pkl powershell prisma prolog promql proto pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby scala smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt tsx turtle twig typescript typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yuck zig
+	unheard-of ada agda angular apex arduino asm authzed awk bash bass beancount bibtex bicep bitbake blade brightscript caddy cairo capnp chatito circom cmake cobol comment cooklang corn cpon crystal csv cuda cue cylc d desktop devicetree dhall diff disassembly djot dockerfile dot doxygen dtd earthfile ebnf editorconfig eds eex elixir elm elsa embedded_template enforce erlang facility faust fennel fidl firrtl fish foam forth fortran fsharp gdscript git_config git_rebase gitattributes gitcommit gitignore gleam glsl gn go godot_resource gomod graphql groovy hack hare haxe hcl heex hlsl http hurl hyprlang janet javascript jinja2 jq jsdoc json5 jsonnet julia just kconfig kdl ledger linkerscript liquid llvm luau make matlab mermaid meson mojo move nginx nickel nim ninja nix norg nushell objc odin org pascal pem perl php pkl powershell prisma prolog promql pug puppet purescript python ql r racket regex rego requirements rescript robot ron rst ruby smithy solidity sparql squirrel ssh_config starlark tablegen tcl teal templ textproto thrift tlaplus tmux todotxt tsx turtle twig typescript typst uxntal v verilog vhdl vimdoc wat wgsl wolfram yuck
 {} [] () ""(string) ``(string,comment)
 	clojure commonlisp elisp haskell ocaml scheme
 {} [] () ``(string,comment)
