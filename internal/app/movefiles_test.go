@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 var webFiles = map[string]string{
@@ -111,7 +113,7 @@ func TestRenamingAFileMendsItsImports(t *testing.T) {
 		t.Fatal("moved before the user said so")
 	}
 	frame := frameText(d.Frame())
-	for _, want := range []string{"Rename cart.ts → basket.ts", "2 changes in 2 files", "main.ts", "home.ts", "Rename and Update Imports", "Rename Without Updating", "Cancel"} {
+	for _, want := range []string{"Rename cart.ts → basket.ts", "2 changes in 2 other files", "main.ts", "home.ts", "Rename and Update Imports", "Rename Without Updating", "Cancel"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("the preview lacks %q:\n%s", want, frame)
 		}
@@ -200,6 +202,9 @@ func TestMovingAFileToAFolder(t *testing.T) {
 	}
 	clickTarget(t, d, moverRowPrefix+"0")
 	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 }) // its own import alone
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "1 change in what moves alone") || !strings.Contains(frame, "Move and Update Imports") {
+		t.Errorf("the preview:\n%s", frame)
+	}
 	if _, err := os.Stat(filepath.Join(root, "src/views")); err == nil {
 		t.Error("the folder is made before the user said so")
 	}
@@ -320,7 +325,7 @@ func TestAFileMovesWithoutItsServer(t *testing.T) {
 			}
 			return func(*deps) {}
 		}},
-		"missing": {file: "src/cart.ts", says: "Renamed cart.ts; imports were not updated: there is no language server for them", set: func(*lsptest.Server) testOption {
+		"missing": {file: "src/cart.ts", says: "Renamed cart.ts; imports were not updated: there is no language server for TypeScript", set: func(*lsptest.Server) testOption {
 			return func(d *deps) { d.lspFind = func(string) (string, bool) { return "", false } }
 		}},
 		"does not follow": {file: "src/cart.ts", set: func(fake *lsptest.Server) testOption {
@@ -354,14 +359,10 @@ func TestAFileMovesWithoutItsServer(t *testing.T) {
 				if c.asks != "" {
 					waitFor(t, d, "the offer", func(s *State) bool { return s.renamePreview != nil && s.renamePreview.failed != "" })
 					frame := frameText(d.Frame())
-					if !strings.Contains(frame, "could not be looked up") || !strings.Contains(s.renamePreview.failed+":", c.asks) || strings.Contains(frame, "Update Imports ]") {
+					if !strings.Contains(frame, "Imports could not be looked up") || !strings.Contains(frame, "Rename Anyway") || !strings.Contains(s.renamePreview.failed+":", c.asks) || strings.Contains(frame, "Update Imports ]") {
 						t.Errorf("asks %q:\n%s", s.renamePreview.failed, frame)
 					}
 					readFile(t, root, c.file)
-					d.Send(key(flatte.KeyEnter)) // agrees to nothing
-					if s.renamePreview == nil {
-						t.Fatal("Enter moved it")
-					}
 					switch answer {
 					case "mouse":
 						clickTarget(t, d, idRenamePreviewLeave)
@@ -374,7 +375,7 @@ func TestAFileMovesWithoutItsServer(t *testing.T) {
 						}
 						return
 					default:
-						d.Send(altKeyOf(flatte.KeyEnter))
+						d.Send(key(flatte.KeyEnter))
 					}
 				}
 				waitFor(t, d, "the rename", func(s *State) bool { return idle(s) && s.treeEdit == nil && s.renamePreview == nil })
@@ -470,23 +471,134 @@ func TestAMoveWhoseFilesChanged(t *testing.T) {
 	}
 }
 
-// Changes that cannot be made once the file has moved (one is read-only, and
-// the user says no) bring it back.
+// A read-only file is asked about before anything moves: a no leaves all of
+// it, a yes makes all of it, the file that moves being read-only too.
+func TestAMoveOfReadOnlyFiles(t *testing.T) {
+	t.Parallel()
+	for _, yes := range []bool{false, true} {
+		t.Run(strconv.FormatBool(yes), func(t *testing.T) {
+			t.Parallel()
+			d, root, _ := openWeb(t)
+			for _, name := range []string{"src/main.ts", "src/cart.ts"} {
+				if err := os.Chmod(filepath.Join(root, name), 0o400); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d.Send(flatte.MenuEvent{ID: actCutPath + actSep + "src/cart.ts"})
+			d.Send(flatte.MenuEvent{ID: actPastePath + actSep + "src/lib"})
+			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+			if frame := frameText(d.Frame()); !strings.Contains(frame, "3 changes in 2 other files and what moves") {
+				t.Errorf("the preview:\n%s", frame)
+			}
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the question", func(*State) bool { _, ok := d.Dialog(); return ok })
+			readFile(t, root, "src/cart.ts")
+			d.Answer(flatte.DialogResult{Button: map[bool]int{true: 0, false: 1}[yes]})
+			waitFor(t, d, "the end", func(s *State) bool { return idle(s) && s.notice != "" })
+			if _, again := d.Dialog(); again {
+				t.Error("asked twice")
+			}
+			if yes {
+				hasImport(t, root, "src/lib/cart.ts", "../tax")
+				hasImport(t, root, "src/main.ts", "./lib/cart")
+				return
+			}
+			readFile(t, root, "src/cart.ts")
+			hasImport(t, root, "src/pages/home.ts", "../cart")
+			if s := d.State(); !strings.HasPrefix(s.notice, "cart.ts was not moved: ") || s.lastMove(false) != nil {
+				t.Errorf("said %q", s.notice)
+			}
+		})
+	}
+}
+
+// A write that fails once the file has moved brings it back, and Penne says
+// which file it was.
 func TestAMoveWhoseImportsCannotBeWritten(t *testing.T) {
 	t.Parallel()
 	d, root, _ := openWeb(t)
-	if err := os.Chmod(filepath.Join(root, "src/main.ts"), 0o400); err != nil {
-		t.Fatal(err)
-	}
+	pages := filepath.Join(root, "src/pages")
 	typeRename(t, d, "src/cart.ts", "basket.ts")
 	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+	if err := os.Chmod(pages, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(pages, 0o700) })
 	d.Send(key(flatte.KeyEnter))
-	answerUndo(t, d, 1)
-	waitFor(t, d, "the way back", func(s *State) bool { return idle(s) && strings.HasPrefix(s.notice, "cart.ts was not moved") })
+	waitFor(t, d, "the way back", func(s *State) bool { return idle(s) && s.notice != "" })
+	if s := d.State(); !strings.HasPrefix(s.notice, "cart.ts was not moved: ") || !strings.Contains(s.notice, "home.ts") || s.lastMove(false) != nil {
+		t.Errorf("said %q", s.notice)
+	}
 	readFile(t, root, "src/cart.ts")
+	hasImport(t, root, "src/main.ts", "./cart")
 	hasImport(t, root, "src/pages/home.ts", "../cart")
-	if s := d.State(); s.lastMove(false) != nil {
-		t.Error("there is a move to undo")
+}
+
+// A file with unsaved edits in another window stops the move.
+func TestAMoveWithUnsavedEditsElsewhere(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, webFiles)
+	fake := webServer(&root)
+	d, sh := launchShell(t, root, stateOff(), withLanguageServer(fake, "typescript"))
+	openFolderIn(t, d, filepath.Join(root, "src", "pages"))
+	first, second := sh.windows[""], sh.windows[sh.order()[1]]
+	openIn(t, d, second, "home.ts")
+	s := first.s
+	s.treeCut = "src/cart.ts"
+	s.moveInto("src/cart.ts", "src/lib", first.fx)
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		testwait.Until(t, what, func() bool { d.Settle(); return ok() })
+	}
+	until("the preview", func() bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+	w := second.s
+	w.replaceInFile(w.files["home.ts"], []editor.Replacement{{Text: "// new\n"}}, second.fx)
+	s.applyRenamePreview(first.fx)
+	until("the refusal", func() bool { return idle(s) && s.notice != "" })
+	if !strings.HasPrefix(s.notice, "cart.ts was not moved: home.ts") {
+		t.Errorf("said %q", s.notice)
+	}
+	readFile(t, root, "src/cart.ts")
+	hasImport(t, root, "src/main.ts", "./cart")
+}
+
+// That a language has no server is said of the first move alone.
+func TestNoServerIsSaidOnce(t *testing.T) {
+	t.Parallel()
+	d, root, _ := openWeb(t, func(d *deps) { d.lspFind = func(string) (string, bool) { return "", false } })
+	s := d.State()
+	for i, names := range [][2]string{{"src/cart.ts", "basket.ts"}, {"src/tax.ts", "vat.ts"}} {
+		s.notice = ""
+		typeRename(t, d, names[0], names[1])
+		waitFor(t, d, "the rename", func(s *State) bool { return idle(s) && s.treeEdit == nil })
+		d.Settle()
+		readFile(t, root, "src/"+names[1])
+		if said := strings.Contains(s.notice, "no language server for TypeScript"); said != (i == 0) {
+			t.Errorf("move %d said %q", i, s.notice)
+		}
+	}
+}
+
+// The answers fit a narrow terminal, one under the other, all in view.
+func TestTheAnswersInANarrowTerminal(t *testing.T) {
+	t.Parallel()
+	for _, width := range []int{50, 160} {
+		d, _, _ := openWeb(t)
+		d.Resize(width, 40)
+		typeRename(t, d, "src/cart.ts", "basket.ts")
+		waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+		rects := frameLayout(d).Rects
+		panel, last := rects[idRenamePreview], layout.Rect{}
+		for _, id := range []string{idRenamePreviewApply, idRenamePreviewLeave, idRenamePreviewCancel} {
+			r := rects[id]
+			if r.X <= panel.X || r.X+r.W >= panel.X+panel.W || r.Y <= panel.Y || r.Y+r.H >= panel.Y+panel.H {
+				t.Errorf("at %d: %s %+v is not clear of the edge of %+v", width, id, r, panel)
+			}
+			if last.H > 0 && (r.H != last.H || (width > 100) != (r.Y == last.Y)) {
+				t.Errorf("at %d: %s %+v beside %+v", width, id, r, last)
+			}
+			last = r
+		}
 	}
 }
 

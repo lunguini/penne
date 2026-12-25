@@ -62,6 +62,7 @@ type renamePreviewState struct {
 type renamePreviewFile struct {
 	edit        lsp.FileEdit
 	path        string
+	moves       bool // it is what moves, or in it
 	open        *openFile
 	version     uint64
 	disk        bool
@@ -335,57 +336,37 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	for i := p.top; i < end; i++ {
 		rows = append(rows, s.renamePreviewRow(i, p.rows[i]))
 	}
-	// The total on a line of its own: beside the names it would not fit.
-	n := 0
-	for _, f := range p.files {
-		n += len(f.occurrences)
-	}
-	total := layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary},
-		Text: fmt.Sprintf("%d change%s in %d file%s", n, plural(n), len(p.files), plural(len(p.files)))}
-	verb := "Rename"
+	verb, names := "Rename", []layout.Run{}
 	if p.moving != nil {
 		verb = p.moving.verb()
 	}
-	header := []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: []layout.Run{
-			{Text: verb, Style: layout.TextStyle{Role: layout.TextStrong}},
-			{Text: " "},
-			{Text: p.oldName, Style: layout.TextStyle{Role: layout.TextCode}},
-			{Text: " → ", Style: layout.TextStyle{Role: layout.TextSubtle}},
-			{Text: p.newName, Style: layout.TextStyle{Role: layout.TextCode}},
-		}, Truncate: true},
+	names = append(names, layout.Run{Text: verb, Style: layout.TextStyle{Role: layout.TextStrong}}, layout.Run{Text: " "},
+		layout.Run{Text: p.oldName, Style: layout.TextStyle{Role: layout.TextCode}},
+		layout.Run{Text: " → ", Style: layout.TextStyle{Role: layout.TextSubtle}},
+		layout.Run{Text: p.newName, Style: layout.TextStyle{Role: layout.TextCode}})
+	header := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: names, Truncate: true}}
+	// What changes on a line of its own: beside the names it would not fit.
+	note := layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}, Wrap: true}
+	var notes []layout.Node
+	says := func(text string) {
+		note.Text = text
+		notes = append(notes, note)
 	}
-	var buttons layout.Node
-	if p.moving == nil {
-		header = append(header, layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: "Apply", Default: true},
-			layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true})
-	} else {
-		buttons = p.moveButtons(verb, s.inWindow())
-	}
-	footer, notes := "↵ Apply · Esc Cancel · Space Toggle", []layout.Node{total}
-	if p.moving != nil {
-		says := ""
-		switch {
-		case p.waiting:
-			footer, notes, says = "", nil, "Looking for its imports…"
-		case p.failed != "":
-			footer, notes, says = "", nil, "Its imports could not be looked up: "+p.failed
-		default:
-			footer = "Space Toggle"
-			if p.moving.mend.missed != "" {
-				says = "Some imports could not be looked up: " + p.moving.mend.missed
-			}
-		}
-		if says != "" {
-			note := total
-			note.Text, note.Wrap = says, true
-			notes = append(notes, note)
+	footer := ""
+	switch {
+	case p.waiting:
+		says("Looking for its imports…")
+	case p.failed != "":
+		says("Imports could not be looked up: " + p.failed)
+	default:
+		says(p.changes())
+		footer = "Space Toggle"
+		if p.moving != nil && p.moving.mend.missed != "" {
+			says("Some imports could not be looked up: " + p.moving.mend.missed)
 		}
 	}
 	if len(p.outside) > 0 {
-		note := total
-		note.Text, note.Truncate = "Outside the project, "+sentenceList(p.outside, 2)+" "+pluralWord(len(p.outside), "keeps its name", "keep their names"), true
-		notes = append(notes, note)
+		says("Outside the project, " + sentenceList(p.outside, 2) + " " + pluralWord(len(p.outside), "keeps its name", "keep their names"))
 	}
 	if p.unseen > 0 {
 		notes = append(notes, kit.ListRow{ID: idRenamePreviewVue, Title: strconv.Itoa(p.unseen) + " .vue " + pluralWord(p.unseen, "file keeps", "files keep") + " the old name",
@@ -393,18 +374,50 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	}
 	width := panelWidth(room+8, true, renameColumns, renamePoints) // a bound in points, which a terminal does not have
 	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header, Children: notes,
-		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer, Preview: buttons}.Layout()
+		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer, Preview: p.buttons(verb, s.inWindow())}.Layout()
 	return []layout.Node{panel}
 }
 
-// moveButtons are the answers to a move's preview: with the imports, unless
-// there are none to show, without them, or not at all.
-func (p *renamePreviewState) moveButtons(verb string, g bool) layout.Node {
-	leave := layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewLeave}, Label: verb + " Without Updating  " + applyKeys(g)}
-	buttons := []layout.Node{leave, layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true}}
-	if len(p.rows) > 0 {
-		buttons = append([]layout.Node{layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: verb + " and Update Imports", Default: true}}, buttons...)
+// changes says how much changes: of a move, how many files beside its own.
+func (p *renamePreviewState) changes() string {
+	n, others := 0, 0
+	for _, f := range p.files {
+		n += len(f.occurrences)
+		if !f.moves {
+			others++
+		}
 	}
+	changes := fmt.Sprintf("%d change%s in ", n, plural(n))
+	switch {
+	case p.moving == nil:
+		return changes + fmt.Sprintf("%d file%s", others, plural(others))
+	case others == 0:
+		return changes + "what moves alone"
+	case others == len(p.files):
+		return changes + fmt.Sprintf("%d other file%s", others, plural(others))
+	}
+	return changes + fmt.Sprintf("%d other file%s and what moves", others, plural(others))
+}
+
+// buttons are the answers to the preview; of a move, with the imports (once
+// there are some to show), without them, or not at all.
+func (p *renamePreviewState) buttons(verb string, g bool) layout.Node {
+	apply := layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: "Apply", Default: true}
+	leave := layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewLeave}, Label: verb + " Without Updating  " + applyKeys(g)}
+	var buttons []layout.Node
+	switch {
+	case p.moving == nil:
+		buttons = []layout.Node{apply}
+	case p.failed != "":
+		leave.Label, leave.Default = verb+" Anyway", true
+		buttons = []layout.Node{leave}
+	case p.waiting:
+		buttons = []layout.Node{leave}
+	default:
+		apply.Label = verb + " and Update Imports"
+		buttons = []layout.Node{apply, leave}
+	}
+	buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel"})
 	base, inset := layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}, layout.Col{NodeBase: layout.NodeBase{H: layout.MenuInsetSize(), NoPadding: true}}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), NoPadding: true}, Children: []layout.Node{inset,
 		layout.Fit{Preferred: layout.Row{NodeBase: base, Children: buttons}, Fallback: layout.Col{NodeBase: base, Children: buttons}}, inset}}
@@ -604,7 +617,10 @@ func (s *State) applyRenamePreview(fx flatte.Effects[State]) {
 		return
 	}
 	if p.moving != nil {
-		if len(p.rows) > 0 { // else there is nothing to agree to yet
+		switch {
+		case p.failed != "":
+			s.leaveImports(fx)
+		case !p.waiting: // else there is nothing to agree to yet
 			s.renamePreview = nil
 			s.applyMove(p, fx)
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -72,6 +73,9 @@ type mending struct {
 	edit    lsp.WorkspaceEdit // under the names from before the move
 	targets map[string]editExpectation
 	missed  string // why imports were not updated, or not all ("": they were)
+
+	readOnly []string // the read-only files the user said to change, by absolute path
+	large    bool     // the user agreed to a change too large for Undo
 }
 
 // follower is a language server asked about a move.
@@ -209,9 +213,10 @@ var importLanguages = []string{langTypeScript, langVue, "go"}
 
 // followersOf are the servers to ask about move, of the row id in Files:
 // those that run and follow such files, and the moved files' own, started if
-// it does not run. missed says what is not updated for want of one.
+// it does not run. missed says that there is none, the first time for a
+// language.
 func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[State]) (out []follower, missed string) {
-	sample := s.importSample(id, move.Dir)
+	sample, none := s.importSample(id, move.Dir), ""
 	root := s.languageRoot(id)
 	if len(sample) > 0 {
 		s.syncLanguage(fx) // so that what is open is served by its own first
@@ -222,7 +227,7 @@ func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[Stat
 			continue
 		}
 		if s.languageServiceFor(serviceKey{root: root, lang: lang}, filepath.Dir(onDisk(s.root, path)), fx) == nil {
-			missed = "there is no language server for them"
+			none = lang
 		}
 	}
 	for key, svc := range s.servers.services {
@@ -234,7 +239,13 @@ func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[Stat
 			continue
 		}
 		out = append(out, follower{service: svc.service, shown: shown})
-		missed = ""
+	}
+	if h := s.shared(); none != "" && len(out) == 0 && !h.importsUnserved[none] { // said once
+		if h.importsUnserved == nil {
+			h.importsUnserved = map[string]bool{}
+		}
+		h.importsUnserved[none] = true
+		missed = "there is no language server for " + syntax.DisplayName(none)
 	}
 	return out, missed
 }
@@ -334,6 +345,9 @@ func (s *State) planMove(op *treeOperation, edit lsp.WorkspaceEdit, writes uint6
 				s.offerMove(op, changed+" meanwhile")
 				return
 			}
+			for i := range files {
+				files[i].moves = s.operationPathMatches(op, files[i].path)
+			}
 			s.waitedForImports()
 			p := &renamePreviewState{open: true, moving: op, root: s.rootAbs(), pane: s.pane, writes: writes,
 				oldName: pathBase(op.from), newName: op.target(), files: files, rows: previewRows(files, false)}
@@ -405,21 +419,57 @@ func (s *State) applyMove(p *renamePreviewState, fx flatte.Effects[State]) {
 	}
 	op.mend.edit, op.mend.targets = edit, targets
 	s.fileOp = op
-	flatte.Latest(fx, "files.imports", func(context.Context) ([]string, error) { return staleOnDisk(steps), nil },
-		func(s *State, stale []string, _ error) {
-			if s.fileOp != op || op.running {
-				return
-			}
-			if _, reason := plan(s); reason != "" {
-				refuse(s, reason)
-			} else if len(stale) > 0 {
-				refuse(s, filepath.Base(stale[0])+" changed on disk meanwhile")
-			} else if s.canMoveNow(op) {
-				s.runTreeOperation(op, fx)
-			} else {
-				s.dropMove(op)
-			}
-		})
+	look := changeWrite{limit: s.deps.undoLimit, large: op.mend.large, allowed: s.readOnlyAllowed(steps)}
+	type looked struct {
+		stale []string
+		ask   errAskFirst
+	}
+	flatte.Latest(fx, "files.imports", func(context.Context) (looked, error) {
+		stale, staged := stagedSteps(steps)
+		return looked{stale, look.askFirst(staged)}, nil
+	}, func(s *State, now looked, _ error) {
+		if s.fileOp != op || op.running {
+			return
+		}
+		// Whatever can refuse the changes does so here, before the file moves.
+		_, reason := plan(s)
+		switch h := s.shared(); {
+		case reason != "":
+		case len(now.stale) > 0:
+			reason = filepath.Base(now.stale[0]) + " changed on disk meanwhile"
+		case h.writing != "":
+			reason = h.writing + " is still being written; try again"
+		case !s.canMoveNow(op):
+			s.dropMove(op)
+			return
+		case now.ask.size > 0 || len(now.ask.readOnly) > 0:
+			s.askToMove(p, now.ask, fx)
+			return
+		default:
+			s.runTreeOperation(op, fx)
+			return
+		}
+		refuse(s, reason)
+	})
+}
+
+// askToMove asks about changes that need the user's word (errAskFirst), and
+// looks at the files again after it.
+func (s *State) askToMove(p *renamePreviewState, ask errAskFirst, fx flatte.Effects[State]) {
+	op := p.moving
+	s.dropMove(op)
+	s.alert(fx, "change.askFirst", ask.dialog(op.label()), func(s *State, button int, err error) {
+		if err != nil || button != 0 {
+			s.notice = pathBase(op.from) + " was not moved: " + ask.Error()
+			return
+		}
+		for _, disk := range ask.readOnly {
+			s.shared().allowReadOnly(disk)
+		}
+		op.mend.readOnly = append(op.mend.readOnly, ask.readOnly...)
+		op.mend.large = op.mend.large || ask.size > 0
+		s.applyMove(p, fx)
+	})
 }
 
 // mendImports makes the changes of the move op, which m tells of, in the
@@ -476,7 +526,10 @@ func (s *State) mendImports(op *treeOperation, m *fileMove, fx flatte.Effects[St
 		}
 		steps, set.files = append(steps, st), append(set.files, file)
 	}
-	s.runSteps(set.name, steps, fx, func(s *State, err error) {
+	for _, disk := range mend.readOnly {
+		s.shared().allowReadOnly(m.disk(disk)) // under its name now
+	}
+	s.runStepsOf(set.name, steps, mend.large, fx, func(s *State, err error) {
 		if err != nil {
 			back(s, err.Error())
 			return

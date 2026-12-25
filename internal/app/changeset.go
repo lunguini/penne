@@ -828,7 +828,13 @@ func equalText(a, b buffer.Text) bool {
 // staleOnDisk is the paths of the steps whose files are not on disk as the
 // step expects. It runs off the loop.
 func staleOnDisk(steps []changeStep) []string {
-	var out []string
+	stale, _ := stagedSteps(steps)
+	return stale
+}
+
+// stagedSteps is staleOnDisk with what the other files would become, nothing
+// written: changeWrite.askFirst can be asked of it beforehand.
+func stagedSteps(steps []changeStep) (stale []string, staged []stagedEdit) {
 	for _, st := range steps {
 		if st.disk == nil {
 			continue
@@ -837,14 +843,17 @@ func staleOnDisk(steps []changeStep) []string {
 		if err == nil && st.disk.expected && !file.Version.Same(st.disk.expectedVersion) {
 			err = errChangedSince
 		}
+		before, after := textOf(file), buffer.Text{}
 		if err == nil {
-			_, err = st.disk.change(textOf(file))
+			after, err = st.disk.change(before)
 		}
 		if err != nil {
-			out = append(out, st.path)
+			stale = append(stale, st.path)
+			continue
 		}
+		staged = append(staged, stagedEdit{diskEdit: *st.disk, file: file, before: before, text: after})
 	}
-	return out
+	return stale, staged
 }
 
 // stepWholeChange is Undo (redo: Redo) in the current file when its step is

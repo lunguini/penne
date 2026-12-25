@@ -272,6 +272,7 @@ func TestEverythingGoesWithARenamedFile(t *testing.T) {
 	openIn(t, d, first, "dir/sub/x.go")
 	openIn(t, d, second, "x.go")
 	d.Settle()
+	fake.WaitFor(t, "textDocument/didOpen", 1) // else the first rename may come before it
 	names := []string{"dir/sub/x.go", "x.go"}
 	for _, step := range []struct{ from, to, first, second string }{
 		{"dir/sub/x.go", "dir/sub/y.go", "dir/sub/y.go", "y.go"},
@@ -394,6 +395,7 @@ var pathsHeld = map[string]string{
 	"app.languagePicker.path":        "a popover, closed by going on",
 	"app.movePicker.root":            "a popover, closed by going on",
 	"app.movePicker.stateRoot":       "a popover, closed by going on",
+	"app.hub.importsUnserved":        "by language, not by path",
 	"app.State.madeFile":             "only until the file just made is open",
 	"app.languagePicker.root":        "a popover, closed by going on",
 	"app.navigationTarget.path":      "a popover, closed by going on",

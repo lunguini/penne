@@ -17,6 +17,8 @@ import (
 // once for the whole app however many windows there are (a window's own
 // work goes through its flatte.Sub instead).
 type hub struct {
+	importsUnserved map[string]bool // the languages whose lack of a server was said of a move (movefiles.go)
+
 	// The host the hub runs in: ctx ends with the app; post runs f on the
 	// loop; windows are the open windows with their Effects. Unset (a State
 	// never run), post and windows fall back to nothing.
