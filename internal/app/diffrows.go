@@ -251,7 +251,7 @@ func (d diffRows) text(right bool, i, cols int, bg color.Color) string {
 	if right {
 		word = d.dc.addWord
 	}
-	style := codeStyle{kinds: d.pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word), tabs: d.s.tabStops()}
+	style := codeStyle{kinds: d.pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word), tabs: d.s.diffTabs(d.dv)}
 	from, to, col := d.part(right, i, text, cols)
 	return shiftCells(renderRange(text, from, to, col, spans, sel, style), d.dv.left-col)
 }
@@ -263,7 +263,7 @@ func (d diffRows) part(right bool, i int, line string, cols int) (from, to, col 
 	if right {
 		side = 1
 	}
-	return d.dv.cols[side].Part(d.s.tabStops(), i, line, d.dv.left, cols+partSlack)
+	return d.dv.cols[side].Part(d.s.diffTabs(d.dv), i, line, d.dv.left, cols+partSlack)
 }
 
 // line is side right's line i and its highlighting (none while unknown,

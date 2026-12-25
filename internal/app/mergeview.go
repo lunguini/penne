@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/codestyle"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/merge"
 	"github.com/lunguini/penne/internal/syntax"
@@ -68,6 +69,8 @@ type mergeView struct {
 	loading  bool
 	err      error
 	segs     []merge.Segment
+	style    codestyle.Style      // what the project says of the file
+	unit     string               // a level as its own lines have it ("": they do not say)
 	ver      workspace.Version    // the file the segments were read from (zero: unsaved edits)
 	target   workspace.FileTarget // and where its path led
 	whole    bool                 // the markers parsed (false: a half-edited conflict; nothing to choose)
@@ -212,7 +215,8 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 		mv.loading = false
 		mv.segs, mv.whole = merge.Parse(lines)
 		lang, _ := s.languageFor(path)
-		mv.colors = colorsFor(path, buffer.New(lines), lang)
+		text := buffer.New(lines)
+		mv.colors, mv.unit = colorsFor(path, text, lang), fileIndentUnit(text, lang)
 		if c := mv.conflicts(); len(c) > 0 {
 			mv.sel = c[0]
 		}
@@ -226,12 +230,17 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 		return
 	}
 	root := s.root
+	var style codestyle.Style
 	flatte.Latest(fx, "merge.load:"+path,
-		func(context.Context) (workspace.File, error) { return readIn(root, path) },
+		func(context.Context) (workspace.File, error) {
+			style = codestyle.NewReader().For(onDisk(root, path))
+			return readIn(root, path)
+		},
 		func(s *State, f workspace.File, err error) {
 			if s.root != root || s.merges[path] != mv {
 				return
 			}
+			mv.style = style
 			if err != nil {
 				mv.loading, mv.err = false, err
 				return
@@ -653,7 +662,7 @@ func (s *State) mergeKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 }
 
 // mergeEditKey gives the text area its keys (Textarea.Handle): Esc
-// cancels, ⌘↩ applies, Tab is a tab.
+// cancels, ⌘↩ applies, Tab is a level of the file's indentation.
 func (s *State) mergeEditKey(mv *mergeView, k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch {
 	case k.Key == flatte.KeyEscape:
@@ -661,11 +670,28 @@ func (s *State) mergeEditKey(mv *mergeView, k flatte.KeyEvent, fx flatte.Effects
 	case k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
 		s.applyMergeEdit(mv)
 	case k.Key == flatte.KeyTab && k.Mod == 0:
-		s.areaEvent(idMergeEditText, &mv.edit, flatte.PasteEvent{Text: "\t"}, fx)
+		unit := s.mergeIndent(mv)
+		if unit != "\t" { // to the next stop, as in the editor
+			line := strings.Split(mv.edit.Value(), "\n")[mv.edit.Row()]
+			unit = unit[s.tabsAt(mv.path, mv.style).DisplayCol(line, mv.edit.Col())%len(unit):]
+		}
+		s.areaEvent(idMergeEditText, &mv.edit, flatte.PasteEvent{Text: unit}, fx)
 	default:
 		s.areaEvent(idMergeEditText, &mv.edit, k, fx)
 	}
 	return true // the text area keeps every key while it is open
+}
+
+// mergeIndent is a level of indentation in the file mv merges.
+func (s *State) mergeIndent(mv *mergeView) string {
+	if f := s.files[mv.path]; f.ready() {
+		return s.indentOf(f)
+	}
+	if n, ok := s.restore.indents[mv.path]; ok {
+		return indentUnitOf(n)
+	}
+	lang, _ := s.languageFor(mv.path)
+	return s.indentBy(lang, mv.style, func() string { return mv.unit })
 }
 
 // mergeClick runs the merge view's buttons.
@@ -846,7 +872,7 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 // editor's stops) on bg, in cw cells; a side not taken muted. Of a long
 // line, what fits (part).
 func (s *State) mergeCode(mv *mergeView, p *theme.Palette, line string, at int, bg color.Color, quiet bool, cw int) string {
-	tabs := s.tabStops()
+	tabs := s.tabsAt(mv.path, mv.style)
 	st := codeStyle{line: bg, tabs: tabs}
 	if quiet {
 		muted := fg(p.TextMuted)

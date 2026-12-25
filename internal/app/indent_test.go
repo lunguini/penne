@@ -260,3 +260,73 @@ func TestTabWidthOfTheProject(t *testing.T) {
 		t.Fatalf("tabs are not two columns wide:\n%s", frame)
 	}
 }
+
+// Where a file is shown without being open, a tab is as wide as in the
+// editor: a diff, the Find window's preview and a merge, before and after
+// .editorconfig says so.
+func TestTabWidthOfTheProjectOutsideTheEditor(t *testing.T) {
+	t.Parallel()
+	const conf = "root = true\n[*]\nindent_style = tab\ntab_width = 2\n"
+	root := gitWorkspace(t,
+		map[string]string{"a.go": "package a\n\nfunc f() {\n\tif x {\n\t\told()\n\t}\n}\n", ".editorconfig": conf},
+		map[string]string{"a.go": "package a\n\nfunc f() {\n\tif x {\n\t\tfresh()\n\t}\n}\n"})
+	d := openWorkspace(t, root, 160)
+	d.Send(changedFilesKey)
+	d.Settle()
+	clickText(t, d, "a.go", 20, 160, flatte.MouseLeft, 1)
+	d.Settle()
+	s := d.State()
+	if dv := s.shownDiff(); dv == nil || dv.from != nil {
+		t.Fatalf("the diff: %+v", dv)
+	}
+	tabbed := func(where, text string) {
+		t.Helper()
+		frame := frameText(d.Frame())
+		for line := range strings.SplitSeq(frame, "\n") {
+			if before, _, ok := strings.Cut(line, text); ok && strings.HasSuffix(before, "    ") && !strings.HasSuffix(before, "       ") {
+				return
+			}
+		}
+		t.Fatalf("%s: %q is not two tabs of two columns in:\n%s", where, text, frame)
+	}
+	tabbed("a diff", "fresh()")
+	tabbed("a diff's old side", "old()")
+	s.settings.cfg.Editor.NoProjectStyle = true
+	if s.diffTabs(s.shownDiff()) != s.tabStops() {
+		t.Fatal("with the setting off, a diff still asks the project")
+	}
+	s.settings.cfg.Editor.NoProjectStyle = false
+
+	d.Send(cmdKey('f', flatte.ModShift))
+	typeText(d, "fresh")
+	d.Settle()
+	if p := &s.findWin.preview; !p.whole || p.hit.leadCol > 4 {
+		t.Fatalf("the preview: %+v", p.hit)
+	}
+	tabbed("the Find preview", "fresh()")
+}
+
+// In a merge's own text, Tab is a level of the file's indentation.
+func TestTabInAMergeIsTheFilesLevel(t *testing.T) {
+	t.Parallel()
+	for conf, want := range map[string]string{
+		"root = true\n[*]\nindent_style = space\nindent_size = 3\n": "   ",
+		"root = true\n[*]\nindent_style = tab\n":                    "\t",
+	} {
+		root := conflictRepo(t, "merge")
+		if err := os.WriteFile(filepath.Join(root, ".editorconfig"), []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d := launch(t, root)
+		d.Resize(170, 50)
+		mv := openConflict(t, d)
+		s := d.State()
+		s.startMergeEdit(mv)
+		mv.edit.SetValue("a")
+		mv.edit.MoveTo(0)
+		d.Send(key(flatte.KeyTab))
+		if got := mv.edit.Value(); got != want+"a" {
+			t.Errorf("%q: Tab made %q", conf, got)
+		}
+	}
+}

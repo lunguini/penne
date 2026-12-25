@@ -22,6 +22,7 @@ import (
 
 	"github.com/lunguini/penne/internal/anchor"
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/codestyle"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/semdiff"
@@ -108,6 +109,7 @@ type diffView struct {
 	loading     bool
 	err         error
 	base        vcs.Base
+	style       codestyle.Style   // what the project says of the file (diffTabs)
 	unsure      string            // why its changes may not all be the session's ("": they are; baseline.go)
 	later       bool              // the file also changed outside the session's edits, not through git (othersText)
 	kept        uint64            // the version Reject left the open buffer at
@@ -256,6 +258,7 @@ type diffLoad struct {
 	baseColor *syntax.Colors
 	disk      diffDisk
 	origin    vcs.Origin
+	style     codestyle.Style
 }
 
 type diffDisk struct {
@@ -361,7 +364,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			if err != nil {
 				return l, err
 			}
-			l.baseColor = firstColors(path, l.base.Lines, lang)
+			l.baseColor, l.style = firstColors(path, l.base.Lines, lang), codestyle.NewReader().For(file)
 			return l, nil
 		},
 		func(s *State, l diffLoad, err error) {
@@ -376,6 +379,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			if err != nil || l.disk.gone {
 				s.lookAtTrees(fx) // the worktree it is in may be gone
 			}
+			dv.style = l.style
 			dv.base, dv.unsure, dv.later, dv.committed = l.base, l.unsure, l.later, l.committed
 			dv.disk, dv.gone, dv.origin, dv.leftDisk = l.disk.lines, l.disk.gone, l.origin, l.ver
 			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
@@ -387,6 +391,9 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			s.colorizeDiff(fx)
 		})
 }
+
+// diffTabs is the tab stops dv's lines are drawn at.
+func (s *State) diffTabs(dv *diffView) editor.Tabs { return s.tabsAt(dv.path, dv.style) }
 
 func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.Effects[State]) {
 	root, path, version, seen := s.root, dv.path, dv.opsVersion, s.bufferVersion(dv.path)

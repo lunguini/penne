@@ -106,7 +106,7 @@ func (s *State) diffExtent(dv *diffView, w, h int) (cols, widest int) {
 	if side {
 		cols = sideTextCols((w-1)/2, gw)
 	}
-	tabs := s.tabStops()
+	tabs := s.diffTabs(dv)
 	measure := func(c *editor.Columns, lines []string, i int) {
 		if i >= 0 && i < len(lines) {
 			widest = max(widest, c.Width(tabs, i, lines[i]))
