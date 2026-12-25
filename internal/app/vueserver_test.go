@@ -138,6 +138,7 @@ func TestVueServerStartsWithAVueFile(t *testing.T) {
 			openAll(t, d, "src/App.vue")
 			waitServed(t, d)
 			ts.WaitFor(t, "textDocument/didOpen", c.starts+1)
+			vue.WaitFor(t, "textDocument/didOpen", 1)
 			waitFor(t, d, "main.ts still served", func(s *State) bool { return s.servingService(main) != nil })
 			if ts.Starts() != c.starts || vue.Starts() != 1 {
 				t.Fatalf("TypeScript's server started %d times, Vue's %d", ts.Starts(), vue.Starts())
