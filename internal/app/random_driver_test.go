@@ -898,6 +898,9 @@ func appRandomInvariants(s *State, frame flatte.Frame, width, height int, where 
 	}
 	for paneIndex := range s.panes {
 		p := &s.panes[paneIndex]
+		if i := slices.IndexFunc(p.tabs, func(t paneTab) bool { return t.terminal == nil && t.path == "" }); i >= 0 {
+			return fmt.Errorf("pane %d has a tab of nothing at %d after %s", paneIndex, i, where)
+		}
 		if len(p.tabs) == 0 {
 			if p.shown != -1 {
 				return fmt.Errorf("pane %d has active tab index %d with no tabs after %s", paneIndex, p.shown, where)
