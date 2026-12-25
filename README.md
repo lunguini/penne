@@ -135,6 +135,13 @@ brew install neurosnap/tap/zmx
 
 Builds from `main` aren't tested as a release is, so expect rough edges.
 
+## Languages
+
+Penne highlights about 200 languages and knows more of the common ones:
+comments, indentation, templates, a language server. Adding one, or changing
+one, takes a folder of files and no code:
+[Add a language in five minutes](docs/languages.md).
+
 ## From the terminal
 
 `penne` opens in the Penne that is running, or starts it. A file goes to the
