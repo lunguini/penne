@@ -5,13 +5,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"go.lsp.dev/protocol"
+
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/symbols"
 )
 
@@ -316,5 +320,50 @@ func TestSuggestNotAsYouTypeInProse(t *testing.T) {
 	d.Settle()
 	if !s.completion.open {
 		t.Fatal("⌃Space did not ask in Markdown")
+	}
+}
+
+// What a word's first characters were answered with is asked again when the
+// word grew before the answer came: a server has nothing after a quote, or
+// says it has more.
+func TestSuggestAsksAgainWhenTypingRanAhead(t *testing.T) {
+	t.Parallel()
+	for name, first := range map[string]protocol.CompletionList{
+		"nothing yet":  {},
+		"other names":  {Items: []protocol.CompletionItem{{Label: "Zebra"}}},
+		"some of them": {IsIncomplete: true, Items: []protocol.CompletionItem{{Label: "Grey"}, {Label: "Gravel"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := lsptest.New()
+			fake.CompletionTriggers = []string{`"`}
+			var mu sync.Mutex
+			asked := 0
+			fake.Completion = func(context.Context, *protocol.CompletionParams) (protocol.CompletionResult, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				asked++
+				if asked == 1 {
+					return &first, nil
+				}
+				return &protocol.CompletionList{Items: []protocol.CompletionItem{{Label: "Greeting"}}}, nil
+			}
+			d := launch(t, languageFixture(t), withLanguageServer(fake))
+			f := openMain(t, d)
+			waitFor(t, d, "the language server", func(s *State) bool { return f.lspVersion > 0 })
+			s := d.State()
+			s.currentFile().doc.SetCursor(buffer.Pos{Line: f.doc.Lines() - 1, Col: len(f.doc.Line(f.doc.Lines() - 1))}, false)
+			d.Send(key(flatte.KeyEnter))
+			typeText(d, `"Gree`) // at once: nothing has been answered
+			waitFor(t, d, "the suggestion", func(s *State) bool { return slices.Equal(suggested(s), []string{"Greeting"}) })
+			typeText(d, "x") // nothing for it: asked once more, then closed
+			waitFor(t, d, "the popup to close", func(s *State) bool { return !s.completion.open })
+			d.Settle()
+			mu.Lock()
+			defer mu.Unlock()
+			if asked > 3 {
+				t.Fatalf("asked %d times", asked)
+			}
+		})
 	}
 }

@@ -204,6 +204,9 @@ func (s *State) completionAnswered(seq uint64, a completionAnswer, err error, fx
 	c.panel.stop()
 	c.panel = completionPanel{item: -1} // for the last answer's items
 	s.rankedCompletion(a.word, a.hits, fx)
+	if word, ok := s.completionWord(); ok && word != c.prefix && c.incomplete { // typed on meanwhile
+		s.askCompletion(false, 0, fx)
+	}
 	s.filterCompletion(fx)
 }
 
@@ -278,8 +281,9 @@ func (s *State) followCompletion(fx flatte.Effects[State]) {
 }
 
 // filterCompletion ranks the answer by the word before the cursor, off
-// the loop (the rows shown stay until it lands), and closes the popup
-// when nothing matches (or the cursor left the word).
+// the loop (the rows shown stay until it lands). When nothing matches it
+// asks again for a word that grew since it was asked for, and closes the
+// popup when that was for this word (or the cursor left it).
 func (s *State) filterCompletion(fx flatte.Effects[State]) {
 	c := &s.completion
 	word, ok := s.completionWord()
@@ -303,6 +307,12 @@ func (s *State) filterCompletion(fx flatte.Effects[State]) {
 		})
 	}
 	if c.answered && !c.pending && c.ranked == word && len(c.hits) == 0 {
+		if len(word) > len(c.prefix) {
+			// The answer is for less than is typed now (nothing yet, after a
+			// quote): what the whole word gets may be another.
+			s.askCompletion(false, 0, fx)
+			return
+		}
 		s.closeCompletion()
 	}
 }
