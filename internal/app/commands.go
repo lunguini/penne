@@ -1031,7 +1031,7 @@ func (s *State) lookup(k flatte.KeyEvent, where scope) string {
 func (s *State) leavesKey(id string, k flatte.KeyEvent) bool {
 	switch id {
 	case mFinishWaiting:
-		return !s.waitedFor(s.currentFile().path)
+		return !s.waitedFor(s.currentPath())
 	case mStartLine, mStartLineBefore:
 		return !s.canEditMenu(id)
 	case mNextResult, mPrevResult:

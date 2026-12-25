@@ -206,7 +206,7 @@ type diffView struct {
 
 // shownDiff is the diff the editor shows, or nil.
 func (s *State) shownDiff() *diffView {
-	return pageOf(s.diffs, diffPrefix, s.currentFile().path)
+	return pageOf(s.diffs, diffPrefix, s.currentPath())
 }
 
 // showChanges opens the diff of the file in the editor (or, from the

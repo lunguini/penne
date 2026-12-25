@@ -154,7 +154,7 @@ func changeRows(set vcs.ChangeSet, root string) []changeRow {
 
 // shownChanges is the list the editor shows, or nil.
 func (s *State) shownChanges() *changeList {
-	return pageOf(s.changes, changesPrefix, s.currentFile().path)
+	return pageOf(s.changes, changesPrefix, s.currentPath())
 }
 
 // rootAbs is the workspace root, absolute.

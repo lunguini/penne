@@ -78,7 +78,7 @@ func historyOf(tab string) (string, bool) { return strings.CutPrefix(tab, histor
 
 // shownHistory is the history the editor shows, or nil.
 func (s *State) shownHistory() *historyList {
-	return pageOf(s.histories, historyPrefix, s.currentFile().path)
+	return pageOf(s.histories, historyPrefix, s.currentPath())
 }
 
 func (v paneView) shownHistory() *historyList {

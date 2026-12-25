@@ -149,7 +149,7 @@ func Menus(s *State) []flatte.Menu {
 	softWrap := s.softWrapItem()
 	mdPreview := s.markdownItem()
 	closeTab := item(mCloseTab)
-	closeTab.Disabled = s.tabIndex(s.currentFile().path) < 0 && !s.onNewTab()
+	closeTab.Disabled = s.tabIndex(s.currentPath()) < 0 && !s.onNewTab()
 	if s.focused() == PaneTerminal {
 		closeTab.Disabled = len(s.terms.list) == 0
 	}
@@ -352,7 +352,7 @@ func (s *State) dimBehindOverlay(it *flatte.MenuItem) {
 
 // splitItems are the ways to split the terminal or the editor.
 func (s *State) splitItems(term bool) []flatte.MenuItem {
-	return s.splitItemsAt(s.currentFile().path, term)
+	return s.splitItemsAt(s.currentPath(), term)
 }
 
 func (s *State) splitItemsAt(path string, term bool) []flatte.MenuItem {
@@ -720,7 +720,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else if s.focused() == PaneTerminal {
 			s.requestCloseTerminal(s.terms.cur, fx)
 		} else {
-			s.requestCloseTab(s.tabIndex(s.currentFile().path), fx)
+			s.requestCloseTab(s.tabIndex(s.currentPath()), fx)
 		}
 	case mFinishWaiting:
 		s.finishWaiting(fx)
@@ -748,7 +748,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mConnectGemini:
 		s.toggleAgent(agent.Gemini, fx)
 	case mCopyPath:
-		if p := s.copyPath(s.currentFile().path); p != "" {
+		if p := s.copyPath(s.currentPath()); p != "" {
 			fx.SetClipboard(p)
 		}
 	case mSplit, mSplitDown, mSplitLeft, mSplitUp: // ⌘\: the terminal when it has focus, else the editor
