@@ -513,9 +513,12 @@ func (s *State) findBarOf(f *findBar, status string, id func(string) string, g b
 			Label:    text, Style: subtle, Plain: true, Focused: f.focused && at == base,
 		}
 	}
-	// The arrows and the cross are the size they are in every other bar.
+	// The arrows and the cross are the size they are in every other bar, in
+	// the room the toggles have: they are clicked over and over.
 	step := func(base, glyph, tip string, icon layout.IconName) layout.Node {
-		return kit.Action{ID: id(base), Icon: icon, Glyph: glyph, Tooltip: tip, Focused: f.focused && at == base}.Layout()
+		a := kit.Action{ID: id(base), Icon: icon, Glyph: glyph, Tooltip: tip, Focused: f.focused && at == base}.Layout().(layout.Row)
+		a.W, a.H = layout.ControlSize(), layout.ControlSize()
+		return a
 	}
 	h := layout.Fixed(1)
 	if g {
