@@ -191,6 +191,9 @@ func TestMissingTerminalFontWarns(t *testing.T) {
 func openTerminal(t *testing.T) (*flatest.Driver[State], *terminal) {
 	t.Helper()
 	d, _ := editing(t, "long.txt")
+	// Files as wide in a window's layout as in cells: these tests send both.
+	z := &d.State().sizes
+	z.treeW, z.other.treeW = treeMinW, treeMinW
 	d.Send(flatte.MenuEvent{ID: mNewTerm})
 	d.Frame()
 	return d, d.State().terms.current()
