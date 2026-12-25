@@ -52,6 +52,7 @@ func TestTerminalChordsFollowTheKeymap(t *testing.T) {
 	t.Parallel()
 	d := flatest.Start(App(testState(t, copyFixture(t))), 120)
 	t.Cleanup(d.Close)
+	d.Settle() // the empty page shows once no file is known to be open
 	s := d.State()
 	s.settings.cfg.Keymap.Preset = "intellij"
 	s.resolveKeys()

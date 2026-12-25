@@ -71,7 +71,7 @@ func TestLongLoadSaysSo(t *testing.T) {
 	d.Settle()
 	selectPath(t, d, "a.go")
 	d.Send(key(flatte.KeyEnter))
-	d.Advance(saysLoadingAfter) // the clock first, then the load
+	d.Advance(saysLoadingAfter)   // the clock first, then the load
 	d.Send(key(flatte.KeyEscape)) // to Files
 	selectPath(t, d, "b.go")
 	d.Send(key(flatte.KeyEnter))

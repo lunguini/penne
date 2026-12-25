@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
-	"time"
 
+	"github.com/lunguini/penne/internal/testwait"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -30,9 +30,7 @@ func TestReadAheadReadsSeveralAtOnceInOrder(t *testing.T) {
 		if begun.Add(1) == 2 {
 			close(both)
 		}
-		select {
-		case <-both:
-		case <-time.After(10 * time.Second):
+		if _, ok := testwait.RecvOK(both); !ok {
 			t.Error("a file was read alone")
 		}
 		return "read " + p

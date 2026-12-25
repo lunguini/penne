@@ -340,53 +340,60 @@ func queryLines(fsys fs.FS, name string, seen map[string]bool) (string, error) {
 	return inherited + rest, nil
 }
 
-var (
-	cacheMu sync.Mutex
-	cache   = map[string]*highlighter{} // language name → highlighter; nil = unsupported
-)
+// highlighters are those built so far, by language name: each is built once,
+// by the first text to be highlighted in it, which waits for no other's.
+var highlighters sync.Map // of func() *highlighter (nil: unsupported)
 
-func highlighterFor(path string) (*highlighter, string, bool) {
+// languageOf is the grammar path's text is highlighted by, nil for none. It
+// is only named here: building it takes tens of milliseconds.
+func languageOf(path string) *grammars.LangEntry {
 	if plainText(path) {
-		return nil, "", false
+		return nil
 	}
 	if lang := namedLanguage(path); lang != "" {
-		return highlighterForName(lang)
+		return languageNamed(lang)
 	}
 	e := grammars.DetectLanguage(path)
 	if lang := suffixedLanguage(path, e); lang != "" {
-		return highlighterForName(lang)
+		return languageNamed(lang)
 	}
-	if e == nil || e.HighlightQuery == "" {
-		return nil, "", false
-	}
-	return highlighterForEntry(e)
+	return highlighted(e)
 }
 
-func highlighterForName(name string) (*highlighter, string, bool) {
+// languageNamed is languageOf for a language's name or alias.
+func languageNamed(name string) *grammars.LangEntry {
 	if name == "" || name == PlainText {
-		return nil, "", false
+		return nil
 	}
-	e := grammars.DetectLanguageByName(name)
-	if e == nil || e.HighlightQuery == "" {
-		return nil, "", false
-	}
-	return highlighterForEntry(e)
+	return highlighted(grammars.DetectLanguageByName(name))
 }
 
-func highlighterForEntry(e *grammars.LangEntry) (*highlighter, string, bool) {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	if hl, seen := cache[e.Name]; seen {
-		return hl, e.Name, hl != nil
+func highlighted(e *grammars.LangEntry) *grammars.LangEntry {
+	if e == nil || e.HighlightQuery == "" {
+		return nil
 	}
-	h, err := gotreesitter.NewHighlighter(e.Language(), highlightQuery(e))
-	if err != nil {
-		cache[e.Name] = nil
+	return e
+}
+
+// highlighterForName is name's highlighter, built when it is the first to be
+// asked for: off the loop.
+func highlighterForName(name string) (*highlighter, string, bool) {
+	e := languageNamed(name)
+	if e == nil {
 		return nil, "", false
 	}
-	hl := &highlighter{h: h, lang: e.Language()}
-	cache[e.Name] = hl
-	return hl, e.Name, true
+	build, ok := highlighters.Load(e.Name)
+	if !ok {
+		build, _ = highlighters.LoadOrStore(e.Name, sync.OnceValue(func() *highlighter {
+			h, err := gotreesitter.NewHighlighter(e.Language(), highlightQuery(e))
+			if err != nil {
+				return nil
+			}
+			return &highlighter{h: h, lang: e.Language()}
+		}))
+	}
+	hl := build.(func() *highlighter)()
+	return hl, e.Name, hl != nil
 }
 
 // ResolveLanguage returns the canonical grammar name for a name or alias.
@@ -396,8 +403,10 @@ func ResolveLanguage(name string) (string, bool) {
 	if strings.EqualFold(name, PlainText) || strings.EqualFold(name, "plain text") {
 		return PlainText, true
 	}
-	_, canonical, ok := highlighterForName(name)
-	return canonical, ok
+	if e := languageNamed(name); e != nil {
+		return e.Name, true
+	}
+	return "", false
 }
 
 // Languages lists grammars that have highlighting queries, by display name.

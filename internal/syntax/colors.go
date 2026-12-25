@@ -91,8 +91,7 @@ func NewColorsForLanguage(path string, t Lines, lang string) *Colors {
 	if !ok {
 		canonical = PlainText
 	}
-	_, _, highlights := highlighterForName(canonical)
-	c := &Colors{path: path, language: canonical, lang: highlights, text: t, total: t.Lines(), cache: map[uint64][][]Span{}, inflight: map[uint64]bool{}}
+	c := &Colors{path: path, language: canonical, lang: canonical != PlainText, text: t, total: t.Lines(), cache: map[uint64][][]Span{}, inflight: map[uint64]bool{}}
 	scan := t
 	if r, ok := t.(interface {
 		LinesRange([]string, int, int) []string
