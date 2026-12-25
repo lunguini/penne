@@ -500,7 +500,15 @@ func (s *State) hitRuns(sr *searchState, i int, preview string, from, to int, ki
 	at, spans := row.hit.Match.From.Col-from, s.hitColors.lines[row.line()] // preview's start in the line
 	match, gone := matchStyle(), layout.TextStyle{Role: layout.TextCode, Color: layout.ColorSecondary, Strikethrough: true}
 	match.Role = layout.TextCode
-	runs := codeRuns(preview[:from], at, spans, kinds, 0, 0)
+	// The preview's own "…" stands for no part of the line: a colored span
+	// over it would split its bytes.
+	cut := layout.Run{Text: "…", Style: layout.TextStyle{Role: layout.TextCode, Color: layout.ColorSecondary}}
+	var runs []layout.Run
+	before, after := preview[:from], preview[to:]
+	if rest, ok := strings.CutPrefix(before, cut.Text); ok {
+		runs, before = append(runs, cut), rest
+	}
+	runs = append(runs, codeRuns(before, at+from-len(before), spans, kinds, 0, 0)...)
 	if with, ok := sr.replacementOf(i); ok {
 		runs = append(runs, layout.Run{Text: preview[from:to], Style: gone})
 		if with != "" {
@@ -509,7 +517,11 @@ func (s *State) hitRuns(sr *searchState, i int, preview string, from, to int, ki
 	} else {
 		runs = append(runs, layout.Run{Text: preview[from:to], Style: match})
 	}
-	runs = append(runs, codeRuns(preview[to:], at+to, spans, kinds, 0, 0)...)
+	rest, short := strings.CutSuffix(after, cut.Text)
+	runs = append(runs, codeRuns(rest, at+to, spans, kinds, 0, 0)...)
+	if short {
+		runs = append(runs, cut)
+	}
 	if sr.replacing && sr.rows[i].excluded {
 		runs = greyRuns(runs)
 	}

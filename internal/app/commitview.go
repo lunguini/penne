@@ -34,7 +34,7 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 	compact := short || len(c.rows) >= 3 && s.frameH <= 40
 	low = low && len(c.rows) > 0
 	actions := []layout.Node{
-		kit.Action{ID: idCommitFetch, Icon: layout.IconReset, Glyph: "⟳", Tooltip: "Fetch"}.Layout(),
+		kit.Action{ID: idCommitFetch, Icon: layout.IconRepeat, Glyph: "⟳", Tooltip: "Fetch"}.Layout(),
 		kit.Action{ID: idCommitPull, Icon: layout.IconArrowDown, Glyph: "↓", Tooltip: s.tip("Pull (merges or rebases as git config says)", mPull)}.Layout(),
 		kit.Action{ID: idCommitPush, Icon: layout.IconArrowUp, Glyph: "↑", Tooltip: s.tip("Push", mPush)}.Layout(),
 	}
@@ -212,7 +212,7 @@ func (s *State) commitRoom() (short, low bool) {
 		return room < 4+commitMessageLines-2+listRows, room < 4+listRows
 	}
 	size := s.design().Size
-	compact := size.Bar + 3*size.Control + listRows*size.Row
+	compact := size.Bar + 3*size.Control + listRows*size.Row + s.design().Space[1]
 	if s.branches.info.Operation != "" { // its banner
 		compact += 2 * size.Control
 	}
@@ -228,7 +228,7 @@ func (s *State) commitForm(above []layout.Node, g, compact bool) layout.Node {
 		base.PanePadding = false
 		base.Gap, base.PadTop, base.PadBottom = 0, 0, 0
 		if g { // off the pane's edges, as the list is
-			base.PadLeft, base.PadRight = 1, 1
+			base.PadLeft, base.PadRight, base.PadBottom = 1, 1, 1
 		}
 	}
 	return layout.Col{NodeBase: base, Children: append(above, s.commitButtons(g))}
