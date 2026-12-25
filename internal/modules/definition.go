@@ -319,10 +319,11 @@ func (r *Resolver) declaredEvent(file, name string) (Place, bool) {
 // EventPlaces are where a component's event is written: declared, and used:
 // sent, or listened to in a template. Unsure are listeners to an event of
 // that name on a component whose file is not known. Name is the event in one
-// spelling (symbols.SameEvent).
+// spelling (symbols.SameEvent). Of an update:x event, Models are the names in
+// v-model:x on the component.
 type EventPlaces struct {
-	Name                   string
-	Declared, Used, Unsure []Place
+	Name                           string
+	Declared, Used, Unsure, Models []Place
 }
 
 // EventUsages are the places of the component's event at pos in file, its
@@ -348,23 +349,30 @@ func (r *Resolver) EventUsages(file string, pos buffer.Pos, files []string) (out
 	if len(out.Declared)+len(out.Used) == 0 {
 		return EventPlaces{}, false // a DOM event the component passes on
 	}
+	model, isModel := strings.CutPrefix(name, updates)
 	for _, f := range files {
 		if r.Stop != nil && r.Stop() {
 			return EventPlaces{}, false
 		}
 		text, ok := r.text(f)
 		if low := strings.ToLower(text); !ok || !strings.Contains(low, "@"+name) && !strings.Contains(low, "@"+strings.ReplaceAll(name, "-", "")) &&
-			!strings.Contains(low, "v-on:") {
+			!strings.Contains(low, "v-on:") && (!isModel || !strings.Contains(low, "v-model:")) {
 			continue
 		}
 		for _, t := range r.module(f).allTags() {
 			for _, a := range t.Attributes {
-				if n, ok := symbols.EventName(a.Name); !ok || n != name {
+				into := &out.Used
+				if arg, ok := strings.CutPrefix(a.Name, "v-model:"); ok && isModel {
+					if arg, _, _ = strings.Cut(arg, "."); symbols.SameEvent(arg) != model {
+						continue
+					}
+					into = &out.Models
+				} else if n, ok := symbols.EventName(a.Name); !ok || n != name {
 					continue
 				}
 				at := Place{File: f, At: buffer.Pos{Line: a.At.Line, Col: a.At.Col + strings.IndexAny(a.Name, "@:") + 1}}
 				if to, ok := r.componentPlace(f, t.Name); ok && to.File == child {
-					out.Used = append(out.Used, at)
+					*into = append(*into, at)
 				} else if !ok && (t.Name == "component" || t.Name != strings.ToLower(t.Name) || strings.Contains(t.Name, "-")) {
 					out.Unsure = append(out.Unsure, at)
 				}
@@ -372,6 +380,50 @@ func (r *Resolver) EventUsages(file string, pos buffer.Pos, files []string) (out
 		}
 	}
 	return out, true
+}
+
+// updates begins the name of the event a v-model listens to.
+const updates = "update:"
+
+// ModelProp is the prop that the update event at pos in file tells the new
+// value of (v-model:x's update:x), where the component declares it. model is
+// false where pos is at no such event; ok is false when the prop is not
+// certain: v-model's own without a name, or props declared elsewhere.
+func (r *Resolver) ModelProp(file string, pos buffer.Pos) (prop Place, model, ok bool) {
+	child, name, found := r.event(file, pos)
+	name, model = strings.CutPrefix(name, updates)
+	if !found || !model {
+		return Place{}, false, false
+	}
+	for _, p := range r.events(child).Props {
+		if symbols.SameEvent(p.Name) == name {
+			if ok {
+				return Place{}, true, false // declared twice
+			}
+			prop, ok = Place{File: child, At: p.At}, true
+		}
+	}
+	return prop, true, ok
+}
+
+// UpdateOf is a place of the update event of the prop that p, a component's,
+// declares; ok is false when p is no prop or it has none.
+func (r *Resolver) UpdateOf(p Place) (Place, bool) {
+	if !component(p.File) {
+		return Place{}, false
+	}
+	e := r.events(p.File)
+	i := slices.IndexFunc(e.Props, func(n symbols.Named) bool { return n.At == p.At })
+	if i < 0 {
+		return Place{}, false
+	}
+	name := updates + symbols.SameEvent(e.Props[i].Name)
+	for _, n := range slices.Concat(e.Declared, e.Sent) {
+		if symbols.SameEvent(n.Name) == name {
+			return Place{File: p.File, At: n.At}, true
+		}
+	}
+	return Place{}, false
 }
 
 // compiled ends a package's file that only declares its types.

@@ -22,7 +22,7 @@ import (
 // servers/ (npm install @vue/language-server typescript-language-server
 // typescript@6). Nothing in it is changed: the project is copied.
 func TestVueRealServers(t *testing.T) {
-	d, root := realShop(t)
+	d, root := realShop(t, nil)
 	s := d.State()
 	s.settings.cfg.Keymap.Preset = "intellij"
 	s.resolveKeys()
@@ -184,8 +184,9 @@ func TestVueRealServers(t *testing.T) {
 	}
 }
 
-// realShop is a copy of PENNE_VUE_TRY's project, open with its servers.
-func realShop(t *testing.T) (*flatest.Driver[State], string) {
+// realShop is a copy of PENNE_VUE_TRY's project, files written over it, open
+// with its servers.
+func realShop(t *testing.T, files map[string]string) (*flatest.Driver[State], string) {
 	t.Helper()
 	try := os.Getenv("PENNE_VUE_TRY")
 	if try == "" {
@@ -211,6 +212,11 @@ func realShop(t *testing.T) (*flatest.Driver[State], string) {
 	if err := os.Symlink(filepath.Join(shop, "node_modules"), filepath.Join(root, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return launch(t, root, func(d *deps) {
 		d.lspServer, d.lspFactory = builtinLanguageServer, lsp.StartProcess
 		d.lspFind = func(name string) (string, bool) {
@@ -226,17 +232,13 @@ func realShop(t *testing.T) (*flatest.Driver[State], string) {
 
 // The names a component lacks are made by what the real servers say of them.
 func TestVueRealMissingNames(t *testing.T) {
-	d, root := realShop(t)
-	path := filepath.Join(root, "src/App.vue")
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Join(os.Getenv("PENNE_VUE_TRY"), "shop/src/App.vue"))
 	if err != nil {
-		t.Fatal(err)
+		t.Skip("PENNE_VUE_TRY is not set")
 	}
 	text := strings.Replace(string(data), "@pick=\"onPick\"", "@pick=\"onChosen\" @click=\"clicked('a', $event)\" :totally", 1)
 	text = strings.Replace(text, "const wrong", "gone(cart, 1)\nconst wrong", 1)
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	d, _ := realShop(t, map[string]string{"src/App.vue": text})
 	openAll(t, d, "src/App.vue")
 	s := d.State()
 	f := s.currentFile()
@@ -263,4 +265,63 @@ func TestVueRealMissingNames(t *testing.T) {
 		waitFor(t, d, "no problem with "+name, func(*State) bool { return !slices.ContainsFunc(f.diagnostics.items, said) })
 	}
 	t.Log("\n" + f.doc.Text().String())
+}
+
+// A model's prop, its update event and every v-model of it are renamed
+// together by what the real servers answer, from the event and the prop.
+func TestVueRealModelRename(t *testing.T) {
+	files := map[string]string{
+		"src/App.vue":   "<script setup lang=\"ts\">\nimport { ref } from 'vue'\nimport Panel from './Panel.vue'\nimport Sheet from './Sheet.vue'\nconst a = ref(false)\n</script>\n\n<template>\n  <Panel v-model:is-open=\"a\" />\n  <Panel :isOpen=\"a\" @update:isOpen=\"a = $event\" />\n  <Sheet v-model:isOpen=\"a\" />\n  <Sheet :is-open=\"a\" @update:is-open=\"a = $event\" />\n</template>\n",
+		"src/Panel.vue": "<script setup lang=\"ts\">\nconst props = defineProps<{ isOpen: boolean }>()\nconst emit = defineEmits<{ 'update:isOpen': [value: boolean] }>()\nfunction close() {\n  if (props.isOpen) emit('update:isOpen', false)\n}\n</script>\n\n<template>\n  <p v-if=\"isOpen\" @click=\"close\" />\n</template>\n",
+		"src/Sheet.vue": "<script setup lang=\"ts\">\nconst visible = defineModel<boolean>('isOpen')\n</script>\n\n<template>\n  <p v-if=\"visible\">{{ isOpen }}</p>\n</template>\n",
+	}
+	for _, c := range []struct{ path, mark, component string }{
+		{"src/Panel.vue", "emit('upd|ate:isOpen'", "Panel"},
+		{"src/Panel.vue", "{ isO|pen: boolean", "Panel"},
+		{"src/App.vue", "@update:is|Open", "Panel"},
+		{"src/Sheet.vue", "('is|Open')", "Sheet"},
+		{"src/App.vue", "@update:is-|open", "Sheet"},
+	} {
+		t.Run(c.mark, func(t *testing.T) {
+			d, root := realShop(t, files)
+			s := d.State()
+			openAll(t, d, c.path)
+			waitServed(t, d)
+			waitFor(t, d, "the servers", func(s *State) bool { return s.currentFile().diagnostics.answered })
+			markCaret(t, d, c.mark)
+			d.Send(shift(flatte.KeyF6))
+			d.Settle()
+			if got := s.prompt.query.Value; got != "isOpen" && got != "is-open" {
+				t.Fatalf("asks for a new name of %q", got)
+			}
+			typeText(d, "beShown")
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && s.renamePreview.open || s.notice != "" })
+			if s.renamePreview == nil {
+				t.Fatalf("no preview: %q", s.notice)
+			}
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the rename", func(s *State) bool { return s.renamePreview == nil && s.shared().changing() == "" })
+			for path, text := range files {
+				want := text
+				renamed := func(s string) string {
+					return strings.NewReplacer("isOpen", "beShown", "is-open", "be-shown").Replace(s)
+				}
+				if strings.Contains(path, c.component) {
+					want = renamed(text)
+				} else if path == "src/App.vue" {
+					lines := strings.Split(text, "\n")
+					for i, l := range lines {
+						if strings.Contains(l, "<"+c.component) {
+							lines[i] = renamed(l)
+						}
+					}
+					want = strings.Join(lines, "\n")
+				}
+				if got := readFile(t, root, path); got != want {
+					t.Errorf("%s:\n%s", path, got)
+				}
+			}
+		})
+	}
 }

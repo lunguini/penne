@@ -23,6 +23,8 @@ type Named struct {
 type Events struct {
 	Declared, Sent []Named
 	Takes          map[string][]Param
+	// Props are the component's own, those of its models among them.
+	Props []Named
 }
 
 // take keeps what the event name gives its listener.
@@ -68,9 +70,14 @@ func (e *Events) read(s *steps, n *gotreesitter.Node, sent *Events) {
 	switch n.Type(s.lang) {
 	case "call_expression":
 		e.call(s, n, sent)
-	case "pair": // the options API's emits: […], in the component's own object
-		if key, value := n.ChildByFieldName("key", s.lang), n.ChildByFieldName("value", s.lang); key != nil && value != nil && s.text(key) == "emits" && s.options(n.Parent()) {
-			e.names(s, value)
+	case "pair": // the options API's emits: […] and props: […], in the component's own object
+		if key, value := n.ChildByFieldName("key", s.lang), n.ChildByFieldName("value", s.lang); key != nil && value != nil && s.options(n.Parent()) {
+			switch s.text(key) {
+			case "emits":
+				e.names(s, value)
+			case "props":
+				e.props(func(of *Events) { of.names(s, value) })
+			}
 		}
 	}
 	for i := range n.NamedChildCount() {
@@ -107,16 +114,14 @@ func (e *Events) call(s *steps, n *gotreesitter.Node, sent *Events) {
 	name := s.text(f)
 	switch name[strings.LastIndexByte(name, '.')+1:] {
 	case "defineEmits":
-		if first != nil {
-			e.names(s, first)
-		}
-		if types := n.ChildByFieldName("type_arguments", s.lang); types != nil && types.NamedChildCount() > 0 {
-			e.types(s, types.NamedChild(0), 0)
-		}
+		e.listed(s, n, first)
+	case "defineProps":
+		e.props(func(of *Events) { of.listed(s, n, first) })
 	case "defineModel":
 		model := Named{Name: "modelValue", At: s.nodeSpan(f).From}
 		if given, ok := s.literal(first); ok {
 			model = given
+			e.Props = append(e.Props, given)
 		}
 		model.Name = "update:" + model.Name
 		e.Declared = append(e.Declared, model)
@@ -129,6 +134,24 @@ func (e *Events) call(s *steps, n *gotreesitter.Node, sent *Events) {
 			sent.take(name.Name, s.arguments(args, 1))
 		}
 	}
+}
+
+// listed keeps the names n, a macro's call, is given: by its argument first,
+// or its type.
+func (e *Events) listed(s *steps, n, first *gotreesitter.Node) {
+	if first != nil {
+		e.names(s, first)
+	}
+	if types := n.ChildByFieldName("type_arguments", s.lang); types != nil && types.NamedChildCount() > 0 {
+		e.types(s, types.NamedChild(0), 0)
+	}
+}
+
+// props keeps as props what read finds: they are listed as events are.
+func (e *Events) props(read func(*Events)) {
+	var of Events
+	read(&of)
+	e.Props = append(e.Props, of.Declared...)
 }
 
 // literal is the text of n, a string.
