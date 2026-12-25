@@ -91,6 +91,11 @@ type Highlight struct {
 // Highlights asks where in its document the name at q.At is used.
 func (s *Service) Highlights(ctx context.Context, q PositionQuery) ([]Highlight, error) {
 	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.Highlights }, func(h Highlight) Range { return h.Range }, func(ctx context.Context, c *client) ([]Highlight, error) {
+		if c.typescript {
+			if out, err := c.tsHighlights(ctx, q); err == nil {
+				return out, nil
+			}
+		}
 		found, err := callCopied[[]protocol.DocumentHighlight](ctx, c, protocol.MethodTextDocumentDocumentHighlight, &protocol.DocumentHighlightParams{TextDocumentPositionParams: c.position(q)})
 		out := make([]Highlight, len(found))
 		for i, h := range found {

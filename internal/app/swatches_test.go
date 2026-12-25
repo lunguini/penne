@@ -45,7 +45,7 @@ func styleServer() *lsptest.Server {
 
 func styleFile(t *testing.T, fake *lsptest.Server, trueColor bool) (*flatest.Driver[State], *paneFileView) {
 	t.Helper()
-	d := launch(t, restoreRoot(t, map[string]string{"a.css": styled}), withLanguageServer(fake, "css"), func(d *deps) { d.trueColor = trueColor })
+	d := launch(t, restoreRoot(t, map[string]string{"a.css": styled}), withLanguageServer(fake, "css"), func(d *deps) { d.trueColor = func() bool { return trueColor } })
 	openAll(t, d, "a.css")
 	waitFor(t, d, "the server", func(s *State) bool { return s.offersFor(s.currentFile().openFile).Colors })
 	return d, d.State().currentFile()
@@ -119,7 +119,7 @@ func TestNoSwatches(t *testing.T) {
 	d.Send(key(flatte.KeyDown))
 	d.Advance(extrasDelay + 1)
 	d.Settle()
-	d.State().deps.trueColor, d.State().settings.cfg.Editor.NoSwatches = true, true
+	d.State().deps.trueColor, d.State().settings.cfg.Editor.NoSwatches = func() bool { return true }, true
 	d.Send(key(flatte.KeyDown))
 	d.Advance(extrasDelay + 1)
 	d.Settle()

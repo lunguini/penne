@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -56,6 +57,7 @@ type client struct {
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
 	features                              // workspace symbols, hierarchies, inlay hints (features.go)
 	pulls                                 // diagnostics given when asked (pull.go)
+	typescript                   bool     // it passes requests on to a tsserver (tsserver.go)
 	offers                       Offers   // the rest (offers.go)
 
 	onDiagnostics func(Diagnostics)
@@ -187,6 +189,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	c.readFeatures(cs)
 	c.readPulls(cs)
 	c.offers = offersOf(cs)
+	c.typescript = slices.Contains(cs.ExecuteCommandProvider.Commands, commandTSServerRequest)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 		c.resolvesCompletion = p.ResolveProvider != nil && *p.ResolveProvider

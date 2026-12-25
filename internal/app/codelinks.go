@@ -75,7 +75,10 @@ func (s *State) extrasWanted() []extrasWant {
 		}
 		f := v.file.openFile
 		svc := s.servingService(f)
-		if seen[f] || f.lspVersion == 0 || f.extras.asked == f.lspVersion || !svc.offers().Links && !(svc.offers().Colors && s.swatches()) {
+		if seen[f] || f.lspVersion == 0 || f.extras.asked == f.lspVersion {
+			continue
+		}
+		if o := svc.offers(); !o.Links && (!o.Colors || !s.swatches()) {
 			continue
 		}
 		seen[f] = true

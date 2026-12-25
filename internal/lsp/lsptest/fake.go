@@ -63,6 +63,8 @@ type Server struct {
 	CodeActions    func(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error)
 	Resolve        func(ctx context.Context, action *protocol.CodeAction) (*protocol.CodeAction, error)
 	ExecuteCommand func(ctx context.Context, params *protocol.ExecuteCommandParams, client protocol.Client) (protocol.LSPAny, error)
+	// Commands are more commands it runs than its own lsptest.fix.
+	Commands []string
 	// Defines and ReferencesEnabled are whether the server advertises those
 	// requests (default true). The callbacks answer them when set.
 	Defines           bool
@@ -296,7 +298,7 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 			},
 			CompletionProvider:         completion,
 			CodeActionProvider:         actions,
-			ExecuteCommandProvider:     protocol.ExecuteCommandOptions{Commands: []string{"lsptest.fix"}},
+			ExecuteCommandProvider:     protocol.ExecuteCommandOptions{Commands: append([]string{"lsptest.fix"}, h.s.Commands...)},
 			DefinitionProvider:         protocol.Boolean(h.s.Defines),
 			RenameProvider:             protocol.Boolean(h.s.Renames),
 			ImplementationProvider:     protocol.Boolean(h.s.Implements),

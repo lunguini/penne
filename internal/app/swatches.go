@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/charmbracelet/colorprofile"
 
@@ -30,13 +31,14 @@ const swatchMark, swatchRing = "■", "□"
 
 // swatches reports whether they show here.
 func (s *State) swatches() bool {
-	return !s.settings.cfg.Editor.NoSwatches && (s.inWindow() || s.deps.trueColor)
+	return !s.settings.cfg.Editor.NoSwatches && (s.inWindow() || s.deps.trueColor())
 }
 
-// terminalTrueColor reports a terminal that shows any color.
-func terminalTrueColor() bool {
+// terminalTrueColor reports a terminal that shows any color. It is found out
+// once: under tmux that asks tmux.
+var terminalTrueColor = sync.OnceValue(func() bool {
 	return colorprofile.Detect(os.Stdout, os.Environ()) == colorprofile.TrueColor
-}
+})
 
 // swatchLines are colors as hints on the lines of text.
 func swatchLines(colors []lsp.Color, text buffer.Text) map[int]inlayLine {

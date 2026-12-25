@@ -84,7 +84,7 @@ type deps struct {
 	now                func() time.Time                         // the time a modifier was tapped (tests: a fake clock)
 	findProgram        func(string) bool                        // a program is on PATH (the welcome's agents)
 	welcome            bool                                     // a first launch shows the welcome (tests: off)
-	trueColor          bool                                     // the terminal shows any color (a window always does)
+	trueColor          func() bool                              // the terminal shows any color (a window always does)
 	formatBudget       time.Duration                            // how long a save waits for Format on save
 }
 
@@ -130,7 +130,7 @@ func defaultDeps() deps {
 		installedFonts:     window.FontFamilies,
 		fetchMarkdownImage: readRemoteMarkdownImage,
 		openURL:            defaultURLOpener(),
-		trueColor:          terminalTrueColor(),
+		trueColor:          terminalTrueColor,
 		lint:               lint.Exec,
 		revealPath:         defaultRevealer(),
 		reportOSInfo:       operatingSystemInfo,

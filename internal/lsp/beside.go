@@ -258,6 +258,11 @@ func (s *Service) tsserver(ctx context.Context, request []json.RawMessage) (json
 	if err != nil {
 		return nil, err
 	}
+	return c.tsserver(ctx, request)
+}
+
+// tsserver puts a request to the tsserver behind c.
+func (c *client) tsserver(ctx context.Context, request []json.RawMessage) (json.RawMessage, error) {
 	arguments := make([]protocol.LSPAny, len(request))
 	for i, r := range request { // copied: before Go 1.27 the two are types of their own
 		arguments[i] = append(arguments[i], r...)
