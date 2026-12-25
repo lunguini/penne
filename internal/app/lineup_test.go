@@ -74,7 +74,7 @@ func TestPagesStartTheirTextAtOneEdge(t *testing.T) {
 	}
 	d.Send(flatte.MenuEvent{ID: mShowWelcome})
 	d.Settle()
-	line("welcome", windowScene(s), "Which keys", "Welcome to", "Open a project", "Start", "Recent workspaces", "Set up")
+	line("welcome", windowScene(s), "Which keys", "Welcome to", "Open a project", "Start", "Recent workspaces", "None yet", "Set up")
 }
 
 // The outline's marks stand in a column of their own, and say a

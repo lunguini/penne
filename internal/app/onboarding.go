@@ -263,7 +263,7 @@ func (s *State) startSection(more ...layout.Node) layout.Node {
 func (s *State) recentSection(n int) layout.Node {
 	rows := s.recentRowsUpTo(n)
 	if len(rows) == 0 {
-		rows = []layout.Node{layout.Label{Text: "None yet: a folder you open shows here next time.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true}}
+		rows = []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "None yet: a folder you open shows here next time.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true}}
 	}
 	return stepIn(kit.Section{Title: "Recent workspaces", Children: rows}.Layout())
 }
