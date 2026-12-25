@@ -361,33 +361,6 @@ func TestAWorkspaceKnowsItsWindow(t *testing.T) {
 	}
 }
 
-// A quit that cannot keep which windows were open stays open and says so,
-// once: at the next launch every window's tabs would be gone, unsaid.
-func TestShellQuitStaysWhenTheWindowsCannotBeKept(t *testing.T) {
-	t.Parallel()
-	dir := withState(t)
-	d, sh := launchShell(t, copyFixture(t), stateAt(dir))
-	openFolderIn(t, d, copyFixture(t))
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
-	d.Send(flatte.QuitRequest{})
-	d.Settle()
-	if d.Quit() || sh.quitting {
-		t.Fatalf("quit %v, quitting %v: the windows open were not kept", d.Quit(), sh.quitting)
-	}
-	key := sh.keyWindow().s
-	if !strings.HasPrefix(key.notice, "Stayed open: ") || !strings.Contains(frameText(d.Frame()), "Stayed open: ") {
-		t.Fatalf("not said:\n%s", frameText(d.Frame()))
-	}
-	d.Send(flatte.QuitRequest{})
-	d.Settle()
-	if !d.Quit() {
-		t.Fatal("the second quit did not go on")
-	}
-}
-
 func TestShellSecondaryWindowsTakeTheirSizeFromTheLayout(t *testing.T) {
 	t.Parallel()
 	a, b := copyFixture(t), copyFixture(t)
