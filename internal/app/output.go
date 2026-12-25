@@ -38,10 +38,11 @@ const (
 
 // outputPage is the output's tab.
 type outputPage struct {
-	lines []string    // tabs expanded
-	top   string      // the repository's: what relative places are from
-	pos   int         // the first line shown
-	list  flatui.List // the line ↩ opens the first place of
+	lines  []string        // tabs expanded
+	places [][]term.Placed // what each line names, found once: lines do not change after
+	top    string          // the repository's: what relative places are from
+	pos    int             // the first line shown
+	list   flatui.List     // the line ↩ opens the first place of
 }
 
 // commitFailed keeps what a failed commit printed, and shows it in the tab
@@ -59,15 +60,16 @@ func (s *State) commitFailed(top, output string) {
 	}
 }
 
-// newOutputPage starts on the first line that names a place.
+// newOutputPage finds what each line names, and starts on the first line
+// that names a place.
 func newOutputPage(lines []string, top string) *outputPage {
-	p := &outputPage{lines: lines, top: top}
+	p := &outputPage{lines: lines, top: top, places: make([][]term.Placed, len(lines))}
 	p.list.SetCount(len(lines))
 	for i, line := range lines {
-		if len(term.PlacesIn(line)) > 0 {
-			p.list.Select(i)
-			break
-		}
+		p.places[i] = term.PlacesIn(line)
+	}
+	if i := slices.IndexFunc(p.places, func(places []term.Placed) bool { return len(places) > 0 }); i >= 0 {
+		p.list.Select(i)
 	}
 	return p
 }
@@ -182,10 +184,14 @@ func (s *State) outputPageAt(v paneView, p *outputPage) layout.Node {
 		}
 		var runs []layout.Run
 		done := 0
-		for n, place := range term.PlacesIn(string(text)) {
+		for n, place := range p.places[i] {
+			if place.From >= len(text) {
+				break // past what the line shows
+			}
+			to := min(place.To, len(text))
 			runs = append(runs, layout.Run{Text: string(text[done:place.From]), Style: style},
-				layout.Run{Text: string(text[place.From:place.To]), Style: link, ID: v.id(outputLinkPrefix) + strconv.Itoa(i) + ":" + strconv.Itoa(n)})
-			done = place.To
+				layout.Run{Text: string(text[place.From:to]), Style: link, ID: v.id(outputLinkPrefix) + strconv.Itoa(i) + ":" + strconv.Itoa(n)})
+			done = to
 		}
 		rest := string(text[done:])
 		if len(text) == 0 {
@@ -249,7 +255,7 @@ func (s *State) openOutputPlace(p *outputPage, i, n int, fx flatte.Effects[State
 	if i < 0 || i >= len(p.lines) {
 		return
 	}
-	places := term.PlacesIn(p.lines[i])
+	places := p.places[i]
 	if n < 0 || n >= len(places) {
 		return
 	}
