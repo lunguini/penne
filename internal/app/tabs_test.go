@@ -146,15 +146,62 @@ func TestCloseTabMenuInTheTerminalClosesIt(t *testing.T) {
 	}
 }
 
-func TestSameNameTabsShowTheirFolder(t *testing.T) {
+// Files with one name are told apart by the nearest folder that differs, at
+// the name's start, where a narrow tab is cut last.
+func TestSameNamesSayTheFolderThatDiffers(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ paths, want string }{
+		{"a/main.go b/main.go x.go", "a/main.go b/main.go x.go"},
+		{"v/login/index.vue v/register/index.vue v/login/code.vue", "login/index.vue register/index.vue code.vue"},
+		{"api/src/index.ts web/src/index.ts", "api/…/index.ts web/…/index.ts"},
+		{"index.ts src/index.ts", "index.ts src/index.ts"},
+		{"src/index.ts web/src/index.ts", "src/index.ts web/…/index.ts"},
+		{"x/a/i.go x/b/i.go y/a/i.go", "x/a/i.go b/i.go y/…/i.go"},
+		{"x/a/i.go x/b/i.go y/a/i.go y/b/i.go", "x/a/i.go x/b/i.go y/a/i.go y/b/i.go"},
+		{"/lib/a/x.go /lib/b/x.go", "a/x.go b/x.go"},
+	} {
+		if got := strings.Join(distinctNames(strings.Fields(tc.paths)), " "); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.paths, got, tc.want)
+		}
+	}
+}
+
+// Every pane's tabs count, and a page is told apart by its file.
+func TestTabsWithOneNameSayTheirFolder(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.setActiveTabs([]paneTab{{path: "a/main.go"}, {path: "b/main.go"}, {path: "x.go"}})
-	if got := s.tabName("a/main.go"); got != "main.go · a" {
-		t.Fatalf("tabName = %q", got)
+	s.setActiveTabs([]paneTab{{path: "v/login/index.vue"}, {path: "x.go"}, {path: diffTab(diffKey("v/home/index.vue", stagedRev))}})
+	s.panes = append(s.panes, paneState{viewID: 99, tabs: []paneTab{{path: "v/register/index.vue"}}})
+	for path, want := range map[string]string{
+		"v/login/index.vue": "login/index.vue", "v/register/index.vue": "register/index.vue", "x.go": "x.go",
+		diffTab(diffKey("v/home/index.vue", stagedRev)): "home/index.vue (staged)", historyPrefix + "v/about/index.vue": "History · about/index.vue",
+	} {
+		if got := s.tabName(path); got != want {
+			t.Errorf("%s is %q, want %q", path, got, want)
+		}
 	}
-	if got := s.tabName("x.go"); got != "x.go" {
-		t.Fatalf("tabName = %q", got)
+}
+
+// A tab too narrow for its name keeps the folder that differs.
+func TestNarrowTabsKeepTheFolderThatDiffers(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{}
+	var paths []string
+	for _, dir := range []string{"login", "register", "home", "about", "user", "role"} {
+		files["src/"+dir+"/index.vue"] = "x\n"
+		paths = append(paths, "src/"+dir+"/index.vue")
+	}
+	d, fx := launchFx(t, restoreRoot(t, files))
+	d.Resize(190, 30)
+	for _, p := range paths {
+		d.State().openTab(p, true, fx)
+	}
+	d.Settle()
+	strip := strings.Split(frameText(d.Frame()), "\n")[1]
+	for _, dir := range []string{"login/", "register/", "home/", "about/", "user/", "role/"} {
+		if !strings.Contains(strip, dir) {
+			t.Errorf("no %s in %q", dir, strip)
+		}
 	}
 }
 

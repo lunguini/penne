@@ -293,7 +293,7 @@ func (s *State) pagePlaceLabel(p place) string {
 		return ""
 	}
 	path, _ := splitDiffKey(key)
-	line, what := p.line, strings.TrimPrefix(s.tabName(p.path), baseName(path))
+	line, what := p.line, strings.TrimPrefix(s.tabNameAt(p.path, nil), baseName(path))
 	if p.left {
 		line = p.old
 	}

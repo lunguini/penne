@@ -104,7 +104,7 @@ func ghostBox(x, y float64, r layout.Rect, pal *theme.Palette, face layout.Node)
 func (s *State) dragGhostFace() layout.Node {
 	tabs := s.activeTabs()
 	tab := tabs[s.tabDrag.at]
-	label, italic := s.tabFace(tab, tabs)
+	label, italic := s.tabFace(tab, s.allTabs())
 	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		kit.Icon(s.tabIcon(tab), layout.ColorSecondary), // sized, as the strip's: a bare Icon gave way to the label
 		layout.Label{Text: label, Style: layout.TextStyle{Italic: italic}, Truncate: true},

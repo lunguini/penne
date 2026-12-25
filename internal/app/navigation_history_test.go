@@ -89,6 +89,23 @@ func TestRecentFilesSwitchesToTheFileBefore(t *testing.T) {
 	}
 }
 
+// Files with one name are told apart in Recent Files as on their tabs.
+func TestRecentFilesTellsOneNameApart(t *testing.T) {
+	t.Parallel()
+	d, fx := launchFx(t, restoreRoot(t, map[string]string{"src/login/index.vue": "a\n", "src/register/index.vue": "b\n", "x.go": "c\n"}))
+	for _, p := range []string{"src/login/index.vue", "src/register/index.vue", "x.go"} {
+		d.State().openTab(p, true, fx)
+		d.Settle()
+	}
+	d.Send(flatte.MenuEvent{ID: mRecentFiles})
+	d.Settle()
+	for _, want := range []string{"login/index.vue  src ", "register/index.vue  src ", " x.go "} {
+		if frame := frameText(d.Frame()); !strings.Contains(frame, want) {
+			t.Errorf("no %q in\n%s", want, frame)
+		}
+	}
+}
+
 // ⇧⌘E lists where the caret was: a place in the history is that many
 // steps back or forward, and the history stays one line through them.
 func TestRecentLocationsStepThroughTheHistory(t *testing.T) {

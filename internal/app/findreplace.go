@@ -162,11 +162,11 @@ func (s *State) confirmReplaceAll(sr *searchState, fx flatte.Effects[State]) {
 	open, unsaved := s.openByDisk(fx), []string(nil)
 	for _, p := range picks {
 		if f := open[filepath.Clean(sr.rows[p.file].disk)].file; f.ready() && f.doc.Dirty() {
-			unsaved = append(unsaved, baseName(f.path))
+			unsaved = append(unsaved, f.path)
 		}
 	}
 	if n := len(unsaved); n > 0 {
-		msg += " " + sentenceList(unsaved, 3) + pluralWord(n, " has", " have") + " unsaved edits and will not be saved."
+		msg += " " + sentenceList(distinctNames(unsaved), 3) + pluralWord(n, " has", " have") + " unsaved edits and will not be saved."
 	}
 	if sr.done.truncated {
 		msg += " Only the listed results are replaced."
