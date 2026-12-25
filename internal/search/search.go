@@ -26,12 +26,11 @@ import (
 // log, a dump), and counted as skipped.
 const MaxFileBytes = 4 << 20
 
-// maxPreview is how many bytes of a line a hit shows around its match,
-// and previewLead how many of them come before it: a list row is narrow,
-// so the match stays near its start.
+// maxPreview is how many bytes of a line a hit's preview has from its
+// match on, and wordCut how far a cut before it moves to a word's start.
 const (
-	maxPreview  = 160
-	previewLead = 8
+	maxPreview = 240
+	wordCut    = 8
 )
 
 // batchEvery is how often a running search reports what it found.
@@ -59,22 +58,20 @@ type Query struct {
 	Context          int // lines kept before and after each hit's (Hit.Before, Hit.After), for a preview
 }
 
-// Hit is one match (its line, 0-based, and bytes in that line), the
+// Hit is one match (its line, 0-based, and bytes in that line) and the
 // line's text (a replacement expands the match's groups from it:
-// editor.Searcher.ReplacementIn), and the line's preview, trimmed, with the
-// match's bytes in it.
+// editor.Searcher.ReplacementIn).
 type Hit struct {
 	Match         editor.Match
 	Text          string
-	Preview       string
-	PFrom, PTo    int
 	Before, After []string // up to Query.Context lines around Text
 }
 
-// HitIn is the hit m, on one line, whose text is line.
-func HitIn(line string, m editor.Match) Hit {
-	p, a, z := preview(line, m.From.Col, m.To.Col)
-	return Hit{Match: m, Text: line, Preview: p, PFrom: a, PTo: z}
+// Preview is the hit's line for a row of a list, trimmed, with at most
+// about lead bytes before the match (cut at a word's start) and a bounded
+// length after it, "…" where it is cut; and the match's bytes in it.
+func (h Hit) Preview(lead int) (text string, from, to int) {
+	return preview(h.Text, h.Match.From.Col, h.Match.To.Col, lead)
 }
 
 // Result is a file's hits, in order, and, for a file read from disk, its
@@ -144,7 +141,7 @@ func Run(ctx context.Context, files []File, q Query, limit int, emit func(Batch)
 			r := Result{File: f, Hits: make([]Hit, len(ms)), Stamp: stamp}
 			for i, m := range ms {
 				line := text.Line(m.From.Line)
-				r.Hits[i] = HitIn(line, m)
+				r.Hits[i] = Hit{Match: m, Text: line}
 				if q.Context > 0 {
 					l := m.From.Line
 					r.Hits[i].Before = text.LinesRange(nil, l-q.Context, l)
@@ -198,18 +195,18 @@ func read(f File) (buffer.Text, workspace.FileStamp, bool) {
 	return buffer.New(parsed.Lines), workspace.StampOf(fi), true
 }
 
-// preview is line with its leading space trimmed and cut to about
-// previewLead bytes before [from, to) (at a word's start: cutStart) and
-// maxPreview in all ("…" where it was cut), and where the match is in it.
-func preview(line string, from, to int) (string, int, int) {
+// preview is line with its leading space trimmed and cut to about lead
+// bytes before [from, to) (at a word's start: cutStart) and maxPreview from
+// there on ("…" where it was cut), and where the match is in it.
+func preview(line string, from, to, lead int) (string, int, int) {
 	start := len(line) - len(strings.TrimLeft(line, " \t"))
 	start = min(start, from)
-	if from-start > previewLead {
-		start = max(cutStart(line, runeStart(line, from-previewLead), from), start)
+	if from-start > lead {
+		start = max(cutStart(line, runeStart(line, from-lead), from), start)
 	}
 	end := len(line)
-	if end-start > maxPreview {
-		end = runeStart(line, start+maxPreview)
+	if end-from > maxPreview {
+		end = runeStart(line, from+maxPreview)
 	}
 	p := line[start:end]
 	shift := start
@@ -230,7 +227,7 @@ func cutStart(line string, cut, from int) int {
 	for back > 0 && wordByte(line[back-1]) && wordByte(line[back]) {
 		back--
 	}
-	if back < cut && cut-back <= previewLead {
+	if back < cut && cut-back <= wordCut {
 		return back
 	}
 	at := cut

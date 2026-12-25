@@ -259,7 +259,7 @@ func init() {
 			field: func(s *State) (string, *flatui.TextField) { return idQuickOpenQuery, &s.quick.query },
 			key:   every((*State).quickKey),
 			mouse: (*State).quickMouse,
-			view: anchored(idQuickAnchor, pickerWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node {
+			view: anchored(idQuickAnchor, launcherWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node {
 				return s.quickPanel(w, g)
 			}),
 		},
@@ -285,8 +285,8 @@ func init() {
 			close: (*State).closeNavigation,
 			key:   every(func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) { s.navigationKey(k, fx) }),
 			mouse: (*State).navigationMouse,
-			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, _ *theme.Palette) []layout.Node {
-				return append(kids, s.navigationView(ctx.Width, g)...)
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+				return append(kids, s.navigationView(ctx.Width, g, pal)...)
 			},
 		},
 		{

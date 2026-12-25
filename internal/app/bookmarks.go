@@ -117,7 +117,7 @@ func (s *State) openBookmarkPicker() {
 	}
 	s.openNavigationPopup(navigationBookmarkKeys, cur, targets, len(targets), false)
 	s.navigation.cursor = cursor
-	s.navigation.reveal(cursor, navigationRows)
+	s.navigation.reveal(cursor, s.navigationRows())
 }
 
 func (s *State) bookmarkForKey(key string) (restore.Bookmark, bool) {
@@ -305,5 +305,5 @@ func (s *State) removeBookmarkPopupRow() {
 		n.rows = append(n.rows, navigationRow{target: i})
 	}
 	n.cursor = min(n.cursor, len(n.targets)-1)
-	n.top = min(n.top, max(0, len(n.rows)-navigationRows))
+	n.top = min(n.top, max(0, len(n.rows)-s.navigationRows()))
 }

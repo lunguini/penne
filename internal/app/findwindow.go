@@ -820,7 +820,10 @@ func (s *State) findWinRow(i int, g bool) layout.Node {
 	sr := &fw.search
 	r := s.searchRow(sr, i, true, g)
 	r.Menu = true
-	if row := sr.rows[i]; row.kind == searchFile {
+	switch row := sr.rows[i]; row.kind {
+	case searchHit:
+		return hitRowFit(r, row.hit, func(text string, from, to int) []layout.Run { return sr.hitRuns(i, text, from, to) })
+	case searchFile:
 		return fileRowFit(r, row.label, func(dir string) []layout.Run { return sr.fileRuns(i, dir) })
 	}
 	return r.Layout()

@@ -22,9 +22,11 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 const (
@@ -34,7 +36,6 @@ const (
 	idNavigationPanel  = "navigation.panel"
 	idNavigationList   = "navigation.list"
 	idNavigationRow    = "navigation.row:"
-	navigationRows     = 9
 	navigationLimit    = 2000
 	navigationHistory  = 100 // the places Go Back keeps
 	maxLastEdits       = 30  // the edits Last Edit Location steps back through
@@ -61,8 +62,9 @@ type navigationTarget struct {
 	col      int // UTF-8 byte column in the target file
 	text     string
 	bookmark string
-	label    string // what a place that is not a line of a file is called
-	onDisk   bool   // line is one of the file on disk (place.onDisk)
+	label    string        // what a place that is not a line of a file is called
+	onDisk   bool          // line is one of the file on disk (place.onDisk)
+	spans    []syntax.Span // a usage's line's colors, once read (colorUsages)
 }
 
 type navigationRow struct {
@@ -273,8 +275,9 @@ func (s *State) findUsages(fx flatte.Effects[State]) {
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.References(ctx, lsp.ReferenceQuery{PositionQuery: q, IncludeDeclaration: true})
 		},
-		show: func(s *State, at buffer.Pos, r navigationResult, _ flatte.Effects[State]) {
+		show: func(s *State, at buffer.Pos, r navigationResult, fx flatte.Effects[State]) {
 			s.showUsages(word, at, r)
+			s.colorUsages(fx)
 		}}, fx)
 }
 
@@ -512,7 +515,22 @@ func (s *State) navigationLabel(path string) string {
 	return s.tildePath(path)
 }
 
-func (s *State) navigationView(frameW int, g bool) []layout.Node {
+// navigationRows is how many rows the list shows: as many as half the
+// frame's height holds, whole.
+func (s *State) navigationRows() int {
+	const least = 3
+	n := len(s.navigation.rows)
+	switch size := s.design().Size; {
+	case s.frameH <= 0:
+		return min(n, 9)
+	case s.line > 0:
+		room := float64(s.frameH)*s.line/2 - 2*size.Control // the head and the insets
+		return min(n, max(least, int(room/size.Row)))
+	}
+	return min(n, max(least, s.frameH/2-3))
+}
+
+func (s *State) navigationView(frameW int, g bool, pal *theme.Palette) []layout.Node {
 	n := s.navigation
 	if n == nil || len(n.rows) == 0 {
 		return nil
@@ -528,14 +546,27 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 		anchor = idNavigationAnchor
 	}
 	var rows []layout.Node
-	for _, row := range n.rows {
+	visible := s.navigationRows()
+	top := min(n.top, len(n.rows)-visible)
+	digits, kinds := 0, codePaletteOf(pal).kinds
+	for _, row := range n.rows[top : top+visible] {
+		if row.target >= 0 {
+			digits = max(digits, len(strconv.Itoa(n.targets[row.target].line+1)))
+		}
+	}
+	for _, row := range n.rows[top : top+visible] {
 		if row.target < 0 {
 			rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: row.group, Style: layout.TextStyle{Role: layout.TextSubtle, Bold: true}, Truncate: true})
 			continue
 		}
-		rows = append(rows, s.navigationRow(n.targets[row.target], navigationRowID(row.target), row.target == n.cursor).Layout())
+		target := n.targets[row.target]
+		r := s.navigationRow(target, navigationRowID(row.target), row.target == n.cursor)
+		if n.kind == navigationReferences {
+			rows = append(rows, s.usageRow(target, digits, r, kinds))
+			continue
+		}
+		rows = append(rows, r.Layout())
 	}
-	visible := min(navigationRows, len(n.rows))
 	name, total := "Definitions", len(n.targets)
 	switch n.kind {
 	case navigationImplementations:
@@ -561,7 +592,7 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: count, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true})
 	}
 	children = append(children,
-		layout.Scroll{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1), H: layout.Fixed(visible)}, OffsetY: n.top, Child: layout.Col{Children: rows}})
+		layout.Col{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1)}, Children: rows})
 	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Header: header, Width: pickerWidth(frameW, g), Children: children}.Layout())
 }
 
@@ -581,8 +612,7 @@ func (s *State) navigationRow(target navigationTarget, id string, selected bool)
 			Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}
 	}
 	if s.navigation.kind == navigationReferences {
-		runs := []layout.Run{{Text: strconv.Itoa(target.line+1) + "  ", Style: subtle}, {Text: target.text, Style: body}}
-		return kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, Plain: true}
+		return kit.ListRow{ID: id, Selected: selected, Active: true, Plain: true} // usageRow has its text
 	}
 	if target.label != "" {
 		return kit.ListRow{ID: id, Title: target.label, Meta: target.text, Selected: selected, Active: true, Plain: true}
@@ -614,9 +644,9 @@ func (s *State) navigationKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 	case flatte.KeyDown:
 		s.moveNavigation(1)
 	case flatte.KeyPageUp:
-		s.moveNavigation(-navigationRows)
+		s.moveNavigation(-s.navigationRows())
 	case flatte.KeyPageDown:
-		s.moveNavigation(navigationRows)
+		s.moveNavigation(s.navigationRows())
 	case flatte.KeyDelete, flatte.KeyBackspace:
 		if n.kind == navigationBookmarks {
 			s.removeBookmarkPopupRow()
@@ -642,7 +672,11 @@ func (s *State) moveNavigation(delta int) {
 		return
 	}
 	n.move(delta, len(n.targets))
-	n.reveal(n.rowFor(n.cursor), min(navigationRows, len(n.rows)))
+	row, visible := n.rowFor(n.cursor), s.navigationRows()
+	if row > 0 && n.rows[row-1].target < 0 { // with the file it is in
+		n.reveal(row-1, visible)
+	}
+	n.reveal(row, visible)
 }
 
 func (n *navigationPopup) rowFor(target int) int {
@@ -659,7 +693,7 @@ func (s *State) navigationMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if n == nil {
 		return
 	}
-	if n.wheel(m, len(n.rows), navigationRows) {
+	if n.wheel(m, len(n.rows), s.navigationRows()) {
 		return
 	}
 	if m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {

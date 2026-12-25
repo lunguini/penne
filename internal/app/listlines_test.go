@@ -18,12 +18,13 @@ import (
 // longList is one of the lists that draw only the rows in view, and how a
 // test gives it n rows.
 type longList struct {
-	view   string
-	fill   func(n int)
-	rowIDs func() []string
-	scroll *glide
-	lines  *listLines
-	tool   string
+	view    string
+	content string
+	fill    func(n int)
+	rowIDs  func() []string
+	scroll  *glide
+	lines   *listLines
+	tool    string
 }
 
 // longLists are s's, by name. s has a Go file of 200 functions open.
@@ -36,7 +37,7 @@ func longLists(s *State) map[string]longList {
 		return out
 	}
 	return map[string]longList{
-		"Outline": {idOutlineView, func(n int) {
+		"Outline": {idOutlineView, idOutlineContent, func(n int) {
 			s.outline.filter.SelectAll()
 			s.outline.filter.InsertText(map[bool]string{true: "F00", false: "F"}[n < 20])
 		}, func() (out []string) {
@@ -45,22 +46,22 @@ func longLists(s *State) map[string]longList {
 			}
 			return out
 		}, &s.outline.scroll, &s.outline.lines, toolOutline},
-		"Find in Files": {idSearchView, func(n int) {
+		"Find in Files": {idSearchView, idSearchContent, func(n int) {
 			s.search.query.SelectAll()
 			s.search.query.InsertText("x")
 			s.search.rows = []searchRow{{kind: searchFile, label: "a.go", path: "a.go", count: n}}
 			for i := range n {
-				s.search.rows = append(s.search.rows, searchRow{kind: searchHit, digits: 3, hit: search.Hit{Match: editor.Match{From: buffer.Pos{Line: i}}, Preview: "x", PTo: 1}})
+				s.search.rows = append(s.search.rows, searchRow{kind: searchHit, digits: 3, hit: search.Hit{Match: editor.Match{From: buffer.Pos{Line: i}, To: buffer.Pos{Line: i, Col: 1}}, Text: "x"}})
 			}
 		}, func() []string { return ids(len(s.search.rows), searchRowPrefix) }, &s.search.scroll, &s.search.lines, toolSearch},
-		"Commit": {idCommitView, func(n int) {
+		"Commit": {idCommitView, idCommitContent, func(n int) {
 			s.commit.noRepo, s.commit.loaded = false, true
 			s.commit.rows = []commitRow{{area: vcs.Unstaged, header: true, count: n}}
 			for i := range n {
 				s.commit.rows = append(s.commit.rows, commitRow{area: vcs.Unstaged, entry: vcs.Entry{Path: fmt.Sprintf("f%d.go", i)}})
 			}
 		}, func() []string { return ids(len(s.commit.rows), commitRowPrefix) }, &s.commit.scroll, &s.commit.lines, toolCommit},
-		"Git Log": {idLogView, func(n int) {
+		"Git Log": {idLogView, idLogContent, func(n int) {
 			l := &s.gitLog
 			l.open, l.loading, l.err, l.more = true, false, nil, false
 			l.commits, l.rows = nil, make([]vcs.GraphRow, n)
@@ -68,7 +69,7 @@ func longLists(s *State) map[string]longList {
 				l.commits = append(l.commits, vcs.LogCommit{CommitInfo: vcs.CommitInfo{Hash: strconv.Itoa(i), Summary: "commit"}})
 			}
 		}, func() []string { return ids(len(s.gitLog.commits), logRowPrefix) }, &s.gitLog.scroll, &s.gitLog.lines, ""},
-		"Git Log's branches": {idLogTreeView, func(n int) {
+		"Git Log's branches": {idLogTreeView, idLogTreeContent, func(n int) {
 			s.gitLog.open = true
 			info := vcs.BranchState{Top: "/r", Branch: "main"}
 			for i := range n {
@@ -164,6 +165,24 @@ func TestLongListsFillTheirView(t *testing.T) {
 				check("lower", 200, 40)
 				check("short, taller", 3, 90)
 				check("long in it", 200, 90)
+
+				// A row revealed from above or below is whole in the view.
+				for _, i := range []int{100, 20, 199} {
+					l.scroll.at = l.lines.reveal(l.scroll.at, i, !window)
+					rects := listFrame(s, window, 220, 90)
+					view, r := rects[l.view], rects[l.rowIDs()[i]]
+					if r.H == 0 || r.Y < view.Y-0.5 || r.Y+r.H > view.Y+view.H+0.5 {
+						t.Fatalf("row %d revealed at %+v in %+v", i, r, view)
+					}
+				}
+
+				// The wheel's end is the last row's.
+				l.scroll.at = s.clampGlide(1e6, l.view, l.content)
+				rects := listFrame(s, window, 220, 90)
+				ids := l.rowIDs()
+				if view, r := rects[l.view], rects[ids[len(ids)-1]]; r.H == 0 || r.Y+r.H > view.Y+view.H+windowMetrics.Line/2 {
+					t.Fatalf("scrolled to the end: the last row %+v, in %+v", r, view)
+				}
 			})
 		}
 	}

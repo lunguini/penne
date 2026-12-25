@@ -401,10 +401,9 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 }
 
 // searchRow is result row i: a folder, a file with its count, or a
-// hit's line with the match accented and its number at the end. While
-// replacing a hit previews its replacement after the struck-out match, an
-// excluded hit or file is greyed, and the picked row offers Replace and
-// Exclude.
+// hit's number (its line's text is hitRuns, as hitRowFit cuts it). While
+// replacing, an excluded hit or file is greyed, and the picked row offers
+// Replace and Exclude.
 func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 	row := sr.rows[i]
 	r := kit.ListRow{ID: s.sid(sr, searchRowPrefix) + strconv.Itoa(i), Selected: i == sr.sel, Active: focused, Plain: true}
@@ -431,7 +430,6 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 		// right-aligned, then the line's text.
 		h := row.hit
 		r.Indent = inFolder + 2
-		match := matchStyle()
 		digits := row.digits
 		if digits == 0 {
 			digits = sr.lastLineDigits(sr.fileRowOf(i))
@@ -442,22 +440,67 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 			line.Style.Color = layout.ColorDisabled
 		}
 		r.Leading = []layout.Node{line}
-		r.Runs = []layout.Run{{Text: h.Preview[:h.PFrom], Style: body}}
-		if with, ok := sr.replacementOf(i); ok {
-			r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PFrom:h.PTo], Style: layout.TextStyle{Color: layout.ColorSecondary, Strikethrough: true}})
-			if with != "" {
-				r.Runs = append(r.Runs, layout.Run{Text: with, Style: match})
-			}
-		} else {
-			r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PFrom:h.PTo], Style: match})
-		}
-		r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PTo:], Style: body})
-		if sr.replacing && row.excluded {
-			r.Runs = greyRuns(r.Runs)
-		}
 		r.Trailing = s.searchRowActions(sr, i, row.excluded)
 	}
 	return r
+}
+
+// hitRuns is hit row i's text: its line's preview, the match accented or,
+// while replacing, struck out before its replacement.
+func (sr *searchState) hitRuns(i int, preview string, from, to int) []layout.Run {
+	runs := []layout.Run{{Text: preview[:from], Style: body}}
+	if with, ok := sr.replacementOf(i); ok {
+		runs = append(runs, layout.Run{Text: preview[from:to], Style: layout.TextStyle{Color: layout.ColorSecondary, Strikethrough: true}})
+		if with != "" {
+			runs = append(runs, layout.Run{Text: with, Style: matchStyle()})
+		}
+	} else {
+		runs = append(runs, layout.Run{Text: preview[from:to], Style: matchStyle()})
+	}
+	runs = append(runs, layout.Run{Text: preview[to:], Style: body})
+	if sr.replacing && sr.rows[i].excluded {
+		runs = greyRuns(runs)
+	}
+	return runs
+}
+
+// hitLeads are how much of a hit's line, in bytes, a row shows before the
+// match, as its room allows, and hitTrail how much after it a longer lead
+// must leave room for.
+var hitLeads = []int{8, 16, 24, 40, 64, 200}
+
+const hitTrail = 12
+
+// hitRowFit is r, a hit's row, with as much of the line before the match as
+// leaves the match in view at the row's width: from the line's start where
+// that fits, else from a word nearer the match. runs is the row's text with
+// a preview of the line, the match at [from, to).
+func hitRowFit(r kit.ListRow, h search.Hit, runs func(preview string, from, to int) []layout.Run) layout.Node {
+	var node layout.Node
+	last := ""
+	for _, lead := range hitLeads { // each longer one falls back to the one before
+		text, from, to := h.Preview(lead)
+		if text == last {
+			continue
+		}
+		last = text
+		row := r
+		row.Runs = runs(text, from, to)
+		if node == nil {
+			node = row.Layout()
+			continue
+		}
+		need, end := r, to
+		for i := range text[to:] {
+			if i > hitTrail {
+				break
+			}
+			end = to + i
+		}
+		need.Runs = runs(text[:end], from, to)
+		node = layout.Fit{Preferred: row.Layout(), Measure: need.Natural(), Fallback: node}
+	}
+	return node
 }
 
 // fileRuns is file row i's title: its name, then dir (if any) quieter,
@@ -481,7 +524,7 @@ func (s *State) searchPaneRow(sr *searchState, i int, focused, g bool) layout.No
 	r := s.searchRow(sr, i, focused, g)
 	row := sr.rows[i]
 	if row.kind == searchHit {
-		return r.Layout()
+		return hitRowFit(r, row.hit, func(text string, from, to int) []layout.Run { return sr.hitRuns(i, text, from, to) })
 	}
 	r.Disclosure = kit.DisclosureOpen
 	if sr.folded(i) {
