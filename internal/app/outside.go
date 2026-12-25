@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -262,15 +264,62 @@ func (s *State) jump(f *openFile) {
 	s.followNavigation() // a jump that landed after its file loaded is one too
 }
 
-// openLink opens the file the terminal's text at m names: the one match,
+// linkAt is the text at at that is surely a link: an address, or a name with
+// a folder, a line or an extension. A ⌘-press tries any word.
+func linkAt(tm *terminal, at term.Pos) (term.Span, bool) {
+	span, ok := tm.screen.LinkSpanAt(at)
+	if !ok || tm.screen.URLAt(at) != "" {
+		return span, ok
+	}
+	return span, slices.ContainsFunc(tm.screen.LinksAt(at), func(l term.Link) bool {
+		ext := strings.TrimPrefix(filepath.Ext(l.Path), ".")
+		return l.Line > 0 || strings.ContainsAny(l.Path, `/\`) || ext != "" && (ext[0] < '0' || ext[0] > '9')
+	})
+}
+
+// terminalLinkMenu is what the menu over a terminal offers for the link
+// under press.
+func (s *State) terminalLinkMenu(tm *terminal, press flatte.MouseEvent) []flatte.MenuItem {
+	r, ok := s.termRectOf(tm, idTermBody)
+	if !ok || !r.Contains(press.X, press.Y) {
+		return nil
+	}
+	x, y := s.termPointAt(press, r)
+	at := tm.screen.At(tm.back, x, y)
+	span, ok := linkAt(tm, at)
+	if !ok {
+		return nil
+	}
+	name := []rune(strings.Join(strings.Fields(tm.screen.SpanText(span)), ""))
+	if n := len(name) - 48; n > 0 { // its end tells more
+		name = append([]rune("…"), name[n:]...)
+	}
+	arg := strconv.Itoa(tm.id) + " " + strconv.Itoa(at.Line) + " " + strconv.Itoa(at.Col)
+	return []flatte.MenuItem{action(actTermLink, arg, "Open "+string(name)), menuSep}
+}
+
+// openTerminalLink opens the link arg, of a terminalLinkMenu, names.
+func (s *State) openTerminalLink(arg string, fx flatte.Effects[State]) {
+	var id int
+	var at term.Pos
+	if _, err := fmt.Sscan(arg, &id, &at.Line, &at.Col); err != nil {
+		return
+	}
+	for _, tm := range s.terms.list {
+		if tm.id == id && tm.screen.HasLine(at) {
+			s.openLink(tm, at, fx)
+		}
+	}
+}
+
+// openLink opens the file the terminal's text at at names: the one match,
 // or the one chosen of several.
-func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[State]) {
-	x, y := s.termCell(m)
-	if u := tm.screen.URLAt(tm.screen.At(tm.back, x, y)); u != "" {
+func (s *State) openLink(tm *terminal, at term.Pos, fx flatte.Effects[State]) {
+	if u := tm.screen.URLAt(at); u != "" {
 		s.openURL(u, fx) // a web address opens in the browser
 		return
 	}
-	links := tm.screen.LinksAt(tm.screen.At(tm.back, x, y))
+	links := tm.screen.LinksAt(at)
 	if len(links) == 0 {
 		return
 	}

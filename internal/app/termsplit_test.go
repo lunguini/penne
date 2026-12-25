@@ -79,7 +79,7 @@ func TestTerminalLinkLookupUsesShellDirectory(t *testing.T) {
 	t.Parallel()
 	s, tm, _, fx, bodies := terminalCwdFixture(t)
 	tm.screen.Feed([]byte("x.go:1"))
-	s.openLink(tm, flatte.MouseEvent{X: 1, Y: 0}, fx)
+	s.openLink(tm, tm.screen.At(0, 1, 0), fx)
 	runQueued(bodies)
 	if _, ok := s.files["sub/dir/x.go"]; !ok {
 		t.Fatalf("link lookup did not open the shell-relative file: notice %q", s.notice)

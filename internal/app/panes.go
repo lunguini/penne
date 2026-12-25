@@ -451,6 +451,17 @@ func (s *State) activatePane(i int) {
 		s.paneBodies = map[int]layout.Rect{}
 	}
 	s.paneBodies[s.pane] = s.editorBody
+	for _, id := range []string{idTermBody, idTermBar} { // where a terminal is: the active pane's go by their bare IDs
+		was, now := paneID(s.pane)+id, paneID(i)+id
+		if r, ok := s.rects[id]; ok {
+			s.rects[was] = r
+			delete(s.rects, id)
+		}
+		if r, ok := s.rects[now]; ok {
+			s.rects[id] = r
+			delete(s.rects, now)
+		}
+	}
 	s.pane = i
 	if r, ok := s.paneBodies[i]; ok {
 		s.useBody(r) // before the load, which keeps the scroll within it
