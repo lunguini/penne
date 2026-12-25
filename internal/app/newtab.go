@@ -31,8 +31,7 @@ func (s *State) idle() bool {
 func (s *State) newTabPage(g bool, width int) layout.Node {
 	workspace := layout.Button{NodeBase: layout.NodeBase{ID: idOnboardWorkspace}, Label: s.tip("Open Workspace…", mOpenWorkspace)}
 	page := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 2, Pad: 2}, Children: []layout.Node{
-		layout.Label{Text: "New Tab", Style: layout.TextStyle{Role: layout.TextPageTitle}},
-		layout.Label{Text: "Open a workspace or a folder in this tab. A file opened without one goes to the light editor. Esc closes the tab.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true},
+		pageHead("New Tab", "Open a workspace or a folder in this tab. A file opened without one goes to the light editor. Esc closes the tab."),
 		s.startSection(workspace),
 		s.recentSection(newTabRecentRows),
 	}}

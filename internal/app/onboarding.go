@@ -215,8 +215,7 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 	}
 	setup = append(setup, kit.Setting{Name: "Coding agents", Description: s.agentsFound(), Control: agents, ControlW: 420}.Layout())
 	page := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 2, Pad: 2}, Children: []layout.Node{
-		layout.Label{Text: "Welcome to Penne", Style: layout.TextStyle{Role: layout.TextPageTitle}},
-		layout.Label{Text: "Open a project, and choose how Penne looks and which shortcuts it speaks. Each choice shows at once; change any of it later in Settings.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true},
+		pageHead("Welcome to Penne", "Open a project, and choose how Penne looks and which shortcuts it speaks. Each choice shows at once; change any of it later in Settings."),
 		s.startSection(),
 		s.recentSection(onboardRecentRows),
 		kit.Section{Title: "Set up", Card: true, Gutter: true, Children: setup}.Layout(),
@@ -257,7 +256,7 @@ func (s *State) startPage(g bool, width int, page layout.Col) layout.Node {
 func (s *State) startSection(more ...layout.Node) layout.Node {
 	open := layout.Button{NodeBase: layout.NodeBase{ID: idOnboardOpen}, Label: s.tip("Open Folder…", mOpenFolder), Default: true}
 	row := layout.Row{NodeBase: layout.NodeBase{Gap: 1, PadLeft: 1}, Children: append([]layout.Node{open}, more...)} // level with the captions and the rows
-	return kit.Section{Title: "Start", Children: []layout.Node{row}}.Layout()
+	return stepIn(kit.Section{Title: "Start", Children: []layout.Node{row}}.Layout())
 }
 
 // recentSection lists up to n recent workspaces to open by.
@@ -266,7 +265,7 @@ func (s *State) recentSection(n int) layout.Node {
 	if len(rows) == 0 {
 		rows = []layout.Node{layout.Label{Text: "None yet: a folder you open shows here next time.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true}}
 	}
-	return kit.Section{Title: "Recent workspaces", Children: rows}.Layout()
+	return stepIn(kit.Section{Title: "Recent workspaces", Children: rows}.Layout())
 }
 
 // recentRows are up to onboardRecentRows of the recent workspaces as rows

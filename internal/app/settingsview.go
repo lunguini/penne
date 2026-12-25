@@ -85,9 +85,9 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		sections = append(sections, s.spacerLines(rest))
 	}
 	if len(sections) == 0 {
-		sections = append(sections, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle})
+		sections = append(sections, stepIn(layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle}))
 	}
-	kids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}}} // in line with the rows
+	kids := []layout.Node{stepIn(layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}})} // in line with the cards' text
 	if compact {
 		kids = append([]layout.Node{s.settingsSearch()}, kids...)
 	}
@@ -183,6 +183,24 @@ func (s *State) settingsDivider(compact, g bool) layout.Node {
 		return vrule(g)
 	}
 	return hairSplit(idSplitSettings, g)
+}
+
+// stepIn is n a step in from the left in a window, none in a terminal: from
+// a page's edge, where its cards start, toward their text.
+func stepIn(n layout.Node) layout.Node {
+	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), NoPadding: true}, Children: []layout.Node{
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Steps(1).Cells(0), NoPadding: true}},
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), NoPadding: true}, Children: []layout.Node{n}},
+	}}
+}
+
+// pageHead is a start page's title and what it says under it, in line with
+// the text of the sections below.
+func pageHead(title, about string) layout.Node {
+	return stepIn(stepIn(layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{
+		layout.Label{Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}},
+		layout.Label{Text: about, Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true},
+	}}))
 }
 
 // settingInlineW is the control column of an inline row (a shortcut's
