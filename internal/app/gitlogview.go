@@ -2,9 +2,11 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -117,33 +119,106 @@ func (s *State) logDate(when time.Time) string {
 }
 
 // logRow is commit i's row: its graph (lanes wide), its refs as badges
-// and subject, then its author (with authors) and date in columns as wide
-// as the rows' in view.
+// (withRefs) and subject, then its author (with authors) and date in
+// columns as wide as the rows' in view.
 func (s *State) logRow(i, lanes int, authors, dates []layout.Run, focused, g bool, pal *theme.Palette) layout.Node {
 	l := &s.gitLog
 	c := l.commits[i]
-	var leading []layout.Node
-	refs, tip := c.Refs, ""
-	for _, ref := range refs {
-		tip += "\n" + ref.Name
-	}
-	const most = 1 // several agents start from one commit: the subject keeps its room
-	for _, ref := range refs[:min(len(refs), most)] {
-		leading = append(leading, kit.Badge{Text: ref.Name, Tone: refTone(ref)}.Layout())
-	}
-	if more := len(refs) - most; more > 0 {
-		leading = append(leading, kit.Badge{Text: "+" + strconv.Itoa(more)}.Layout())
-	}
+	refs := headFirst(c.Refs)
 	row := kit.ListRow{
 		ID: logRowPrefix + strconv.Itoa(i), Title: c.Summary, Selected: i == l.list.Cursor(), Active: focused && !l.tree.keys, Plain: true,
-		Leading: append([]layout.Node{s.graphCell(l.rows[i], lanes, g, pal)}, leading...),
-		Tooltip: c.Hash + "\n" + c.Author + " <" + c.Email + ">\n" + c.When.Format(dayTimeLayout) + tip,
+		Leading: []layout.Node{s.graphCell(l.rows[i], lanes, g, pal)},
+		Tooltip: c.Hash + "\n" + c.Author + " <" + c.Email + ">\n" + c.When.Format(dayTimeLayout) + refNames(refs),
 	}
 	if len(authors) > 0 {
 		row.Trailing = append(row.Trailing, layout.Label{NodeBase: layout.NodeBase{W: layout.Auto().AtMost(logAuthorPoints)}, Text: c.Author, Style: subtle, Reserve: authors, Truncate: true})
 	}
 	row.Trailing = append(row.Trailing, layout.Label{Text: s.logDate(c.When), Style: subtle, Reserve: dates})
-	return row.Layout()
+	return withRefs(row, refs, g)
+}
+
+// headFirst is refs with the branch checked out (or a detached HEAD) first.
+func headFirst(refs []vcs.Ref) []vcs.Ref {
+	head := func(r vcs.Ref) int {
+		if r.Current || r.Kind == vcs.RefHead {
+			return 0
+		}
+		return 1
+	}
+	return slices.SortedStableFunc(slices.Values(refs), func(a, b vcs.Ref) int { return head(a) - head(b) })
+}
+
+// refNames is refs for a tooltip, each on a line after a break.
+func refNames(refs []vcs.Ref) string {
+	var out strings.Builder
+	for _, r := range refs {
+		out.WriteString("\n" + r.Name)
+	}
+	return out.String()
+}
+
+// The refs a row shows as its room allows, from the least: how many, and
+// how wide each is at most, in points (0: its whole name).
+var logRefWays = []struct{ most, points int }{{1, 56}, {1, 112}, {1, 176}, {1, 0}, {2, 0}, {3, 0}}
+
+// withRefs is a commit's row with as many of its refs as leave its subject
+// at least the room they take, or all it needs: the first cut in its middle
+// before that, the others counted, and all of them where none has room.
+func withRefs(row kit.ListRow, refs []vcs.Ref, g bool) layout.Node {
+	if len(refs) == 0 {
+		return row.Layout()
+	}
+	graph, subject := row.Leading, row.Title
+	badges := func(most, points int) []layout.Node {
+		var out []layout.Node
+		for _, r := range refs[:most] {
+			b := kit.Badge{Text: r.Name, Tone: refTone(r)}.Layout().(layout.Label)
+			b.Truncate, b.KeepEnd, b.Tooltip = true, refEnd(r.Name), r.Name
+			need := (utf8.RuneCountInString(r.Name) + 2) * layout.PointsPerColumn // its padding too
+			if g {
+				need = need * 3 / 4 // a window's letters are narrower than a column
+			}
+			if points > 0 && need > points {
+				b.W = layout.Points(points).Cells(points / layout.PointsPerColumn)
+			}
+			out = append(out, b)
+		}
+		if rest := refs[most:]; len(rest) > 0 {
+			tone := kit.ToneNeutral
+			if most == 0 { // no name says it: the count of the branch checked out is in its accent
+				tone = refTone(refs[0])
+			}
+			b := kit.Badge{Text: "+" + strconv.Itoa(len(rest)), Tone: tone}.Layout().(layout.Label)
+			b.Tooltip = strings.TrimPrefix(refNames(rest), "\n")
+			out = append(out, b)
+		}
+		return out
+	}
+	with := func(title string, leading ...[]layout.Node) kit.ListRow {
+		r := row
+		r.Title, r.Leading = title, slices.Concat(append([][]layout.Node{graph}, leading...)...)
+		return r
+	}
+	node := with(subject, badges(0, 0)).Layout()
+	for _, way := range logRefWays {
+		if way.most > len(refs) {
+			break
+		}
+		show := badges(way.most, way.points)
+		preferred := with(subject, show).Layout()
+		node = layout.Fit{Preferred: preferred, Measure: with("", show, show).Natural(), Fallback: node}
+		if way.points == 0 { // a short subject needs less
+			node = layout.Fit{Preferred: preferred, Measure: with(subject, show).Natural(), Fallback: node}
+		}
+	}
+	return node
+}
+
+// refEnd is what a cut-off ref keeps of its end, in bytes: names from one
+// team start alike.
+func refEnd(name string) int {
+	r := []rune(name)
+	return len(string(r[max(len(r)-6, 0):]))
 }
 
 // refTone is a ref's badge: the branch checked out in the accent, other

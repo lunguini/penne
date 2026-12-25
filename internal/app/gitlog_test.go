@@ -6,12 +6,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
@@ -100,7 +105,7 @@ func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
 		t.Fatalf("commits %s", got)
 	}
 	frame := frameText(d.Frame())
-	for _, want := range [][]string{{"GIT LOG", "4"}, {"●─╮", "main", "+1", "merge feature", "Penne Test"}, {"● │", "main work"}, {"│ ●", "feature", "feature work"}, {"●─╯", "init", "t "}, {"Find a branch", "Any author", "Any time"}, {"All Branches"}} {
+	for _, want := range [][]string{{"GIT LOG", "4"}, {"●─╮", "main", "v1", "merge feature", "Penne Test"}, {"● │", "main work"}, {"│ ●", "feature", "feature work"}, {"●─╯", "init", "t "}, {"Find a branch", "Any author", "Any time"}, {"All Branches"}} {
 		if !lineWith(frame, want...) {
 			t.Errorf("no line with %q:\n%s", want, frame)
 		}
@@ -717,5 +722,92 @@ func TestHiddenGitLogClosesItsDropdown(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mGitLog})
 	if s.gitLog.open || s.gitLog.date.IsOpen() {
 		t.Fatalf("log open %v, its dropdown open %v", s.gitLog.open, s.gitLog.date.IsOpen())
+	}
+}
+
+// A commit's refs never take the message's room: they are cut in their
+// middle, those that do not fit are counted, and what is hidden is in a
+// tooltip. The branch checked out goes first.
+func TestLogRefsLeaveTheMessageItsRoom(t *testing.T) {
+	t.Parallel()
+	const long = "feature/a-rather-long-branch-name-for-the-header-and-the-status-bar"
+	refs := []vcs.Ref{{Name: "v1.0", Kind: vcs.RefTag}, {Name: "origin/" + long, Kind: vcs.RefRemote}, {Name: long, Kind: vcs.RefBranch, Current: true}, {Name: "main", Kind: vcs.RefBranch}}
+	const subject = "Merge branch 'main' into the feature branch, with its fixes and tests"
+	s := &State{}
+	s.gitLog.now = time.Unix(2e6, 0)
+	pal := theme.Default().Light
+	date := []layout.Run{{Text: "2h ago"}}
+	s.gitLog.rows = []vcs.GraphRow{{Cells: make([]vcs.LaneCell, 3)}}
+	row := func(n int, g bool) layout.Node { // with the last n refs, the branch checked out among them
+		c := vcs.LogCommit{CommitInfo: vcs.CommitInfo{Hash: "0bf6787", Summary: subject, Author: "Penne Test", When: time.Unix(2e6-7200, 0)}, Refs: refs[len(refs)-n:]}
+		if n == 1 {
+			c.Refs = refs[2:3]
+		}
+		s.gitLog.commits = []vcs.LogCommit{c}
+		return s.logRow(0, 3, nil, date, false, g, &pal)
+	}
+	widths, shown := []float64{230, 330, 400, 600, 900, 1600}, 0
+	for _, w := range widths {
+		for n := 1; n <= len(refs); n++ {
+			sc := layout.LayoutScene(row(n, true), w, 30, windowMetrics)
+			var title, first, more layout.TextOp
+			chips, count, seen := 0.0, "", 0
+			for _, op := range sc.Ops {
+				x, ok := op.(layout.TextOp)
+				switch {
+				case !ok:
+				case x.Text == subject:
+					title = x
+				case strings.HasPrefix(x.Text, "+"):
+					count, more, chips = x.Text, x, chips+x.Rect.W
+				case slices.ContainsFunc(refs, func(r vcs.Ref) bool { return r.Name == x.Text }):
+					if seen == 0 {
+						first = x
+					}
+					seen, chips = seen+1, chips+x.Rect.W
+					if !x.Truncate {
+						t.Errorf("%v, %d refs: %q can be clipped with no …", w, n, x.Text)
+					}
+				}
+			}
+			if title.Rect.W < chips || title.Rect.X+title.Rect.W > w {
+				t.Errorf("%v, %d refs: the message has %v, the refs %v", w, n, title.Rect.W, chips)
+			}
+			if seen < n && count != "+"+strconv.Itoa(n-seen) {
+				t.Errorf("%v, %d refs: %d shown and %q", w, n, seen, count)
+			}
+			if seen == 0 && w == widths[0] {
+				if more.Style.Color != layout.ColorAccent || !strings.Contains(sc.TooltipAt(more.Rect.X+1, more.Rect.Y+1), long) {
+					t.Errorf("%v, %d refs: the count %+v does not tell of the branch checked out", w, n, more)
+				}
+				continue // no room for a name: their count
+			}
+			if first.Text != long {
+				t.Errorf("%v, %d refs: %q goes first, want the branch checked out", w, n, first.Text)
+			}
+			tip := sc.TooltipAt(first.Rect.X+first.Rect.W/2, first.Rect.Y+first.Rect.H/2)
+			if !strings.Contains(tip, long) {
+				t.Errorf("%v: the branch's tooltip is %q", w, tip)
+			}
+			shown = max(shown, seen)
+		}
+	}
+	if shown < 2 {
+		t.Errorf("a wide log shows %d refs at most", shown)
+	}
+	// A terminal, in cells.
+	for _, c := range []struct {
+		width int
+		want  []string
+	}{
+		{30, []string{"+4", "Merge bra"}},
+		{50, []string{"feat…", "+3", "Merge branch 'm"}},
+		{120, []string{"…us-bar", "+3", subject[:40]}},
+		{220, []string{long, "v1.0", "+2", subject}},
+	} {
+		frame := layout.Compose(row(4, false), c.width, 1).Frame
+		if line := ansi.Strip(frame); !lineWith(line, c.want...) {
+			t.Errorf("a terminal's %d columns: want %q in %q", c.width, c.want, line)
+		}
 	}
 }
