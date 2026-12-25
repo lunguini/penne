@@ -202,7 +202,8 @@ func (d *diagnostics) covers(i, col int) bool {
 
 // quickFixesAnswered folds request seq's answer: Penne's own fixes, then
 // the server's of the kinds asked by fixTier (fixes, then refactors), then
-// the rest under More Actions; disabled ones last in each. Nothing to
+// the rest under More Actions; disabled ones, listed for a refactoring
+// asked for by name alone, last in each. Nothing to
 // offer closes the list with a word; the one action of a request that
 // applies at once (ask.apply) is chosen.
 func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []fixAction, err error, fx flatte.Effects[State]) {
@@ -212,6 +213,9 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 	}
 	ask := q.ask
 	actions = ask.kinds(actions)
+	if len(ask.only) == 0 { // what cannot be done here is news only to who asked for a refactoring
+		actions = slices.DeleteFunc(actions, func(a lsp.CodeAction) bool { return a.Disabled != "" })
+	}
 	problem := false
 	if f := s.files[q.path]; f != nil {
 		problem = len(f.diagnostics.line(q.caret.Line)) > 0

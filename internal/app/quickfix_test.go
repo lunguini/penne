@@ -64,7 +64,7 @@ func TestQuickFixesListAndApply(t *testing.T) {
 				Edit: &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{u: {protoEdit(1, 18, 1, 23, "hi")}}}},
 			&protocol.CodeAction{Title: "Rename to Hello", Kind: protoKind(protocol.CodeActionKindQuickFix), IsPreferred: boolPtr(true),
 				Edit: &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{u: {protoEdit(1, 6, 1, 14, "Hello"), protoEdit(4, 8, 4, 16, "Hello")}}}},
-			&protocol.CodeAction{Title: "Inline everything", Disabled: protocol.CodeActionDisabled{Reason: "nothing to inline"}},
+			&protocol.CodeAction{Title: "Inline everything", Kind: protoKind(protocol.CodeActionKindRefactorInline), Disabled: protocol.CodeActionDisabled{Reason: "nothing to inline"}},
 		}, nil
 	}
 	d, f := quickFixes(t, fake)
@@ -78,9 +78,9 @@ func TestQuickFixesListAndApply(t *testing.T) {
 		t.Fatalf("asked about %+v with %+v", p.Range, p.Context.Diagnostics)
 	}
 	frame := frameText(d.Frame())
-	first, second, disabled := strings.Index(frame, "Rename to Hello"), strings.Index(frame, "Say hi instead"), strings.Index(frame, "Inline everything")
-	if first < 0 || second < first || disabled < second || !strings.Contains(frame, "nothing to inline") {
-		t.Fatalf("the list is not preferred, other, disabled:\n%s", frame)
+	first, second := strings.Index(frame, "Rename to Hello"), strings.Index(frame, "Say hi instead")
+	if first < 0 || second < first || strings.Contains(frame, "Inline everything") {
+		t.Fatalf("the list is not preferred, other, with nothing that cannot be done:\n%s", frame)
 	}
 
 	d.Send(key(flatte.KeyDown))
@@ -105,9 +105,10 @@ func TestQuickFixesListAndApply(t *testing.T) {
 		t.Fatalf("the clicked fix: %q", got)
 	}
 
-	// A disabled one says why and changes nothing; Esc closes; a press
-	// elsewhere closes.
-	askFixes(t, d)
+	// Asked for a refactoring, the list has the one that cannot be done
+	// here: it says why and changes nothing. Esc closes.
+	d.Send(flatte.MenuEvent{ID: mRefactorThis})
+	waitFor(t, d, "the refactorings", func(s *State) bool { return s.quickFix.open && !s.quickFix.pending })
 	d.Send(key(flatte.KeyEnd))
 	d.Send(key(flatte.KeyEnter))
 	if !strings.Contains(s.notice, "nothing to inline") || f.doc.Line(1) != `const Greeting = "hi"` {
