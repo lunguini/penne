@@ -342,7 +342,7 @@ func NewScanned(root, open string) *State {
 // pane and shows it, for snapshots' single first frame.
 func (s *State) loadNow(name string) {
 	lang, _ := s.languageFor(name)
-	l, err := loadFile(context.Background(), s.root, name, lang)
+	l, err := loadFile(context.Background(), s.root, name, lang, 0)
 	f := s.openedFile(l, name, err)
 	if err == nil {
 		s.files[name] = f

@@ -324,7 +324,7 @@ func TestLatencyGate(t *testing.T) {
 		src := genLines(n)
 		os.WriteFile(filepath.Join(root, "big.go"), []byte(src), 0o644)
 		t0 := time.Now()
-		l, err := loadFile(context.Background(), root, "big.go", "go")
+		l, err := loadFile(context.Background(), root, "big.go", "go", 0)
 		first := time.Since(t0)
 		if err != nil {
 			t.Fatal(err)

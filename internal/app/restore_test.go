@@ -534,7 +534,7 @@ func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
 	defer d.Close()
 	s := d.State()
 	s.setActiveTabs([]paneTab{{path: "a.txt"}})
-	l, err := loadFile(t.Context(), root, "a.txt", "")
+	l, err := loadFile(t.Context(), root, "a.txt", "", 0)
 	s.files["a.txt"] = s.openedFile(l, "a.txt", err)
 	s.setCurrentFile(s.files["a.txt"])
 	d.Settle()

@@ -123,24 +123,55 @@ type loaded struct {
 const passLines = 600
 
 // loadFile reads path and builds its text and colors, highlighting the
-// first screen; the rest follows in background passes (all of a typical
+// lines around near (showsAt), the first screen; the rest follows in background passes (all of a typical
 // file, the chunks near the view in a huge one). Highlighting is best
 // effort: an unknown language opens as plain text.
-func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
+func loadFile(ctx context.Context, root, path, lang string, near int) (loaded, error) {
 	style := codestyle.NewReader().For(onDisk(root, path))
 	f, err := readIn(root, path)
 	if err != nil {
 		return loaded{style: style}, err // a new file's, when it is one
 	}
 	l := loaded{file: f, text: textOf(f), lang: lang, origin: originIn(ctx, root, path), style: style}
+	l.color(path, near)
+	return l, nil
+}
+
+// color highlights the lines of l around near, the first to be seen.
+func (l *loaded) color(path string, near int) {
+	l.colors = nil
 	if l.large = largeText(l.text); !l.large {
-		l.colors = colorsFor(path, l.text, lang)
+		l.colors = colorsFor(path, l.text, l.lang)
 	}
 	if l.colors != nil {
-		jobs := l.colors.Want(0, passLines)
-		l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
+		jobs := l.colors.Want(near, passLines)
+		l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, l.lang, jobs, nil))
 	}
-	return l, nil
+}
+
+// showsAt is the line path is to show around once it has loaded: the one it
+// is opened at, else the middle of where its view was left.
+func (s *State) showsAt(path string) int {
+	if p, ok := s.jumps[path]; ok && p.line > 0 {
+		return p.line - 1
+	}
+	middle := func(scroll int) int { return scroll + max(s.editorRows, 1)/2 }
+	for i := range s.panes {
+		p := &s.panes[i]
+		if p.terminal() != nil || p.shownPath() != path {
+			continue
+		}
+		if tab := p.shownTabRef(); tab != nil && tab.pos != nil {
+			return middle(tab.pos.scroll)
+		}
+		if p.restored != nil {
+			return middle(p.restored.Scroll)
+		}
+	}
+	if v, ok := s.restore.views[path]; ok {
+		return middle(v.Scroll)
+	}
+	return 0
 }
 
 func (s *State) openedFile(l loaded, path string, err error) *openFile {
@@ -184,8 +215,9 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 	root := s.root
 	lang, _ := s.languageFor(path)
+	near := s.showsAt(path)
 	flatte.Latest(fx, "file.load:"+path,
-		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path, lang) },
+		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path, lang, near) },
 		func(s *State, l loaded, err error) {
 			if s.root != root || !s.tabbed(path) {
 				return // the workspace changed, or the tab closed, while it loaded

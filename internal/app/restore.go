@@ -18,7 +18,6 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/restore"
-	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -444,13 +443,14 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 	s.files[path] = loadingFile(path)
 	root := s.root
 	lang, _ := s.languageFor(path)
+	near := s.showsAt(path)
 	type result struct {
 		l   loaded
 		doc editor.Doc
 	}
 	flatte.Go(fx, "state.file:"+path,
 		func(ctx context.Context) (result, error) {
-			l, err := loadFile(ctx, root, path, lang)
+			l, err := loadFile(ctx, root, path, lang, near)
 			switch {
 			case err == nil && !dirty:
 				return result{l: l}, nil
@@ -463,14 +463,8 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			doc := editor.New(l.text)
 			doc.ReplaceText(l.text.WithLines(strings.Split(kept.text, "\n")))
 			l.text = doc.Text()
-			l.lang, l.colors, l.large = lang, nil, largeText(l.text)
-			if !l.large {
-				l.colors = colorsFor(path, l.text, lang)
-			}
-			if l.colors != nil {
-				jobs := l.colors.Want(0, passLines)
-				l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
-			}
+			l.lang = lang
+			l.color(path, near)
 			return result{l, doc}, nil
 		},
 		func(s *State, r result, err error) {
