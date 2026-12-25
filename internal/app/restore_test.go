@@ -650,3 +650,29 @@ func TestRestoredFileGetsTheLintersProblems(t *testing.T) {
 		t.Fatalf("the restored file lacks the linter's problem: %+v", d.State().files["a.txt"].diagnostics.items)
 	}
 }
+
+// After a restart the keyboard is where the work was: in the file shown.
+func TestARestartPutsTheKeyboardInTheFile(t *testing.T) {
+	t.Parallel()
+	for _, split := range []bool{false, true} {
+		root, state := restoreRoot(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"}), t.TempDir()
+		d := launch(t, root, stateAt(state))
+		d.Resize(160, 40)
+		openAll(t, d, "a.txt", "b.txt")
+		if split {
+			d.State().splitEditor(dropRight)
+			d.Settle()
+		}
+		if !d.State().keepState() {
+			t.Fatal(d.State().notice)
+		}
+		d.Close()
+		d = launch(t, root, stateAt(state))
+		d.Resize(160, 40)
+		d.Settle()
+		typeText(d, "x")
+		if f := d.State().currentFile(); f.path != "b.txt" || !strings.Contains(f.doc.Text().FileString(), "x") {
+			t.Errorf("split %v: typed into %v, %q has %q", split, d.State().focused(), f.path, f.doc.Text().FileString())
+		}
+	}
+}

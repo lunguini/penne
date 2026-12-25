@@ -368,6 +368,9 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	if s.panes[s.pane].terminal() == nil {
 		s.lastEditorView = s.panes[s.pane].viewID
 		s.lastEditorPath = s.panes[s.pane].shownPath()
+		if s.lastEditorPath != "" { // work goes on where it was
+			s.focus.Select(int(PaneEditor))
+		}
 	}
 	if shown != "" {
 		s.setCurrentFile(s.files[shown])
