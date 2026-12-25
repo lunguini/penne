@@ -87,20 +87,23 @@ type State struct {
 	autoSaving            autoSave // the pending auto-save after a delay
 	appearance            flatte.Appearance
 	focus                 flatui.FocusRing
-	editorRows            int                 // visible code lines, from the last LayoutEvent
-	editorBody            layout.Rect         // the code view's rect, from the last LayoutEvent
-	folders               []*folder           // other projects' folders in the tree
-	checking              bool                // files on disk are being looked at
-	statusReading         bool                // a git status read is out (the tick lets it land)
-	reloadCleanAfterCheck bool                // a branch was switched during that: look again
-	treeEpoch             uint64              // folder reads made before a file operation are stale
-	jumps                 map[string]place    // where files being opened are to show, by path
-	paneBodies            map[int]layout.Rect // the other panes' bodies, by pane, from the last LayoutEvent
-	codeDrag              pointerHold         // a selection drag in the code view
-	barDrag               bool                // the editor's scroll bar is held
-	lineDrag              bool                // lines of a review are being picked by their numbers
-	barXDrag              bool                // its sideways one is
-	tabDrag               tabDrag             // a tab held to reorder the strip
+	editorRows            int                                 // visible code lines, from the last LayoutEvent
+	editorBody            layout.Rect                         // the code view's rect, from the last LayoutEvent
+	folders               []*folder                           // other projects' folders in the tree
+	checking              bool                                // files on disk are being looked at
+	statusReading         bool                                // a git status read is out (the tick lets it land)
+	statusWithin          []string                            // where the one that is out looks (none: every working tree)
+	statusAgain           []string                            // where agents reported since it began: another follows it
+	statusFiles           map[string]map[string]vcs.FileState // the last one, by working tree; its maps are not changed
+	reloadCleanAfterCheck bool                                // a branch was switched during that: look again
+	treeEpoch             uint64                              // folder reads made before a file operation are stale
+	jumps                 map[string]place                    // where files being opened are to show, by path
+	paneBodies            map[int]layout.Rect                 // the other panes' bodies, by pane, from the last LayoutEvent
+	codeDrag              pointerHold                         // a selection drag in the code view
+	barDrag               bool                                // the editor's scroll bar is held
+	lineDrag              bool                                // lines of a review are being picked by their numbers
+	barXDrag              bool                                // its sideways one is
+	tabDrag               tabDrag                             // a tab held to reorder the strip
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
 	// strip's ID: points (tabPoints) or cells.
 	stripTabs  map[string][]float64

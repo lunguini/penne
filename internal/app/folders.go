@@ -274,7 +274,7 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 			if l.base, err = watchedSince(ctx, f.path, t.Root, started); err != nil {
 				return listing{}, err
 			}
-			l.origin, _ = vcs.OriginOf(ctx, f.path) // none outside a repository
+			l.origin, _ = vcs.OriginOf(vcs.Background(ctx), f.path) // none outside a repository
 			return l, nil
 		},
 		func(s *State, l listing, err error) {

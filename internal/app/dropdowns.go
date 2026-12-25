@@ -120,6 +120,9 @@ func (s *State) handleDropdown(d settingDropdown, ev flatte.Event, fx flatte.Eff
 			s.gitLog.field = "" // the log's text filters lose the keyboard
 		}
 	}
+	if d.id == idLogAuthor && d.sel.IsOpen() {
+		s.readLogAuthors(fx)
+	}
 	if d.sel.Selected() != was && d.chosen(d.sel.Selected(), fx) {
 		s.saveSettings(fx)
 	}

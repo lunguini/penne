@@ -209,29 +209,33 @@ func (s *State) openCommit(fx flatte.Effects[State]) {
 	s.loadCommitHistory(fx)
 }
 
+// workRead is what the Commit pane lists.
+type workRead struct {
+	work    vcs.WorkTree
+	stashes []vcs.Stash
+	merging string // the merge's prepared message, while one is under way
+}
+
+// readWork reads the work tree that holds dir. It runs off the loop.
+func readWork(ctx context.Context, dir string) (workRead, error) {
+	w, err := vcs.Work(ctx, dir)
+	if err != nil {
+		return workRead{}, err
+	}
+	stashes, err := vcs.Stashes(ctx, dir)
+	return workRead{work: w, stashes: stashes, merging: vcs.MergeMessage(ctx, dir)}, err
+}
+
 // loadWork reads the workspace repository's work tree off the loop.
 func (s *State) loadWork(fx flatte.Effects[State]) {
 	if s.noFolder {
 		return
 	}
-	c := &s.commit
-	c.reading = true
+	s.commit.reading = true
 	root, dir := s.root, s.project()
-	type read struct {
-		work    vcs.WorkTree
-		stashes []vcs.Stash
-		merging string // the merge's prepared message, while one is under way
-	}
 	flatte.Latest(fx, "commit.work",
-		func(ctx context.Context) (read, error) {
-			w, err := vcs.Work(ctx, dir)
-			if err != nil {
-				return read{}, err
-			}
-			stashes, err := vcs.Stashes(ctx, dir)
-			return read{work: w, stashes: stashes, merging: vcs.MergeMessage(ctx, dir)}, err
-		},
-		func(s *State, r read, err error) {
+		func(ctx context.Context) (workRead, error) { return readWork(ctx, dir) },
+		func(s *State, r workRead, err error) {
 			c := &s.commit
 			c.reading = false
 			if s.root != root {
@@ -242,20 +246,26 @@ func (s *State) loadWork(fx flatte.Effects[State]) {
 				c.err = err.Error()
 				return
 			}
-			c.work, c.stashes, c.loaded = r.work, r.stashes, true
-			c.buildRows()
-			s.setRenames(stagedRev, s.entryRenames(vcs.Staged), fx)
-			s.setRenames(indexRev, s.entryRenames(vcs.Unstaged), fx)
-			if r.merging != "" && strings.TrimSpace(c.msg.Value()) == "" {
-				c.msg.SetValue(r.merging) // a merge commits with the message git prepared
-			}
-			if c.toConflict {
-				c.toConflict = false
-				if i := slices.IndexFunc(c.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted }); i >= 0 {
-					s.openMerge(s.commitPath(c.work.Entries[i].Path), fx)
-				}
-			}
+			s.keepWork(r, fx)
 		})
+}
+
+// keepWork lists what was read.
+func (s *State) keepWork(r workRead, fx flatte.Effects[State]) {
+	c := &s.commit
+	c.work, c.stashes, c.loaded = r.work, r.stashes, true
+	c.buildRows()
+	s.setRenames(stagedRev, s.entryRenames(vcs.Staged), fx)
+	s.setRenames(indexRev, s.entryRenames(vcs.Unstaged), fx)
+	if r.merging != "" && strings.TrimSpace(c.msg.Value()) == "" {
+		c.msg.SetValue(r.merging) // a merge commits with the message git prepared
+	}
+	if c.toConflict {
+		c.toConflict = false
+		if i := slices.IndexFunc(c.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted }); i >= 0 {
+			s.openMerge(s.commitPath(c.work.Entries[i].Path), fx)
+		}
+	}
 }
 
 // resolveConflicts shows the Commit pane's conflicts and the merge view of
@@ -277,12 +287,9 @@ func (s *State) resolveConflicts(fx flatte.Effects[State]) {
 	s.loadWork(fx)
 }
 
-// pollWork follows the git status tick while the pane shows.
-func (s *State) pollWork(fx flatte.Effects[State]) {
-	if s.toolOn(toolCommit) && !s.commit.reading && s.commit.busy == "" {
-		s.loadWork(fx)
-	}
-}
+// followsWork reports the pane's listing one for the git status to bring up
+// to date: it shows, and no write of its own is under way.
+func (s *State) followsWork() bool { return s.toolOn(toolCommit) && s.commit.busy == "" }
 
 // loadCommitHistory reads the last commit messages, for the message's
 // history and Amend.
@@ -338,7 +345,7 @@ func (s *State) commitRunAt(top, label string, work func(ctx context.Context, to
 				c.err = err.Error()
 			}
 			s.loadWork(fx)
-			s.loadGitStatus(fx)
+			s.loadGitStatus(fx, top)
 			s.loadBranches(fx)
 			s.reloadStagingDiffs(top, fx)
 			if conflict := (*vcs.ConflictError)(nil); errors.As(err, &conflict) {

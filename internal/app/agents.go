@@ -242,10 +242,11 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	s.followWork(id)
 	switch e.Name {
 	case "PostToolUse", "Stop", "SessionEnd":
-		s.refreshChanges(sess.Cwd, fx)
+		dirs := []string{sess.Cwd}
 		for _, p := range sess.Places[min(1, len(sess.Places)):] { // the other repos it works in
-			s.refreshChanges(p.Top, fx)
+			dirs = append(dirs, p.Top)
 		}
+		s.followReport(fx, dirs...)
 	}
 	switch {
 	case e.Name == "SessionStart", e.Name == "UserPromptSubmit", e.Name == "Stop", sess.Cwd != was, len(sess.Files) != files:
@@ -263,7 +264,7 @@ func (s *State) locate(sess *agent.Session, fx flatte.Effects[State]) {
 	placeOf, prior := s.deps.placeOf, slices.Clone(sess.Places)
 	flatte.Latest(fx, "agents.places:"+id,
 		func(ctx context.Context) ([]agent.Place, error) {
-			return findPlaces(ctx, root, dirs, files, prior, placeOf), ctx.Err()
+			return findPlaces(vcs.Background(ctx), root, dirs, files, prior, placeOf), ctx.Err()
 		},
 		func(s *State, places []agent.Place, err error) {
 			if sess := s.agents.sessions[id]; sess != nil && err == nil {

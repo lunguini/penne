@@ -238,8 +238,12 @@ func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx fla
 	root, key, rev, rows := s.root, cl.key(), cl.reviewRev(), cl.rows
 	semCompare := s.deps.semCompare
 	cl.symbolsReading, cl.readAgain = true, false
+	unasked := cl.unasked
 	flatte.Latest(fx, "changes.symbols:"+key,
 		func(ctx context.Context) (map[string]changeRead, error) {
+			if unasked {
+				ctx = vcs.Background(ctx)
+			}
 			ctx, done := vcs.Batch(ctx) // what is read of commits, from one git process
 			defer done()
 			out := map[string]changeRead{}

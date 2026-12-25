@@ -1,7 +1,9 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -112,6 +114,10 @@ type logDetail struct {
 	scroll  glide
 }
 
+// logDetailPause is how long the selection stays on a commit, moved on from
+// one still being read, before it is read: a held arrow key asks for none.
+const logDetailPause = 60 * time.Millisecond
+
 // logDates are the date filter's choices: within the last so long.
 var logDates = []struct {
 	label  string
@@ -146,7 +152,6 @@ func (s *State) openGitLog(fx flatte.Effects[State]) {
 		s.syncLogAuthors()
 	}
 	s.readGitLog(fx)
-	s.readLogAuthors(fx)
 }
 
 // showFolderHistory opens the log of the commits that changed a folder
@@ -228,12 +233,17 @@ func (s *State) syncLogAuthors() {
 	l.author.Select(max(slices.Index(labels, was), 0))
 }
 
-// readLogAuthors lists the authors once a log is opened.
+// readLogAuthors lists the authors once their dropdown opens: it takes a walk
+// of the whole history. Until it lands they are those of the commits listed.
 func (s *State) readLogAuthors(fx flatte.Effects[State]) {
 	if s.gitLog.authorsRead || s.noFolder {
 		return
 	}
 	s.gitLog.authorsRead = true
+	if s.gitLog.authorList == nil {
+		s.gitLog.authorList = authorsOf(s.gitLog.commits)
+		s.syncLogAuthors()
+	}
 	dir := s.project()
 	flatte.Go(fx, "log.authors",
 		func(ctx context.Context) ([]string, error) { return vcs.Authors(ctx, dir) },
@@ -243,6 +253,17 @@ func (s *State) readLogAuthors(fx flatte.Effects[State]) {
 				s.syncLogAuthors()
 			}
 		})
+}
+
+// authorsOf are the authors of commits, the busiest first.
+func authorsOf(commits []vcs.LogCommit) []string {
+	made := map[string]int{}
+	for _, c := range commits {
+		made[c.Author]++
+	}
+	return slices.SortedFunc(maps.Keys(made), func(a, b string) int {
+		return cmp.Or(made[b]-made[a], strings.Compare(a, b))
+	})
 }
 
 // logFilter is the filter the controls ask for, as of now.
@@ -446,6 +467,7 @@ func (s *State) readLogDetail(fx flatte.Effects[State]) {
 		s.gitLog.detail = logDetail{}
 		return
 	}
+	hurried := s.gitLog.detail.loading // one commit after another: only the one stayed on is read
 	s.gitLog.detail = logDetail{hash: c.Hash, loading: true}
 	dir, root := s.gitLog.top, s.rootAbs()
 	parent := ""
@@ -458,6 +480,13 @@ func (s *State) readLogDetail(fx flatte.Effects[State]) {
 	}
 	flatte.Latest(fx, "log.detail",
 		func(ctx context.Context) (detail, error) {
+			if hurried {
+				select {
+				case <-ctx.Done():
+					return detail{}, ctx.Err()
+				case <-time.After(logDetailPause):
+				}
+			}
 			msg, err := vcs.Message(ctx, dir, c.Hash)
 			if err != nil {
 				return detail{}, err
