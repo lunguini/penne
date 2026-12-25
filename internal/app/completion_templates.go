@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -26,7 +28,8 @@ import (
 // session, and a tab in a body is one indent level of the file's.
 
 // codeTemplate is a template's abbreviation (or postfix key) and body; in
-// a postfix template's body $EXPR is the expression.
+// a postfix template's body $EXPR is the expression, and in Go's $FAIL is
+// the return that passes err on.
 type codeTemplate struct {
 	key, body string
 }
@@ -36,7 +39,7 @@ var liveTemplates = map[string][]codeTemplate{
 	"go": {
 		{"fori", "for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}"},
 		{"forr", "for ${1:_}, ${2:v} := range ${3:xs} {\n\t$0\n}"},
-		{"iferr", "if err != nil {\n\treturn ${1:err}\n}$0"},
+		{"iferr", "if err != nil {\n\t$FAIL\n}$0"},
 		{"main", "func main() {\n\t$0\n}"},
 		{"test", "func Test${1:Name}(t *testing.T) {\n\t$0\n}"},
 	},
@@ -61,7 +64,7 @@ var postfixTemplates = map[string][]codeTemplate{
 		{"forr", "for ${1:i} := len($EXPR) - 1; $1 >= 0; $1-- {\n\t$0\n}"},
 		{"var", "${1:v} := $EXPR$0"},
 		{"return", "return $EXPR$0"},
-		{"err", "if err := $EXPR; err != nil {\n\treturn ${1:err}\n}$0"},
+		{"err", "if err := $EXPR; err != nil {\n\t$FAIL\n}$0"},
 	},
 	"typescript": {
 		{"if", "if ($EXPR) {\n\t$0\n}"},
@@ -222,6 +225,7 @@ func (s *State) templateSource(f *openFile, pos buffer.Pos) completionSource {
 		return nil
 	}
 	unit, file := s.indentAtPos(f, pos), f.lang
+	fail := s.failing(f)
 	return func(_ context.Context, req completionRequest) (completionList, error) {
 		line := req.text.Line(req.pos.Line)
 		start := wordStart(line, req.pos.Col)
@@ -237,7 +241,7 @@ func (s *State) templateSource(f *openFile, pos buffer.Pos) completionSource {
 		from := buffer.Pos{Line: req.pos.Line, Col: start}
 		var out completionList
 		for _, t := range set {
-			out.items = append(out.items, templateItem(t, lang, from, req.pos, indent, unit, ""))
+			out.items = append(out.items, templateItem(fail(t, req.text, from), lang, from, req.pos, indent, unit, ""))
 		}
 		return out, nil
 	}
@@ -252,6 +256,7 @@ func (s *State) postfixSource(f *openFile, pos buffer.Pos) completionSource {
 		return nil
 	}
 	file, unit := f.lang, s.indentAtPos(f, pos)
+	fail := s.failing(f)
 	return func(ctx context.Context, req completionRequest) (completionList, error) {
 		line := req.text.Line(req.pos.Line)
 		start := wordStart(line, req.pos.Col)
@@ -271,8 +276,53 @@ func (s *State) postfixSource(f *openFile, pos buffer.Pos) completionSource {
 		indent := editor.Indent(req.text.Line(span.From.Line), span.From.Col)
 		var out completionList
 		for _, t := range set {
-			out.items = append(out.items, templateItem(t, lang, span.From, req.pos, indent, unit, expr))
+			out.items = append(out.items, templateItem(fail(t, req.text, span.From), lang, span.From, req.pos, indent, unit, expr))
 		}
 		return out, nil
+	}
+}
+
+// failing writes a Go template's $FAIL for the function it goes in: err
+// where the function returns its error, and the zero value of each other
+// result. It is for a source, off the loop.
+func (s *State) failing(f *openFile) func(t codeTemplate, text buffer.Text, at buffer.Pos) codeTemplate {
+	files, own := s.projectSymbols.files, path.Dir(filepath.ToSlash(f.path))
+	kindOf := func(from, name string) string {
+		kind := ""
+		for file, syms := range files {
+			if !inGoPackage(file, own, from) {
+				continue
+			}
+			for _, sym := range syms.symbols {
+				if sym.Name != name || !symbols.TypeKind(sym.Kind) {
+					continue
+				}
+				if kind != "" && kind != sym.Kind {
+					return "" // two of the name
+				}
+				kind = sym.Kind
+			}
+		}
+		return kind
+	}
+	fail := ""
+	return func(t codeTemplate, text buffer.Text, at buffer.Pos) codeTemplate {
+		if !strings.Contains(t.body, "$FAIL") {
+			return t
+		}
+		if fail == "" {
+			fail = "return ${1:err}"
+			if zeros, failed, ok := symbols.GoZeros(text.String(), at, kindOf); ok {
+				for i := range zeros {
+					zeros[i] = snippetEscaper.Replace(zeros[i])
+				}
+				if failed >= 0 {
+					zeros[failed] = "${1:err}"
+				}
+				fail = strings.TrimSuffix("return "+strings.Join(zeros, ", "), " ")
+			}
+		}
+		t.body = strings.ReplaceAll(t.body, "$FAIL", fail)
+		return t
 	}
 }

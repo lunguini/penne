@@ -102,22 +102,32 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 	s.closeCompletion()
 	seq, own := s.openQuickFix(f, ask)
 	svc := s.servingService(f.openFile)
-	if svc == nil {
+	if svc == nil && !ask.generate {
 		s.quickFixesAnswered(seq, nil, own, nil, fx)
 		return
 	}
-	s.syncLanguageText(svc, f.openFile)
-	query := s.codeActionQuery(f.openFile, f.doc)
-	query.Only = ask.only
-	service := svc.service
+	var service *lsp.Service
+	var query lsp.CodeActionQuery
+	if svc != nil {
+		s.syncLanguageText(svc, f.openFile)
+		query, service = s.codeActionQuery(f.openFile, f.doc), svc.service
+		query.Only = ask.only
+	}
 	missing := func() []fixAction { return nil }
-	if ask.penne {
+	if ask.penne || ask.generate {
 		missing = s.missingFixes(f.openFile)
+	}
+	untested := func() []fixAction { return nil }
+	if ask.generate {
+		untested = s.untested(f)
 	}
 	flatte.Latest(fx, "quickfix", func(ctx context.Context) ([]lsp.CodeAction, error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
-		own = append(own, missing()...)
+		own = append(append(own, missing()...), untested()...)
+		if service == nil {
+			return nil, nil
+		}
 		return service.CodeActions(ctx, query)
 	}, func(s *State, actions []lsp.CodeAction, err error) {
 		s.quickFixesAnswered(seq, actions, own, err, fx)
@@ -247,7 +257,7 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 	penne(false)
 	fixes := slices.IndexFunc(actions, func(a lsp.CodeAction) bool { return fixTier(a, problem) > tierFix })
 	for i := range actions {
-		if i == fixes {
+		if i == fixes && !ask.generate {
 			penne(true)
 		}
 		a := &actions[i]
@@ -256,9 +266,9 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 		if tier <= tierFix {
 			icon = layout.IconLightBulb
 		}
-		list = append(list, fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a, more: tier == tierMore})
+		list = append(list, fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a, more: tier == tierMore && !ask.generate})
 	}
-	if fixes < 0 {
+	if fixes < 0 || ask.generate {
 		penne(true)
 	}
 	if len(list) == 0 {

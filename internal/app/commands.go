@@ -83,6 +83,8 @@ const (
 	mGoToImplementation   = "edit.goToImplementation"
 	mReformat             = "edit.reformat"
 	mOptimizeImports      = "edit.optimizeImports"
+	mGoToTest             = "edit.goToTest"
+	mGenerate             = "edit.generate"
 	mFindUsages           = "edit.findUsages"
 	mGoBack               = "edit.goBack"
 	mLastEdit             = "edit.lastEdit"
@@ -347,6 +349,7 @@ var commands = []command{
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor, also: "declaration"},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
+	{id: mGoToTest, label: "Go to Test", scope: inEditor, also: "subject spec"},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor, also: "references"},
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-", "ctrl+alt+left"}},
@@ -358,6 +361,7 @@ var commands = []command{
 	// Xcode's ⌘' and ⇧⌘' step through the issues; F2 and ⇧F2 as in IntelliJ.
 	{id: mNextProblem, label: "Next Problem", keys: []string{"cmd+'", "f2"}, scope: inEditor},
 	{id: mPrevProblem, label: "Previous Problem", keys: []string{"cmd+shift+'", "shift+f2"}, scope: inEditor},
+	{id: mGenerate, label: "Generate…", scope: inEditor, also: "implement methods tags test"},
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
 	{id: mRename, label: "Rename…", keys: []string{"shift+f6"}, scope: inEditor},
@@ -615,6 +619,9 @@ var presets = []preset{
 		mCopyPath:             {"cmd+shift+c", "alt+shift+c"},
 		mGoToDefinition:       {"cmd+b", "ctrl+alt+b"},
 		mGoToImplementation:   {"alt+cmd+b", "alt+shift+b"},
+		mGoToTest:             {"cmd+shift+t", "alt+shift+t"},
+		mReopenTab:            {"cmd+alt+shift+t", "alt+shift+w"}, // ⇧⌘T goes to the test; IntelliJ has no chord for it
+		mGenerate:             {"cmd+n", "ctrl+n"},                // in the editor; in Files a new file
 		mReformat:             {"alt+cmd+l", "alt+shift+l"},
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mSwitchWorkspace:      {"ctrl+alt+shift+o", "ctrl+alt+w"}, // ⌃⌥O optimizes imports

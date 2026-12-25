@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -756,10 +757,9 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		path := q.catalog.current
 		s.closeQuick()
 		if f := s.files[path]; f != nil && f.ready() {
-			// The column is a character's, as the line shows it; Go Back
-			// returns to where the caret was.
+			// Go Back returns to where the caret was.
 			line := min(entry.line, f.doc.Lines())
-			col := f.doc.Tabs().ColAt(f.doc.Line(line-1), entry.col-1) + 1
+			col := compilerColumn(f.lang, f.doc.Line(line-1), entry.col) + 1
 			s.openAt(place{path: path, line: line, col: col}, fx)
 			s.focus.Select(int(PaneEditor))
 		}
@@ -773,6 +773,19 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 	case quickEntrySymbol:
 		s.acceptQuickSymbol(entry, fx, alternate)
 	}
+}
+
+// compilerColumn is the byte of line at column col (from 1) as lang's
+// compiler counts: Go in bytes, others in characters, a tab as one.
+func compilerColumn(lang, line string, col int) int {
+	at := 0
+	for i := 1; i < col && at < len(line); i++ {
+		_, n := utf8.DecodeRuneInString(line[at:])
+		if at += n; lang == "go" {
+			i += n - 1
+		}
+	}
+	return at
 }
 
 // flipQuickSetting turns entry i's switch setting on or off and saves

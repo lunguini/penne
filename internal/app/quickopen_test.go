@@ -782,3 +782,32 @@ func TestQuickOpenKeepsTheFolderThatDiffers(t *testing.T) {
 		}
 	}
 }
+
+// ⌘L takes a compiler's column: Go's counts bytes, a tab as one; others'
+// count characters.
+func TestCompilerColumn(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		lang, line string
+		col, want  int
+	}{
+		{"go", "\t\treturn x", 3, 2}, {"go", "\té := x", 5, 4}, {"go", "\té := x", 3, 3}, {"typescript", "\té = x", 4, 4},
+		{"go", "x", 9, 1}, {"go", "x", 1, 0}, {"go", "x", 0, 0},
+	} {
+		if got := compilerColumn(c.lang, c.line, c.col); got != c.want {
+			t.Errorf("%s %q column %d is byte %d, want %d", c.lang, c.line, c.col, got, c.want)
+		}
+	}
+	d := templating(t, "main.go", "package main\n\nfunc f() {\n\t\treturn\n}\n", 0)
+	d.State().settings.cfg.Keymap.Preset = "intellij"
+	d.State().resolveKeys()
+	d.Send(cmdKey('l'))
+	d.Settle()
+	typeText(d, "4:3")
+	d.Settle()
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if got := d.State().currentFile().doc.Cursor(); got != (buffer.Pos{Line: 3, Col: 2}) {
+		t.Errorf("4:3 is %v", got)
+	}
+}

@@ -1,10 +1,12 @@
 package app
 
 import (
+	"go/token"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/fuzzy"
 )
 
@@ -16,7 +18,8 @@ import (
 // beats a prefix that matches only folded, which beats any other match; within that, items chosen before in
 // this language (more often and lately: launchBonus over the accepted
 // history) go first, then the one the source preselects, then what is
-// nearer the caret (the enclosing definition, then the file), then letters
+// nearer the caret (the enclosing definition, then the file; of prefixes
+// that match case and all, this goes before the preselected), then letters
 // whose case matches, then (for a fuzzy match) a better fuzzy score, and
 // last the source's own order (a server's sortText).
 
@@ -97,6 +100,8 @@ func rankCompletion(items []completionItem, word string, accepted []string) []fu
 			return b.class - a.class
 		case a.usage != b.usage:
 			return b.usage - a.usage
+		case a.class == 3 && a.local != b.local: // used near, as typed: over what the server would pick
+			return b.local - a.local
 		case a.preselect != b.preselect:
 			if a.preselect {
 				return -1
@@ -115,6 +120,54 @@ func rankCompletion(items []completionItem, word string, accepted []string) []fu
 	}
 	return hits
 }
+
+// nearLines is how far from the caret a name counts as used near it.
+const nearLines = 200
+
+// markNear notes which of items, a server's, are names in the lines around
+// pos. It runs off the loop.
+func markNear(items []completionItem, text buffer.Text, pos buffer.Pos) {
+	used := map[string]bool{}
+	for i := max(pos.Line-nearLines, 0); i < min(pos.Line+nearLines+1, text.Lines()); i++ {
+		line := text.Line(i)
+		for col := 0; col < len(line); {
+			end := wordEnd(line, col)
+			if end == col {
+				_, n := utf8.DecodeRuneInString(line[col:])
+				col += n
+				continue
+			}
+			if i != pos.Line || pos.Col < col || pos.Col > end { // not the word being typed
+				used[line[col:end]] = true
+			}
+			col = end
+		}
+	}
+	for i := range items {
+		if it := &items[i]; it.local == localElsewhere && !it.template && used[orLabel(it.filter, *it)] {
+			it.local = localFile
+		}
+	}
+}
+
+// bareKeyword reports word as one of lang's that a line may end with: Enter
+// after it starts a new line, whatever is suggested.
+func bareKeyword(lang, word string) bool {
+	switch templateLanguage(lang) {
+	case "go":
+		return token.IsKeyword(word)
+	case "typescript", langVue:
+		return slices.Contains(scriptKeywords, word)
+	case "python":
+		return slices.Contains(pythonKeywords, word)
+	}
+	return false
+}
+
+var (
+	scriptKeywords = strings.Fields("async await break case catch class const continue debugger default delete do else enum export extends finally for function if import in interface let new of return switch throw try typeof var void while with yield")
+	pythonKeywords = strings.Fields("and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield")
+)
 
 // rememberAccepted puts label at the front of lang's history of chosen
 // suggestions, kept with the workspace and bounded.

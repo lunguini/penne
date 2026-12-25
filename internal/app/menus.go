@@ -56,7 +56,7 @@ var menuCatalog = [...]commandMenu{
 var movedCommands = map[string][]string{
 	menuNavigatePrefix: {
 		mGoToFile, mGoToSymbol, mFileSymbols, mGoToLine, mRecentFiles, mRecentLocations, mGoBack, mGoForward, mLastEdit,
-		mGoToDefinition, mGoToImplementation, mFindUsages, mCallHierarchy, mTypeHierarchy, mNextProblem, mPrevProblem,
+		mGoToDefinition, mGoToImplementation, mGoToTest, mFindUsages, mCallHierarchy, mTypeHierarchy, mNextProblem, mPrevProblem,
 		mBookmarkToggle, mBookmarkMnemonic, mShowBookmarks, mGoToBookmark0, mGoToBookmark1, mGoToBookmark2, mGoToBookmark3,
 		mGoToBookmark4, mGoToBookmark5, mGoToBookmark6, mGoToBookmark7, mGoToBookmark8, mGoToBookmark9,
 	},
@@ -263,12 +263,12 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mNextMatch), edit(mSelectAllOccurrences), edit(mExtendSelection), edit(mShrinkSelection),
 			sep,
-			edit(mSuggest), edit(mQuickFix), edit(mParameterInfo), edit(mQuickDoc),
+			edit(mSuggest), edit(mQuickFix), edit(mGenerate), edit(mParameterInfo), edit(mQuickDoc),
 		},
 		menuNavigatePrefix: {
 			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
 			sep, item(mRecentFiles), item(mRecentLocations), edit(mGoBack), edit(mGoForward), item(mLastEdit),
-			sep, edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mCallHierarchy), edit(mTypeHierarchy),
+			sep, edit(mGoToDefinition), edit(mGoToImplementation), edit(mGoToTest), edit(mFindUsages), edit(mCallHierarchy), edit(mTypeHierarchy),
 			sep, edit(mNextProblem), edit(mPrevProblem),
 			sep, {Label: "Bookmarks", Items: append([]flatte.MenuItem{bookmarkToggle}, s.bookmarkMenuItems()...)},
 		},
@@ -443,7 +443,7 @@ func (s *State) canEditMenu(id string) bool {
 	case mStartLine, mStartLineBefore:
 		_, field := s.textInput()
 		return field == nil
-	case mGoToDefinition, mFindUsages:
+	case mGoToDefinition, mFindUsages, mGoToTest, mGenerate:
 		return true
 	}
 	return !slices.Contains(serverCommands, id) || s.hasServer()
@@ -525,6 +525,10 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.goToDefinition(fx)
 	case mGoToImplementation:
 		s.goToImplementation(fx)
+	case mGoToTest:
+		s.goToTest(fx)
+	case mGenerate:
+		s.askActions(generateAsk, fx)
 	case mReformat:
 		s.reformat(fx)
 	case mOptimizeImports:
@@ -667,7 +671,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll,
 		mFoldTree, mUnfoldTree, mFoldLevel1, mFoldLevel2, mFoldLevel3, mFoldLevel4,
 		mDuplicate, mDeleteLine, mJoinLines, mStartLine, mStartLineBefore, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
-		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+		mGoToImplementation, mGoToTest, mGenerate, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,
 		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy:
 		s.editMenu(id, fx)
