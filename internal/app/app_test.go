@@ -49,9 +49,8 @@ func TestScanFillsTreeAndHeader(t *testing.T) {
 func TestOpenFileShowsLinesWithGutter(t *testing.T) {
 	d := start(t, 120)
 	selectPath(t, d, "cmd/demo/main.go")
-	f := d.Send(key(flatte.KeyEnter))
-	if !strings.Contains(frameText(f), "Loading…") {
-		t.Fatalf("open did not show loading:\n%s", frameText(f))
+	if f := d.Send(key(flatte.KeyEnter)); strings.Contains(frameText(f), "Loading…") {
+		t.Fatalf("open says at once that it loads:\n%s", frameText(f))
 	}
 	if d.State().focused() != PaneEditor {
 		t.Fatalf("focus = %v, want editor", d.State().focused())

@@ -211,7 +211,7 @@ func TestWhatCountsAsANavigationInADiff(t *testing.T) {
 		t.Fatalf("a press far from the last place: history %+v, want %+v on top", s.navigationBack, before)
 	}
 	clickXY(d, body.X+20, body.Y+5)
-	s.diffClick(idDiffAll)
+	s.diffClick(idDiffAll, flatte.Effects[State]{})
 	d.Send(key(flatte.KeyDown))
 	if len(s.navigationBack) != n+2 || !dv.all {
 		t.Fatalf("a near press and showing every line: history %+v", s.navigationBack)
@@ -259,7 +259,7 @@ func TestADiffPlaceInAFoldOpensIt(t *testing.T) {
 	d := placesDriver(t, placesRoot(t))
 	s := d.State()
 	dv := openForDiff(t, d, "a.txt")
-	s.diffClick(idDiffAll)
+	s.diffClick(idDiffAll, flatte.Effects[State]{})
 	d.Settle()
 	dv.pos = 199
 	d.Send(flatte.LeaveEvent{})

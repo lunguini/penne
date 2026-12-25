@@ -343,6 +343,8 @@ func (s *State) commitRunAt(top, label string, work func(ctx context.Context, to
 				s.commitFailed(top, failed.Output)
 			case err != nil:
 				c.err = err.Error()
+			default:
+				s.branches.err = "" // an older failure, answered by this
 			}
 			s.loadWork(fx)
 			s.loadGitStatus(fx, top)
@@ -390,7 +392,10 @@ func (s *State) toggleStage(i int, fx flatte.Effects[State]) {
 
 // openCommitRow shows row i's diff: what is staged against HEAD, else the
 // working copy against what is staged; a conflict opens the file.
-func (s *State) openCommitRow(i int, fx flatte.Effects[State]) {
+func (s *State) openCommitRow(i int, fx flatte.Effects[State]) { s.openCommitTab(i, true, fx) }
+
+// openCommitTab is openCommitRow in a tab that stays (keep) or a preview's.
+func (s *State) openCommitTab(i int, keep bool, fx flatte.Effects[State]) {
 	c := &s.commit
 	if i < 0 || i >= len(c.rows) {
 		return
@@ -406,11 +411,11 @@ func (s *State) openCommitRow(i int, fx flatte.Effects[State]) {
 	path := s.commitPath(r.entry.Path)
 	switch r.area {
 	case vcs.Staged:
-		s.openDiff(path, stagedRev, true, fx)
+		s.openDiffTab(path, stagedRev, true, keep, fx)
 	case vcs.Conflicted:
 		s.openMerge(path, fx)
 	default:
-		s.openDiff(path, indexRev, true, fx)
+		s.openDiffTab(path, indexRev, true, keep, fx)
 	}
 }
 
@@ -690,6 +695,9 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	naming := c.naming.takes(k, ' ', s.deps.now())
 	if k.Mod != 0 && (k.Key == flatte.KeyLeft || k.Key == flatte.KeyRight) && s.shortcut(k, fx) {
 		return true // ⌥⌘← and ⌥⌘→ go back and forward; the plain arrows fold
+	}
+	if s.listStepKey(k, fx) {
+		return true
 	}
 	switch k.Key {
 	case flatte.KeyLeft, flatte.KeyRight:

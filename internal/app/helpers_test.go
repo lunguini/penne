@@ -864,3 +864,11 @@ func windowFrame(s *State, wl flatte.LayoutEvent, m layout.Metrics, delivered ma
 		handle += time.Since(t3)
 	}
 }
+
+// labelsOnly is the items of a menu by their labels.
+func labelsOnly(items []flatte.MenuItem) (out []string) {
+	for _, item := range items {
+		out = append(out, item.Label)
+	}
+	return
+}

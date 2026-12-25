@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 
 	"go.lsp.dev/protocol"
 
@@ -26,11 +27,32 @@ type actionAsk struct {
 	penne   bool
 	apply   bool
 	none    string
+	// generate: Penne's own of what is not there yet join.
+	generate bool
+	// takes keeps, of a kind that holds others too, the actions meant (nil: all).
+	takes func(lsp.CodeAction) bool
 }
 
 // quickFixAsk is Show Quick Fixes (⌥↩): everything the server offers here,
 // Penne's own first.
 var quickFixAsk = actionAsk{penne: true}
+
+// generateAsk is Generate… (IntelliJ's ⌘N in the editor): what the server
+// can write here, and Penne's own (a component's missing declaration, a test
+// for a file without one).
+var generateAsk = actionAsk{
+	only: []string{
+		string(protocol.CodeActionKindSource) + ".addTest",
+		string(protocol.CodeActionKindRefactorRewrite) + ".fillStruct", string(protocol.CodeActionKindRefactorRewrite) + ".fillSwitch",
+		string(protocol.CodeActionKindRefactorRewrite) + ".addTags", string(protocol.CodeActionKindRefactorRewrite) + ".removeTags",
+		string(protocol.CodeActionKindRefactorRewrite) + ".property.generateAccessors",
+		string(protocol.CodeActionKindQuickFix),
+	},
+	caption: "Generate", generate: true, none: "Nothing to generate here",
+	takes: func(a lsp.CodeAction) bool { // of the fixes, those that write an interface's methods
+		return !a.QuickFix() || strings.HasPrefix(a.Title, "Declare missing methods") || strings.HasPrefix(a.Title, "Implement ")
+	},
+}
 
 // kinds keeps the actions of the kinds asked for (a server may answer
 // with others): a kind, or one under it.
@@ -39,7 +61,7 @@ func (a actionAsk) kinds(actions []lsp.CodeAction) []lsp.CodeAction {
 		return actions
 	}
 	return slices.DeleteFunc(actions, func(c lsp.CodeAction) bool {
-		return !slices.ContainsFunc(a.only, func(kind string) bool { return kindUnder(c.Kind, protocol.CodeActionKind(kind)) })
+		return a.takes != nil && !a.takes(c) || !slices.ContainsFunc(a.only, func(kind string) bool { return kindUnder(c.Kind, protocol.CodeActionKind(kind)) })
 	})
 }
 

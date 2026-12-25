@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -112,11 +113,12 @@ func (s *State) openHistory(path string, from, to int, fx flatte.Effects[State])
 		s.histories = map[string]*historyList{}
 	}
 	hl := &historyList{path: path, from: from, to: to, loading: true}
+	hl.list.SetMultiple(true) // two to compare
 	s.histories[key] = hl
 	root, file := s.root, onDisk(s.root, path)
 	flatte.Latest(fx, "history:"+key,
 		func(ctx context.Context) ([]vcs.CommitInfo, error) {
-			return vcs.History(ctx, file, from, to, historyLimit)
+			return fileHistory(ctx, root, file, from, to, historyLimit)
 		},
 		func(s *State, commits []vcs.CommitInfo, err error) {
 			if s.root != root || s.histories[key] != hl {
@@ -157,29 +159,118 @@ func (s *State) openHistoryRow(hl *historyList, i int, fx flatte.Effects[State])
 		return
 	}
 	hl.list.Select(i)
-	s.openDiff(hl.path, commitRev(hl.commits[i].Hash), false, fx)
+	c := hl.commits[i]
+	s.openDiff(hl.path, commitChange(c), false, fx)
+	dv := s.diffs[diffKey(hl.path, commitChange(c))]
+	if dv == nil {
+		return
+	}
+	dv.dropPart()
+	if c.Lines != ([2]vcs.LineSpan{}) { // a history of some lines: the commit's change to those
+		dv.part = &[2]lineRun{runOf(c.Lines[0]), runOf(c.Lines[1])}
+		dv.all, dv.open, dv.pos = false, nil, 0
+		dv.foldVersion++
+	}
 }
 
-// historyClick opens a row's commit.
-func (s *State) historyClick(target string, fx flatte.Effects[State]) bool {
+func runOf(sp vcs.LineSpan) lineRun { return lineRun{sp.From - 1, sp.From - 1 + sp.N} }
+
+// historyClick opens a row's commit; with ⌘ or ⇧ it selects the row too.
+func (s *State) historyClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	hl := s.shownHistory()
-	n, ok := strings.CutPrefix(target, historyRowPrefix)
+	i, ok := rowOf(m.Target, historyRowPrefix)
 	if hl == nil || !ok {
 		return false
 	}
-	if i, err := strconv.Atoi(n); err == nil {
-		s.openHistoryRow(hl, i, fx)
+	if !hl.local && m.Mod&(flatte.ModSuper|flatte.ModShift) != 0 {
+		hl.list.Handle(strings.TrimSuffix(historyRowPrefix, ":"), m)
+		return true
 	}
+	s.openHistoryRow(hl, i, fx)
 	return true
 }
 
-// historyKeyEvent moves through the list; Enter opens a commit.
+// What a commit's row in a file's history offers, and two selected ones:
+// their argument is the file and what to compare, a line each.
+const (
+	actHistoryOpen    = "history.previous"
+	actHistoryCompare = "history.compare"
+	actHistoryCopy    = "history.copy"
+)
+
+// chosenTwo is the comparison of the two commits selected, the older first
+// ("": not two).
+func (hl *historyList) chosenTwo() string {
+	two := hl.list.Selection()
+	if hl.local || len(two) != 2 || two[1] >= len(hl.commits) {
+		return ""
+	}
+	older, newer := hl.commits[two[1]], hl.commits[two[0]]
+	return namedRev(older.Names[1], newer.Names[1], older.Hash+".."+newer.Hash)
+}
+
+// historyMenu is row i's menu, or the two selected rows'.
+func historyMenu(hl *historyList, i int) []flatte.MenuItem {
+	if hl == nil || hl.local || i >= len(hl.commits) {
+		return nil
+	}
+	c := hl.commits[i]
+	if two := hl.chosenTwo(); two != "" && hl.list.IsSelected(i) {
+		return []flatte.MenuItem{action(actHistoryCompare, hl.path+"\n"+two, "Compare Selected Commits")}
+	}
+	copyHash := action(actHistoryCopy, c.Hash, "Copy Hash")
+	copyHash.Keys = []flatte.KeyEvent{copyHashKey}
+	return []flatte.MenuItem{
+		action(actHistoryOpen, hl.path+"\n"+commitChange(c), "Compare with Previous"),
+		action(actHistoryCompare, hl.path+"\n"+commitVersion(c), "Compare with Working Copy"),
+		menuSep, copyHash,
+	}
+}
+
+func (s *State) historyAction(act, arg string, fx flatte.Effects[State]) {
+	if act == actHistoryCopy {
+		fx.SetClipboard(arg)
+		return
+	}
+	path, rev, _ := strings.Cut(arg, "\n")
+	if hl := s.shownHistory(); act == actHistoryOpen && hl != nil && hl.path == path {
+		if i := slices.IndexFunc(hl.commits, func(c vcs.CommitInfo) bool { return commitChange(c) == rev }); i >= 0 {
+			s.openHistoryRow(hl, i, fx) // at the history's lines
+			return
+		}
+	}
+	s.openDiff(path, rev, false, fx)
+}
+
+// compareChosen compares the two commits selected in hl, or the one with
+// the working copy.
+func (s *State) compareChosen(hl *historyList, fx flatte.Effects[State]) {
+	rev := hl.chosenTwo()
+	if i := hl.list.Cursor(); rev == "" && i < len(hl.commits) {
+		rev = commitVersion(hl.commits[i])
+	}
+	if rev != "" {
+		s.openDiff(hl.path, rev, false, fx)
+	}
+}
+
+// historyKeyEvent moves through the list; Enter opens a commit, or compares
+// the two selected with ⇧ and the arrows.
 func (s *State) historyKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	hl := s.shownHistory()
 	if hl == nil {
 		return false
 	}
-	if k.Key == flatte.KeyEnter {
+	switch {
+	case !hl.local && isCopyHash(k):
+		if i := hl.list.Cursor(); i < len(hl.commits) {
+			fx.SetClipboard(hl.commits[i].Hash)
+		}
+		return true
+	case k.Key == flatte.KeyEnter && hl.chosenTwo() != "":
+		s.compareChosen(hl, fx)
+		return true
+	case k.Key == flatte.KeyEnter:
 		s.openHistoryRow(hl, hl.list.Cursor(), fx)
 		return true
 	}
@@ -226,7 +317,7 @@ func (s *State) historyPageAt(v paneView, hl *historyList, g bool) layout.Node {
 	rows := make([]layout.Node, 0, len(hl.commits))
 	for i, c := range hl.commits {
 		rows = append(rows, kit.ListRow{
-			ID: v.id(historyRowPrefix) + strconv.Itoa(i), Title: c.Summary, Meta: c.Short(), Selected: i == hl.list.Cursor(), Active: focused,
+			ID: v.id(historyRowPrefix) + strconv.Itoa(i), Title: c.Summary, Meta: c.Short(), Selected: hl.list.IsSelected(i), Active: focused,
 			Tooltip:  c.Hash + "\n" + c.Author + " <" + c.Email + ">",
 			Trailing: []layout.Node{layout.Label{Text: c.Author + "  " + c.When.Format(time.DateOnly), Style: subtle}},
 		}.Layout())

@@ -178,6 +178,8 @@ type diffView struct {
 	// The current change (diffstep.go).
 	at      int    // which of its changes, counted from 1 (0: none yet)
 	atKey   string // that change's key
+	edge    int    // the step past the last (1) or first (-1) change that named the next file
+	land    int    // once compared, go to its first change (1) or its last (-1)
 	ahead   bool   // it stands where that one was: a step on lands on it
 	stepped bool   // what is picked is what a step picked, not the user
 
@@ -187,6 +189,9 @@ type diffView struct {
 
 	open map[int]bool // folds opened, by their first line on the HEAD side
 	all  bool         // every line shows (no folds)
+	// part is the lines the diff is shown for, on each side, those of a
+	// history of some lines (nil: the whole file).
+	part *[2]lineRun
 
 	pos float64 // the first visible row, fractional when scrolled smoothly
 
@@ -286,6 +291,7 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, error) {
 	root, store := s.root, s.localStore()
 	old := s.renamedFrom(path, rev)
+	was, _, _ := namesOf(rev)
 	_, rev, _ = branchRevOf(rev)
 	id, fallback, session := sessionOf(rev)
 	var firstTool time.Time
@@ -301,7 +307,7 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		var err error
 		from, _, pair := revPair(rev)
 		_, _, twoFiles := filesOf(rev)
-		file := onDisk(root, cmp.Or(old, path)) // as rev calls it
+		file := onDisk(root, cmp.Or(was, old, path)) // as rev calls it
 		switch {
 		case session && old != "":
 			return renamedBase(ctx, store, root, path, old, id, fallback, firstTool, toolChanged(root, path, files) || toolChanged(root, old, files))
@@ -357,7 +363,8 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			if _, gone, ok := filesOf(rev); ok && gone {
 				l.disk = diffDisk{gone: true}
 			} else if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
-				l.disk, err = revSide(ctx, file, path, lang, to)
+				_, now, _ := namesOf(rev)
+				l.disk, err = revSide(ctx, onDisk(root, cmp.Or(now, path)), path, lang, to)
 			} else {
 				l.disk, err = readDiffDisk(root, path, lang)
 			}
@@ -915,7 +922,7 @@ func (s *State) diffKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if dv.treeGone {
 		return s.removedKey(s.removedUnder(dv.path), k, fx)
 	}
-	if s.chosenKey(dv, k) {
+	if s.chosenKey(dv, k) || s.diffShortcut(k, fx) {
 		return true
 	}
 	page := float64(max(s.editorRows-1, 1))
@@ -953,7 +960,7 @@ func (s *State) diffKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 }
 
 // diffClick handles the diff bar's buttons.
-func (s *State) diffClick(target string) bool {
+func (s *State) diffClick(target string, fx flatte.Effects[State]) bool {
 	dv := s.shownDiff()
 	if dv == nil {
 		return false
@@ -963,9 +970,9 @@ func (s *State) diffClick(target string) bool {
 	}
 	switch target {
 	case idDiffPrev:
-		s.stepChange(-1)
+		s.stepChange(-1, fx)
 	case idDiffNext:
-		s.stepChange(1)
+		s.stepChange(1, fx)
 	case idDiffMode:
 		s.diffUnified = !s.diffUnified
 		s.clampDiff(s.shownDiff())
@@ -973,7 +980,7 @@ func (s *State) diffClick(target string) bool {
 		s.toggleDiffText()
 	case idDiffAll:
 		dv := s.shownDiff()
-		dv.all, dv.open = !dv.all, nil
+		dv.all, dv.open, dv.part = !dv.all, nil, nil
 		dv.foldVersion++
 		s.clampDiff(dv)
 	case idDiffHideFormatting:
@@ -1105,6 +1112,8 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {
 		switch {
+		case r.Outside:
+			out = append(out, d.fold(r))
 		case r.Kind == diff.Note:
 			out = append(out, d.note(r, top+i))
 		case r.Kind == diff.Remark:
@@ -1147,7 +1156,9 @@ func (s *State) diffBodyClick(dv *diffView, y float64) {
 	case diff.Remark:
 		s.editComment(dv.remarks[row.Mark].id)
 	case diff.Note:
-		if row.HasJump {
+		if row.Outside {
+			s.showWhole(dv, i)
+		} else if row.HasJump {
 			s.jumpToDiffLine(dv, row.JumpTo, row.JumpB)
 		}
 	case diff.FormattingFold:
@@ -1164,10 +1175,54 @@ func (s *State) diffBodyClick(dv *diffView, y float64) {
 }
 
 func (s *State) jumpToDiffLine(dv *diffView, line int, sideB bool) {
+	dv.showLine(line, sideB)
 	if i := diffRowAt(s.diffRows(dv), line, sideB); i >= 0 {
 		s.navigationWatch.jump = true // Go Back returns from it, when far
 		dv.pos = float64(max(i-diffContext, 0))
 		s.clampDiff(dv)
+	}
+}
+
+// showWhole shows the changes outside dv's part, which its row at stands
+// for; the lines in view stay where they are.
+func (s *State) showWhole(dv *diffView, at int) {
+	rows := s.diffRows(dv)
+	step, line, sideB, off := 1, -1, true, 0.0
+	if at > 0 {
+		step = -1
+	}
+	for k := at + step; k >= 0 && k < len(rows); k += step { // the part's nearest line
+		if r := rows[k]; r.Kind != diff.Note && (r.A >= 0 || r.B >= 0) {
+			line, sideB, off = r.B, r.B >= 0, dv.pos-float64(k)
+			if !sideB {
+				line = r.A
+			}
+			break
+		}
+	}
+	dv.dropPart()
+	if k := diffRowAt(s.diffRows(dv), line, sideB); k >= 0 {
+		dv.pos = float64(k) + off
+	}
+	s.clampDiff(dv)
+}
+
+// dropPart has dv show the whole file.
+func (dv *diffView) dropPart() {
+	if dv.part != nil {
+		dv.part = nil
+		dv.foldVersion++
+	}
+}
+
+// showLine is dropPart when line is not in dv's part.
+func (dv *diffView) showLine(line int, sideB bool) {
+	side := 0
+	if sideB {
+		side = 1
+	}
+	if dv.part != nil && !dv.part[side].has(line) {
+		dv.dropPart()
 	}
 }
 

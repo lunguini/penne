@@ -113,7 +113,19 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		}
 		return s.changeMenu(n)
 	}
+	if n, ok := rowOf(base, historyRowPrefix); ok {
+		if !other {
+			v = s.paneView(s.pane)
+		}
+		return historyMenu(v.shownHistory(), n)
+	}
 	switch {
+	case base == idTermBody:
+		tm := s.terminalAtPane(i)
+		if tm == nil || tm.screen.MouseMode() && !tm.exited {
+			return nil
+		}
+		return slices.Concat(s.terminalLinkMenu(tm, press), s.terminalMenu(tm), s.newTerminalHereItem(i))
 	case other:
 		return nil
 	case strings.HasPrefix(target, commitRowPrefix):
@@ -129,12 +141,6 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		items = append(items, treeCreateItems("")...)
 		items = append(items, s.placeMenu("", s.rootAbs())...)
 		return append(items, menuSep, s.moveSideItem("files"))
-	case base == idTermBody:
-		tm := s.terminalAtPane(i)
-		if tm == nil || tm.screen.MouseMode() && !tm.exited {
-			return nil
-		}
-		return append(s.terminalMenu(tm), s.newTerminalHereItem(i)...)
 	case strings.HasPrefix(target, agentPrefix):
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
@@ -220,7 +226,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		item(mCut), item(mCopy), item(mPaste), item(mSelectAll),
 		sep,
 		item(mFind), item(mReplace), item(mNextMatch),
-		sep, item(mGoToDefinition), item(mFindUsages),
+		sep, item(mGoToDefinition), item(mGoToTest), item(mFindUsages),
 		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
 		sep, s.sendMenu(sendFromCode),
@@ -254,7 +260,7 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	s.focus.Select(int(PaneEditor))
 	s.find.focused = false
 	switch e.ID {
-	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mFindUsages,
+	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mGoToTest, mFindUsages,
 		mRename, mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 	default:
 		if !strings.HasPrefix(e.ID, actSendAgent+actSep) || e.Press.Target == "" { // Send to Agent: the line under the pointer
@@ -327,6 +333,7 @@ const (
 	actRenamePath       = "tree.rename"
 	actDuplicatePath    = "tree.duplicate"
 	actTrashPath        = "tree.trash"
+	actTermLink         = "terminal.openLink"
 	actCompareWith      = "path.compareWith"
 	actCompareClipboard = "path.compareClipboard"
 	actSep              = "\x00"
@@ -625,7 +632,11 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 			s.comparePair(filePair{first, second}, fx)
 			break
 		}
-		s.pickCompared(s.tabNamed(arg))
+		s.pickCompared(s.tabNamed(arg), fx)
+	case actTermLink:
+		s.openTerminalLink(arg, fx)
+	case actHistoryOpen, actHistoryCompare, actHistoryCopy:
+		s.historyAction(act, arg, fx)
 	case actCompareClipboard:
 		s.compareClipboard(s.tabNamed(arg), false, fx)
 	case actReview:

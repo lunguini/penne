@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -63,6 +64,7 @@ const (
 	quickEntryCalc      // an arithmetic result, copied on Enter
 	quickEntryTheme     // a theme to switch to (Settings ▸ Theme's choices)
 	quickEntryWorkspace // a workspace to open (the switcher's)
+	quickEntryRevision  // a branch or commit to compare a file with (compare.go)
 	quickEntryText      // find the query in the files' text (the Find window)
 )
 
@@ -537,6 +539,14 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 	if !q.open || q.filesOnly() {
 		return
 	}
+	q.candidates = s.quickFiles().all()
+	s.rerankKept(fx)
+}
+
+// rerankKept ranks again what is searched, keeping the selection on its
+// entry.
+func (s *State) rerankKept(fx flatte.Effects[State]) {
+	q := &s.quick
 	selected := ""
 	oldCursor, oldTop := q.cursor, q.top
 	if q.cursor >= 0 && q.cursor < len(q.entries) {
@@ -546,7 +556,6 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 		selected = q.pendingKey
 		oldCursor, oldTop = q.pendingCursor, q.pendingTop
 	}
-	q.candidates = s.quickFiles().all()
 	if q.symbolMode() != quickGeneral {
 		s.rerank(fx)
 		return
@@ -706,6 +715,10 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 			path = nameIn(s.root, path)
 		}
 		s.openQuickFile(path, alternate, fx)
+	case quickEntryRevision:
+		compared := q.compared
+		s.closeQuick()
+		s.openDiff(compared, entry.actionID, false, fx)
 	case quickEntryCommand:
 		s.closeQuick()
 		s.menu(entry.commandID, fx)
@@ -756,10 +769,9 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		path := q.catalog.current
 		s.closeQuick()
 		if f := s.files[path]; f != nil && f.ready() {
-			// The column is a character's, as the line shows it; Go Back
-			// returns to where the caret was.
+			// Go Back returns to where the caret was.
 			line := min(entry.line, f.doc.Lines())
-			col := f.doc.Tabs().ColAt(f.doc.Line(line-1), entry.col-1) + 1
+			col := compilerColumn(f.lang, f.doc.Line(line-1), entry.col) + 1
 			s.openAt(place{path: path, line: line, col: col}, fx)
 			s.focus.Select(int(PaneEditor))
 		}
@@ -773,6 +785,19 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 	case quickEntrySymbol:
 		s.acceptQuickSymbol(entry, fx, alternate)
 	}
+}
+
+// compilerColumn is the byte of line at column col (from 1) as lang's
+// compiler counts: Go in bytes, others in characters, a tab as one.
+func compilerColumn(lang, line string, col int) int {
+	at := 0
+	for i := 1; i < col && at < len(line); i++ {
+		_, n := utf8.DecodeRuneInString(line[at:])
+		if at += n; lang == "go" {
+			i += n - 1
+		}
+	}
+	return at
 }
 
 // flipQuickSetting turns entry i's switch setting on or off and saves
@@ -910,7 +935,7 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	empty := q.message
 	if empty == "" {
 		empty = "No matching results"
-		if q.filesOnly() {
+		if q.places != nil {
 			empty = "No matching files"
 		}
 	}

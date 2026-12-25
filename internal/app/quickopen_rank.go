@@ -196,12 +196,25 @@ func quickPathQuery(query string) bool {
 func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input string, places bool) quickRank {
 	if places {
 		result := quickRank{hits: rankQuick(candidates, input)}
+		var revisions []quickAction // what else a file can be compared with
+		for _, a := range catalog.actions {
+			if a.kind == quickEntryRevision {
+				revisions = append(revisions, a)
+			}
+		}
 		if input == "" {
-			result.entries = quickEmptyEntries(result.hits, quickCatalog{})
+			result.entries = withRevisions(quickEmptyEntries(result.hits, quickCatalog{}), revisions)
 			return result
 		}
+		groups := rankQuickActions(revisions, input, nil)
+		files := make([]quickEntry, 0, len(result.hits))
 		for _, hit := range result.hits {
-			result.entries = append(result.entries, quickFileEntry(hit, "Files"))
+			files = append(files, quickFileEntry(hit, "Files"))
+		}
+		groups = append([][]quickEntry{files}, groups...)
+		sort.SliceStable(groups, func(i, j int) bool { return quickGroupScore(groups[i]) > quickGroupScore(groups[j]) })
+		for _, group := range groups {
+			result.entries = append(result.entries, group...)
 		}
 		return result
 	}
@@ -249,6 +262,23 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 	}
 	result.entries = append(result.entries, quickTextEntry(catalog, query)...)
 	return result
+}
+
+// withRevisions puts the first revisions of each group before the files
+// that are neither open nor recent.
+func withRevisions(files []quickEntry, revisions []quickAction) []quickEntry {
+	var list []quickEntry
+	n := map[string]int{}
+	for _, a := range revisions {
+		if n[a.group]++; n[a.group] <= quickGroupLimit {
+			list = append(list, quickActionEntry(a, nil, 0))
+		}
+	}
+	at := slices.IndexFunc(files, func(e quickEntry) bool { return e.group == "More files" })
+	if at < 0 {
+		at = len(files)
+	}
+	return slices.Insert(files, at, list...)
 }
 
 // quickTextEntry is the launcher's way on to the files' text, its last row
@@ -497,6 +527,8 @@ func quickActionKey(action quickAction) string {
 		return "theme:" + action.id
 	case quickEntryWorkspace:
 		return "workspace:" + action.id
+	case quickEntryRevision:
+		return "revision:" + action.id
 	}
 	return "action:" + action.id
 }

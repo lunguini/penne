@@ -26,25 +26,8 @@ func StashSave(ctx context.Context, dir, message string, untracked bool) (bool, 
 	if err != nil {
 		return false, err
 	}
-	before, _ := stashRef(ctx, top)
-	args := []string{"stash", "push", "-q"}
-	if untracked {
-		args = append(args, "--include-untracked")
-	}
-	if message = strings.TrimSpace(strings.ReplaceAll(message, "\n", " ")); message != "" {
-		args = append(args, "-m", message)
-	}
-	if _, err = branchGitWrite(ctx, top, args...); err != nil {
-		return false, err
-	}
-	after, _ := stashRef(ctx, top)
-	return after != "" && after != before, nil
-}
-
-// stashRef is the stash's latest commit ("" none).
-func stashRef(ctx context.Context, top string) (string, error) {
-	out, err := branchGit(ctx, top, "rev-parse", "-q", "--verify", "refs/stash")
-	return strings.TrimSpace(string(out)), err
+	hash, err := stashPush(ctx, top, message, untracked)
+	return hash != "", err
 }
 
 // Stashes lists the stashes, newest first.

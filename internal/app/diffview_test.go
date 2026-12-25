@@ -397,11 +397,11 @@ func TestFoldsOpenOnClickAndExpandAll(t *testing.T) {
 	if !strings.Contains(frameText(d.Frame()), "line 1") {
 		t.Fatal("the opened fold's lines do not show")
 	}
-	s.diffClick(idDiffAll)
+	s.diffClick(idDiffAll, flatte.Effects[State]{})
 	if !dv.all || len(s.diffRows(dv)) != 61 || !strings.Contains(frameText(d.Frame()), "Collapse") {
 		t.Fatalf("Expand all: all=%v rows=%d", dv.all, len(s.diffRows(dv)))
 	}
-	s.diffClick(idDiffAll)
+	s.diffClick(idDiffAll, flatte.Effects[State]{})
 	if dv.all || len(s.diffRows(dv)) != folded {
 		t.Fatalf("Collapse: all=%v rows=%d, want %d", dv.all, len(s.diffRows(dv)), folded)
 	}

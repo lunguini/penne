@@ -67,7 +67,7 @@ func (s *State) logRowMenu(i int) []flatte.MenuItem {
 		writes[j].Disabled = busy && !writes[j].Separator
 	}
 	copyHash := action(actLogCopy, h, "Copy Hash")
-	copyHash.Keys = []flatte.KeyEvent{{Rune: 'c', Mod: flatte.ModSuper | flatte.ModAlt | flatte.ModShift}}
+	copyHash.Keys = []flatte.KeyEvent{copyHashKey}
 	items := append([]flatte.MenuItem{copyHash, menuSep}, writes...)
 	return append(items, menuSep, action(actLogCompare, h, "Compare with Local"))
 }
@@ -124,6 +124,13 @@ func (s *State) logAction(act, arg string, fx flatte.Effects[State]) {
 	case actLogHistory:
 		s.showFolderHistory(arg, fx)
 	}
+}
+
+// copyHashKey copies the hash of the commit selected in a list of them.
+var copyHashKey = flatte.KeyEvent{Rune: 'c', Mod: flatte.ModSuper | flatte.ModAlt | flatte.ModShift}
+
+func isCopyHash(k flatte.KeyEvent) bool {
+	return primary(k) && k.Mod.Contains(flatte.ModAlt) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'c' || k.Rune == 'C')
 }
 
 // askName asks for a branch's or tag's name at hash, a commit or a full

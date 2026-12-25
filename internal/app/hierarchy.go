@@ -382,8 +382,10 @@ func (s *State) hierarchyRow(n *hierarchyNode, i int, selected bool) kit.ListRow
 	if n.loading {
 		meta = "…  " + meta
 	}
+	// gopls ends the detail with the file, which the row has with its line.
+	detail := strings.TrimSuffix(n.item.Detail, " • "+filepath.Base(s.uriPath(n.item.URI)))
 	return kit.ListRow{
-		ID: idHierarchyRow + strconv.Itoa(i), Glyph: symbolKindGlyph(serverSymbolKind(n.item.Kind)), Title: n.item.Name, Detail: n.item.Detail, Meta: meta,
+		ID: idHierarchyRow + strconv.Itoa(i), Glyph: symbolKindGlyph(serverSymbolKind(n.item.Kind)), Title: n.item.Name, Detail: detail, Meta: meta,
 		Indent: n.depth, Disclosure: disclosure, Selected: selected, Active: true, Plain: true, Code: true,
 	}
 }

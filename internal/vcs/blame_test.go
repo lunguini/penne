@@ -116,3 +116,32 @@ func summaries(cs []CommitInfo) string {
 	}
 	return out
 }
+
+func TestHistoryNamesTheFileInEachCommit(t *testing.T) {
+	t.Parallel()
+	dir, run := branchRepo(t)
+	const old, now = `the "old" é.txt`, "sub dir/new é.txt"
+	branchWrite(t, dir, old, "1\n2\n3\n4\n5\n6\n7\n8\n")
+	run("add", ".")
+	run("commit", "-qm", "one")
+	branchWrite(t, dir, old, "1\n2\n3\nfour\n5\n6\n7\n8\n")
+	run("commit", "-qam", "two")
+	branchWrite(t, dir, "sub dir/x", "")
+	run("mv", old, now)
+	branchWrite(t, dir, now, "1\n2\n3\nFOUR\n5\n6\n7\n8\n")
+	run("commit", "-qam", "three")
+	branchWrite(t, dir, now, "1\n2\n3\n4!\n5\n6\n7\n8\n")
+	run("commit", "-qam", "four")
+	was := filepath.Join(dir, old)
+	for _, to := range []int{0, 5} {
+		commits, err := History(context.Background(), filepath.Join(dir, now), min(to, 3), to, 10)
+		if err != nil || len(commits) != 4 {
+			t.Fatalf("to %d: %d commits, %v", to, len(commits), err)
+		}
+		for i, want := range [][2]string{{}, {was, ""}, {was, was}, {was, was}} {
+			if commits[i].Names != want {
+				t.Errorf("to %d: %s names %q, want %q", to, commits[i].Summary, commits[i].Names, want)
+			}
+		}
+	}
+}

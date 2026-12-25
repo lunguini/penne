@@ -14,8 +14,7 @@ import (
 )
 
 // ⌘L opens the launcher on ":", which says the lines there are; the
-// line it goes to is a jump, and its column a character's as the line
-// shows it (a tab is a tab stop).
+// line it goes to is a jump, and its column a compiler's (a tab is one).
 func TestGoToLineJumpsAndGoesBack(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
@@ -39,8 +38,8 @@ func TestGoToLineJumpsAndGoesBack(t *testing.T) {
 	if s.activeOverlay() != overlayNone || s.focused() != PaneEditor {
 		t.Fatalf("Enter left overlay %v open, focus %v", s.activeOverlay(), s.focused())
 	}
-	// Line 6 is "\tfmt.Println(...)": with a tab 4 wide, column 6 is the "m".
-	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 5, Col: len("\tf")}) {
+	// Line 6 is "\tfmt.Println(...)": column 6 is the "P" of a compiler.
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 5, Col: len("\tfmt.")}) {
 		t.Fatalf("6:6 put the caret at %+v", got)
 	}
 	// A line past the end is the last; a column past a line's end, its end.
@@ -54,7 +53,7 @@ func TestGoToLineJumpsAndGoesBack(t *testing.T) {
 	}
 	d.Send(cmdKey('['))
 	d.Settle()
-	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 5, Col: len("\tf")}) {
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 5, Col: len("\tfmt.")}) {
 		t.Fatalf("back put the caret at %+v, want the place before the last jump", got)
 	}
 	d.Send(cmdKey('['))

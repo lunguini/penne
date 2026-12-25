@@ -130,7 +130,7 @@ func (s *State) operationBanner(g, compact bool) layout.Node {
 			h = layout.ControlSize()
 		}
 		style := layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}
-		return barLines(g, layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, NoPadding: true, Box: layout.Box{Fill: layout.FillChrome, Round: true}},
+		return barLines(g, layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, PadLeft: 1, PadRight: 1, Box: layout.Box{Fill: layout.FillChrome, Round: true}},
 			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: style, Truncate: true}, leastText(text, style),
 			layout.Button{NodeBase: layout.NodeBase{ID: idCommitAbort, PadLeft: 1, PadRight: 1, Tooltip: abortWarning}, Label: abort})
 	}
@@ -154,7 +154,7 @@ func (s *State) operationBanner(g, compact bool) layout.Node {
 	base := layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadBottom: 1, Box: layout.Box{Fill: layout.FillChrome, Round: true}}
 	labelBase := layout.NodeBase{PadTop: 1}
 	if compact {
-		base.PanePadding, base.Gap, base.PadBottom = false, 0, 0
+		base.PanePadding, base.Gap, base.PadBottom, base.PadLeft, base.PadRight = false, 0, 0, 1, 1
 		labelBase.PadTop = 0
 	}
 	return layout.Col{NodeBase: base, Children: []layout.Node{

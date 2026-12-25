@@ -33,7 +33,7 @@ func TestChangedFilesListDeclarationsAndASummary(t *testing.T) {
 		t.Fatal("a text file got declarations")
 	}
 	text := frameText(d.Frame())
-	for _, want := range []string{"Δ func change", "modified", "+ func fresh", "added", "− func legacy", "deleted", "1 added · 1 modified · 1 deleted in 1 file"} {
+	for _, want := range []string{"Δ func change", "modified", "+ func fresh", "added", "− func legacy", "deleted", "3 symbols: 1 added · 1 modified · 1 deleted in 1 file"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, text)
 		}

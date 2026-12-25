@@ -18,7 +18,6 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/restore"
-	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -29,7 +28,7 @@ type restoring struct {
 	started    bool
 	dir        string // "" when off
 	checkpoint *restore.Checkpoint
-	pending    bool   // the session is being read
+	pending    bool   // the session is being read, or about to be: what was open is not known
 	loaded     bool   // the session was read, so writing replaces nothing unread
 	last       []byte // the state as last written (unchanged state is not rewritten)
 	drafts     drafts // and its unsaved buffers
@@ -60,6 +59,7 @@ type keptText struct{ text, base string }
 // startRestore reads the session (the workspace's terminals too, at
 // launch), applies it, and keeps writing it as it changes.
 func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
+	s.restore.pending = false
 	dir, err := s.deps.stateDir()
 	if err != nil || dir == "" {
 		s.openScanned(fx)
@@ -444,13 +444,15 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 	s.files[path] = loadingFile(path)
 	root := s.root
 	lang, _ := s.languageFor(path)
+	near := s.showsAt(path)
+	s.followLoading(fx)
 	type result struct {
 		l   loaded
 		doc editor.Doc
 	}
 	flatte.Go(fx, "state.file:"+path,
 		func(ctx context.Context) (result, error) {
-			l, err := loadFile(ctx, root, path, lang)
+			l, err := loadFile(ctx, root, path, lang, near)
 			switch {
 			case err == nil && !dirty:
 				return result{l: l}, nil
@@ -463,17 +465,12 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			doc := editor.New(l.text)
 			doc.ReplaceText(l.text.WithLines(strings.Split(kept.text, "\n")))
 			l.text = doc.Text()
-			l.lang, l.colors, l.large = lang, nil, largeText(l.text)
-			if !l.large {
-				l.colors = colorsFor(path, l.text, lang)
-			}
-			if l.colors != nil {
-				jobs := l.colors.Want(0, passLines)
-				l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
-			}
+			l.lang = lang
+			l.color(path, near)
 			return result{l, doc}, nil
 		},
 		func(s *State, r result, err error) {
+			defer s.followLoading(fx)
 			old, ok := s.files[path]
 			if s.root != root || !ok || !old.loading {
 				return // the workspace changed meanwhile

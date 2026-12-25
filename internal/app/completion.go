@@ -157,6 +157,9 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 		if err != nil {
 			return completionAnswer{}, err
 		}
+		if prefix != "" {
+			markNear(l.items, req.text, req.pos)
+		}
 		slices.SortStableFunc(l.items, func(a, b completionItem) int { return cmp.Compare(orLabel(a.sort, a), orLabel(b.sort, b)) })
 		return completionAnswer{list: l, word: prefix, hits: rankCompletion(l.items, prefix, accepted)}, nil
 	}, func(s *State, a completionAnswer, err error) {
@@ -375,7 +378,7 @@ func (s *State) completionKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 }
 
 // completionTyped reports the selected suggestion as what is typed
-// already: Enter then starts a new line rather than accept nothing new.
+// already, or a keyword typed whole with none picked: Enter then starts a new line rather than accept nothing new.
 func (s *State) completionTyped() bool {
 	c := &s.completion
 	f := s.currentFile()
@@ -385,6 +388,9 @@ func (s *State) completionTyped() bool {
 	it := c.items[c.hits[c.cursor].Index]
 	cur := f.doc.Cursor()
 	line := f.doc.Line(cur.Line)
+	if start := wordStart(line, cur.Col); c.cursor == 0 && (start == 0 || line[start-1] != '.') && bareKeyword(f.langAt(cur), line[start:cur.Col]) {
+		return true // "for" and Enter: a new line, not the first suggestion
+	}
 	return len(it.extra) == 0 && it.edit.text == line[completionStart(f.path, f.doc.Text(), cur, f.decoration()):cur.Col]
 }
 

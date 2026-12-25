@@ -143,7 +143,7 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 	s := d.State()
 	delete(s.files, "a.txt")
 	s.closeTab("a.txt", s.shared().each()[0].fx)
-	l, err := loadFile(t.Context(), root, "a.txt", "")
+	l, err := loadFile(t.Context(), root, "a.txt", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

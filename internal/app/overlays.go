@@ -170,8 +170,8 @@ func init() {
 			kind:  overlayDiffOverflow,
 			open:  func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.diffOverflow },
 			close: func(s *State) { s.shownDiff().diffOverflow = false },
-			key:   func(s *State, k flatte.KeyEvent, _ flatte.Effects[State]) bool { return s.diffOverflowKey(k) },
-			mouse: func(s *State, m flatte.MouseEvent, _ flatte.Effects[State]) { s.diffOverflowMouse(m) },
+			key:   func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) bool { return s.diffOverflowKey(k, fx) },
+			mouse: func(s *State, m flatte.MouseEvent, fx flatte.Effects[State]) { s.diffOverflowMouse(m, fx) },
 			view:  panel(func(s *State, w int, g bool) layout.Node { return s.diffOverflowPanel(w, g, s.shownDiff()) }),
 		},
 		{

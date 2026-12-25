@@ -106,6 +106,8 @@ type navigationResult struct {
 	declared []navigationTarget // where the name is declared, when asked for
 	unseen   int                // usages: .vue files with the name that the server does not know
 	served   bool               // a server answered
+	late     bool               // it did not in time: the project's symbols did (standin.go)
+	guessed  bool               // late, and the name may be another's: listed, however few
 	gone     string             // nothing found: the module the name is from, or the path, that is not there
 }
 
@@ -221,6 +223,7 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 		timeout = firstAnswer
 	}
 	waiting := s.waitForPlaces(r, svc, first, fx)
+	standIn := s.standIn(r, f, at, word)
 	flatte.Latest(fx, "navigation.request", func(ctx context.Context) (navigationResult, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -244,9 +247,14 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 		if !served {
 			return navigationResult{gone: r.script.gone()}, errNoServer
 		}
-		locations, err := r.ask(ctx, svc, lsp.PositionQuery{URI: uri, Version: version, At: position})
+		locations, instead, err := orStandIn(ctx, func(ctx context.Context) ([]lsp.Location, error) {
+			return r.ask(ctx, svc, lsp.PositionQuery{URI: uri, Version: version, At: position})
+		}, standIn)
 		if err != nil {
 			return navigationResult{}, err
+		}
+		if n := len(instead.targets); n > 0 {
+			return navigationResult{targets: instead.targets, total: n, late: true, guessed: !instead.certain}, nil
 		}
 		targets, total, clipped := navigationTargets(ctx, rootAbs, locations, sources)
 		if len(targets) == 0 {
@@ -303,6 +311,15 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 		}
 		if err != nil {
 			s.notice = r.action + " failed: " + err.Error()
+			return
+		}
+		if result.late {
+			if result.guessed {
+				s.openNavigationPopup(navigationDefinitions, at, result.targets, result.total, false)
+			} else {
+				s.showPlaceTargets(r.name, at, result.targets, fx)
+			}
+			s.notice = "The " + serverName(svc) + " language server has not answered: found in the project's symbols"
 			return
 		}
 		if !result.served { // it needed no server: nothing to say of one

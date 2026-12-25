@@ -386,7 +386,7 @@ func TestChangeSteppingKeepsItsNoteVisible(t *testing.T) {
 	if len(stops) != 1 || rows[stops[0]-1].Kind != diff.Note {
 		t.Fatalf("change rows %v: %+v", stops, rows)
 	}
-	s.stepChange(1)
+	s.stepChange(1, flatte.Effects[State]{})
 	note := stops[0] - 1
 	if int(dv.pos) > note || int(dv.pos)+s.editorRows <= note {
 		t.Fatalf("change note at row %d is not visible from %v over %d rows", note, dv.pos, s.editorRows)

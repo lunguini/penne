@@ -707,16 +707,6 @@ func Update(ctx context.Context, dir, name string) (int, error) {
 	return countCommits(ctx, top, old+".."+ref), nil
 }
 
-// WorkingTreeDirty reports staged, unstaged, and untracked changes.
-func WorkingTreeDirty(ctx context.Context, dir string) (bool, error) {
-	top, err := branchTop(ctx, dir)
-	if err != nil {
-		return false, err
-	}
-	out, err := branchGit(ctx, top, "status", "--porcelain", "--untracked-files=normal")
-	return len(bytes.TrimSpace(out)) > 0, err
-}
-
 // TrackedChanges lists paths with staged or unstaged changes.
 func TrackedChanges(ctx context.Context, dir string) ([]string, error) {
 	out, err := branchGit(ctx, dir, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no")
@@ -942,7 +932,7 @@ func runBranchGitIn(ctx context.Context, limit time.Duration, dir string, in []b
 	}
 	// What it printed before it failed comes along (push --porcelain's lines).
 	if msg := strings.TrimSpace(stderr.String()); msg != "" {
-		return out, errors.New(HideSecrets(msg))
+		return out, inTheWay(turn, dir, errors.New(HideSecrets(msg)))
 	}
 	return out, fmt.Errorf("git %s: %w", args[0], err)
 }

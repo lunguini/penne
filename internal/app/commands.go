@@ -83,6 +83,8 @@ const (
 	mGoToImplementation   = "edit.goToImplementation"
 	mReformat             = "edit.reformat"
 	mOptimizeImports      = "edit.optimizeImports"
+	mGoToTest             = "edit.goToTest"
+	mGenerate             = "edit.generate"
 	mFindUsages           = "edit.findUsages"
 	mGoBack               = "edit.goBack"
 	mLastEdit             = "edit.lastEdit"
@@ -171,6 +173,8 @@ const (
 	mSemanticDiff         = "review.semantic"
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
+	mNextChangedFile      = "review.nextFile"
+	mPrevChangedFile      = "review.prevFile"
 	mReviewSession        = "review.session"
 	mReviewBranch         = "review.branch"
 	mReviewPull           = "review.pull"
@@ -215,12 +219,13 @@ const (
 	inEditor                // only with the editor focused
 	inTerminal              // only with a terminal focused
 	inFiles                 // only with the Files tree focused
+	inDiff                  // only with a diff focused in the editor
 )
 
 // allows reports whether a command of scope sc can run with pane focused.
 func (sc scope) allows(pane Pane) bool {
 	switch sc {
-	case inEditor:
+	case inEditor, inDiff:
 		return pane == PaneEditor
 	case inTerminal:
 		return pane == PaneTerminal
@@ -234,7 +239,7 @@ func (sc scope) allows(pane Pane) bool {
 // commands of two panes (the editor's and the Files tree's) may share a
 // chord, each taken only with its pane focused.
 func (a command) sharesScope(b command) bool {
-	return a.scope == b.scope || a.scope == anywhere || b.scope == anywhere
+	return a.scope == b.scope || a.scope == anywhere || b.scope == anywhere || a.scope.allows(PaneEditor) && b.scope.allows(PaneEditor)
 }
 
 // command is one thing Penne can do. keys are its chords as the settings
@@ -347,6 +352,7 @@ var commands = []command{
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor, also: "declaration"},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
+	{id: mGoToTest, label: "Go to Test", scope: inEditor, also: "subject spec"},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor, also: "references"},
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-", "ctrl+alt+left"}},
@@ -358,6 +364,7 @@ var commands = []command{
 	// Xcode's ⌘' and ⇧⌘' step through the issues; F2 and ⇧F2 as in IntelliJ.
 	{id: mNextProblem, label: "Next Problem", keys: []string{"cmd+'", "f2"}, scope: inEditor},
 	{id: mPrevProblem, label: "Previous Problem", keys: []string{"cmd+shift+'", "shift+f2"}, scope: inEditor},
+	{id: mGenerate, label: "Generate…", scope: inEditor, also: "implement methods tags test"},
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
 	{id: mRename, label: "Rename…", keys: []string{"shift+f6"}, scope: inEditor},
@@ -427,6 +434,8 @@ var commands = []command{
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
+	{id: mNextChangedFile, label: "Next Changed File", keys: []string{"alt+right"}, scope: inDiff}, // as IntelliJ's diff
+	{id: mPrevChangedFile, label: "Previous Changed File", keys: []string{"alt+left"}, scope: inDiff},
 	{id: mPeekChange, label: "Peek Change", keys: []string{"alt+shift+f7"}, scope: inEditor},
 	{id: mRevertChange, label: "Revert Change", keys: []string{"cmd+alt+z", "ctrl+alt+z"}, scope: inEditor},
 	{id: mStageLines, label: "Stage Lines", keys: []string{"cmd+alt+shift+s", "alt+a"}, scope: inEditor},
@@ -615,6 +624,9 @@ var presets = []preset{
 		mCopyPath:             {"cmd+shift+c", "alt+shift+c"},
 		mGoToDefinition:       {"cmd+b", "ctrl+alt+b"},
 		mGoToImplementation:   {"alt+cmd+b", "alt+shift+b"},
+		mGoToTest:             {"cmd+shift+t", "alt+shift+t"},
+		mReopenTab:            {"cmd+alt+shift+t", "alt+shift+w"}, // ⇧⌘T goes to the test; IntelliJ has no chord for it
+		mGenerate:             {"cmd+n", "ctrl+n"},                // in the editor; in Files a new file
 		mReformat:             {"alt+cmd+l", "alt+shift+l"},
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mSwitchWorkspace:      {"ctrl+alt+shift+o", "ctrl+alt+w"}, // ⌃⌥O optimizes imports
@@ -1023,6 +1035,11 @@ func (s *State) editorShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool
 // treeShortcut is shortcut for the chords that need the Files tree focused.
 func (s *State) treeShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return s.shortcutIn(k, fx, inFiles)
+}
+
+// diffShortcut is shortcut for the chords that need a diff focused.
+func (s *State) diffShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	return s.shortcutIn(k, fx, inDiff)
 }
 
 func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where scope) bool {

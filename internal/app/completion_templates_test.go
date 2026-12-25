@@ -261,3 +261,46 @@ func TestTemplateRowNamesItOnce(t *testing.T) {
 		t.Fatalf("nn's detail %q", it.detail)
 	}
 }
+
+// iferr and .err return what the function around them does: what is not its
+// error at its zero value, one of another file and package among them, and
+// nothing where it returns nothing. What they write compiles.
+func TestErrTemplatesReturnTheFunctionsResults(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ typed, results, inside, want string }{
+		{"iferr", "", "", "if err != nil {\n\t\treturn\n\t}"},
+		{"iferr", "error", "nil", "if err != nil {\n\t\treturn err\n\t}"},
+		{"iferr", "(string, error)", `"", nil`, "if err != nil {\n\t\treturn \"\", err\n\t}"},
+		{"iferr", "(failed error, n int)", "", "if err != nil {\n\t\treturn err, 0\n\t}"},
+		{"iferr", "(point, shop.Cart, shop.Item, error)", "point{}, shop.Cart{}, nil, nil", "if err != nil {\n\t\treturn point{}, shop.Cart{}, nil, err\n\t}"},
+		{"g().err", "(shop.Level, error)", "0, nil", "if err := g(); err != nil {\n\t\treturn *new(shop.Level), err\n\t}"},
+	} {
+		name := "err"
+		if c.typed != "iferr" {
+			name = "failed" // a word err would be offered beside the template
+		}
+		root := restoreRoot(t, map[string]string{
+			"go.mod":       "module example.com/m\n\ngo 1.26.0\n",
+			"other.go":     "package main\n\ntype point struct{ x int }\n\nfunc g() error { return nil }\n\nfunc main() {}\n",
+			"shop/shop.go": "package shop\n\ntype Cart struct{}\ntype Item interface{ Price() int }\ntype Level int\n",
+			"main.go":      "package main\n\nimport \"example.com/m/shop\"\n\nvar _ shop.Cart\n\nfunc f() " + c.results + " {\n\t" + name + " := g()\n\t\n\t_ = " + name + "\n\treturn " + c.inside + "\n}\n",
+		})
+		d := launch(t, root)
+		openAll(t, d, "main.go")
+		s := d.State()
+		waitFor(t, d, "the project's symbols", func(s *State) bool { return s.projectSymbols.ready })
+		s.settings.cfg.Editor.Suggest = ""
+		s.currentFile().doc.SetCursor(buffer.Pos{Line: 8, Col: 1}, false)
+		typeText(d, c.typed)
+		d.Settle()
+		d.Send(key(flatte.KeyTab))
+		d.Settle()
+		if got := fileText(s); !strings.Contains(got, "\t"+c.want+"\n") {
+			t.Errorf("%s in f() %s:\n%s", c.typed, c.results, got)
+			continue
+		}
+		d.Send(cmdKey('s'))
+		d.Settle()
+		goVet(t, root)
+	}
+}

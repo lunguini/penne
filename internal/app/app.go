@@ -98,6 +98,7 @@ type State struct {
 	reloadCleanAfterCheck bool                                // a branch was switched during that: look again
 	treeEpoch             uint64                              // folder reads made before a file operation are stale
 	jumps                 map[string]place                    // where files being opened are to show, by path
+	slowLoad              slowLoad                            // a shown file is long in loading (editing.go)
 	paneBodies            map[int]layout.Rect                 // the other panes' bodies, by pane, from the last LayoutEvent
 	codeDrag              pointerHold                         // a selection drag in the code view
 	barDrag               bool                                // the editor's scroll bar is held
@@ -201,6 +202,7 @@ type State struct {
 	hierarchy         *hierarchyPopup // an open call or type hierarchy
 	inlay             inlayState      // the pending inlay-hint request (inlay.go)
 	navigationSeq     uint64
+	renameWait        pause // the wait before a rename that is out says so
 	navigationWait    pause // the wait before a request that is out says so
 	navigationBack    []place
 	navigationForward []place
@@ -342,7 +344,7 @@ func NewScanned(root, open string) *State {
 // pane and shows it, for snapshots' single first frame.
 func (s *State) loadNow(name string) {
 	lang, _ := s.languageFor(name)
-	l, err := loadFile(context.Background(), s.root, name, lang)
+	l, err := loadFile(context.Background(), s.root, name, lang, 0)
 	f := s.openedFile(l, name, err)
 	if err == nil {
 		s.files[name] = f
@@ -448,6 +450,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	}
 	if !s.noFolder {
 		s.scan(fx)
+		s.restore.pending = true // the settings are read first (settingsLoaded)
 	}
 	s.loadSettings(fx)
 	s.startExtensions(fx)

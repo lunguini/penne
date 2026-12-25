@@ -86,9 +86,7 @@ func sessionOf(rev string) (id, fallback string, ok bool) {
 // gitRev is the git revision rev stands on: itself, unless a sessionRev or
 // a branchRev.
 func gitRev(rev string) string {
-	if _, revs, ok := branchRevOf(rev); ok {
-		return revs
-	}
+	_, rev, _ = branchRevOf(rev)
 	if _, fallback, ok := sessionOf(rev); ok {
 		return fallback
 	}

@@ -24,7 +24,7 @@ func (s *State) terminalHover(m flatte.MouseEvent) {
 func (s *State) refreshTerminalHover() {
 	t := &s.terms
 	t.hover, t.hoverSpan = nil, term.Span{}
-	if !t.pointerSet || !t.mods.Contains(flatte.ModSuper) {
+	if !t.pointerSet || !s.linkMod(t.mods) {
 		return
 	}
 	pane, base, other := paneOf(t.pointer.Target)

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"path/filepath"
@@ -9,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"go.lsp.dev/uri"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
@@ -112,28 +109,26 @@ func (r *scriptRename) add(found []lsp.FileRange) {
 // read is a server's edit as places; false when it is written in a way that
 // is not known.
 func (r *scriptRename) read(edit lsp.WorkspaceEdit) bool {
-	var found []lsp.FileRange
-	for _, file := range edit.Files {
-		u, err := uri.Parse(file.URI)
-		if err != nil || !u.IsFile() {
-			return false
-		}
-		for _, e := range file.Edits {
-			f := lsp.FileRange{File: u.FsPath(), Range: e.Range}
-			if e.NewText != r.name {
-				before, last := strings.CutSuffix(e.NewText, r.name)
-				after, first := strings.CutPrefix(e.NewText, r.name)
-				switch {
-				case last && beside(lsp.FileRange{Before: before}):
-					f.Before = before
-				case first:
-					f.After = after
-				default:
-					return false
-				}
+	places, ok := placedEdits(edit)
+	if !ok {
+		return false
+	}
+	found := make([]lsp.FileRange, 0, len(places))
+	for _, e := range places {
+		f := lsp.FileRange{File: e.file, Range: e.Range}
+		if e.NewText != r.name {
+			before, last := strings.CutSuffix(e.NewText, r.name)
+			after, first := strings.CutPrefix(e.NewText, r.name)
+			switch {
+			case last && beside(lsp.FileRange{Before: before}):
+				f.Before = before
+			case first:
+				f.After = after
+			default:
+				return false
 			}
-			found = append(found, f)
 		}
+		found = append(found, f)
 	}
 	r.add(found)
 	return true
@@ -288,36 +283,15 @@ func (r *scriptRename) keyOf(p modules.Place) placeKey {
 // edit is the rename as one edit, its files' URIs as the server wrote them
 // in was.
 func (r *scriptRename) edit(was lsp.WorkspaceEdit) lsp.WorkspaceEdit {
-	uris := map[string]lsp.FileEdit{}
-	for _, f := range was.Files {
-		if u, err := uri.Parse(f.URI); err == nil {
-			uris[filepath.Clean(u.FsPath())] = lsp.FileEdit{URI: f.URI, Version: f.Version}
-		}
-	}
-	places := make([]*renamedPlace, 0, len(r.places))
+	places := make([]placedEdit, 0, len(r.places))
 	for _, p := range r.places {
-		places = append(places, p)
-	}
-	slices.SortFunc(places, func(a, b *renamedPlace) int {
-		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Range.Start.Line, b.Range.Start.Line), cmp.Compare(a.Range.Start.Character, b.Range.Start.Character))
-	})
-	var out lsp.WorkspaceEdit
-	for i, p := range places {
-		if i == 0 || places[i-1].File != p.File {
-			file, ok := uris[p.File]
-			if !ok {
-				file.URI = uri.File(p.File).String()
-			}
-			out.Files = append(out.Files, file)
-		}
 		text := r.spelled(p)
 		if !p.both() || !beside(p.FileRange) {
 			text = p.Before + text + p.After
 		}
-		file := &out.Files[len(out.Files)-1]
-		file.Edits = append(file.Edits, lsp.TextEdit{Range: p.Range, NewText: text})
+		places = append(places, placedEdit{p.File, lsp.TextEdit{Range: p.Range, NewText: text}})
 	}
-	return out
+	return editOf(places, was)
 }
 
 // spelled is the new name as p writes the old one: a template may say
@@ -408,10 +382,8 @@ func (a *scriptAsk) eventEdit(name string) (edit lsp.WorkspaceEdit, unsure int, 
 		}
 		bare = bare || i < len(places.Declared) && (col == 0 || !strings.ContainsRune("'\"`", rune(line[col-1])))
 	}
-	slices.SortFunc(words, func(a, b word) int {
-		return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.At.Line, b.At.Line), cmp.Compare(a.At.Col, b.At.Col))
-	})
-	for i, w := range words {
+	changes := make([]placedEdit, 0, len(words))
+	for _, w := range words {
 		text, before := name, w.line[:w.At.Col]
 		listens := strings.HasSuffix(before, "@") || strings.HasSuffix(before, "v-on:")
 		switch {
@@ -420,20 +392,16 @@ func (a *scriptAsk) eventEdit(name string) (edit lsp.WorkspaceEdit, unsure int, 
 		case bare && !listens, strings.ToLower(w.text) != w.text:
 			text = modules.Camel(name, false)
 		}
-		if i == 0 || words[i-1].File != w.File {
-			edit.Files = append(edit.Files, lsp.FileEdit{URI: uri.File(w.File).String()})
-		}
 		at := func(col int) lsp.Position {
 			return lsp.Position{Line: uint32(w.At.Line), Character: lsp.UTF16Column(w.line, col)}
 		}
-		file := &edit.Files[len(edit.Files)-1]
-		file.Edits = append(file.Edits, lsp.TextEdit{Range: lsp.Range{Start: at(w.At.Col), End: at(w.At.Col + len(w.text))}, NewText: text})
+		changes = append(changes, placedEdit{w.File, lsp.TextEdit{Range: lsp.Range{Start: at(w.At.Col), End: at(w.At.Col + len(w.text))}, NewText: text}})
 	}
 	files := map[string]bool{}
 	for _, p := range places.Unsure {
 		files[p.File] = true
 	}
-	return edit, len(files), true
+	return editOf(changes), len(files), true
 }
 
 // updateEvent is an update: event in quotes or listened to, the name of the

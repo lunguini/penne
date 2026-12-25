@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/odvcencio/gotreesitter"
 
@@ -267,62 +268,71 @@ func unindexed(todo map[string]uint64, present map[string]symbolFileCandidate, f
 	return todo
 }
 
+// symbolRead is a file as read for the index: ok once parsed when it is to
+// be in it.
+type symbolRead struct {
+	stamp      workspace.FileStamp
+	file       indexedSymbolFile
+	parsed, ok bool
+}
+
 // updateProjectSymbols reads pending's files again into files and stamps
 // (which it changes): a candidate no longer present leaves the index, one
 // too large or not a file keeps only its stamp. A pass stops at the work
 // caps; the index stops growing, truncated, at the total ones.
 func updateProjectSymbols(ctx context.Context, pending map[string]uint64, present map[string]symbolFileCandidate, files map[string]indexedSymbolFile, stamps map[string]workspace.FileStamp, usedBytes int64, truncated bool) projectSymbolBuild {
 	processed := make(map[string]bool, len(pending))
-	paths := slices.Sorted(maps.Keys(pending))
 	workFiles := 0
 	workBytes := int64(0)
-	for _, path := range paths {
-		if ctx.Err() != nil || workFiles >= maxProjectSymbolFiles {
-			break
-		}
-		candidate, found := present[path]
-		if !found {
-			if old, ok := files[path]; ok {
-				usedBytes -= old.bytes
-				delete(files, path)
+	var full atomic.Bool // the index takes no more: files are not parsed ahead for nothing
+	parses := func(stamp workspace.FileStamp) bool { return stamp.File() && stamp.Size <= symbols.MaxBytes }
+	read := func(path string) (r symbolRead) {
+		if candidate, found := present[path]; found {
+			if r.stamp = symbolFileStamp(candidate); parses(r.stamp) && !full.Load() {
+				r.file, r.ok = readProjectSymbolFile(candidate, r.stamp)
+				r.parsed = true
 			}
-			delete(stamps, path)
-			processed[path] = true
-			workFiles++
-			continue
 		}
-		stamp := symbolFileStamp(candidate)
+		return r
+	}
+	readAhead(ctx, slices.Sorted(maps.Keys(pending)), readers(), read, func(path string, r symbolRead) bool {
+		if workFiles >= maxProjectSymbolFiles {
+			return false
+		}
 		old, hadOld := files[path]
-		if hadOld {
-			usedBytes -= old.bytes
-		}
-		delete(files, path)
-		if !stamp.File() || stamp.Size > symbols.MaxBytes {
-			stamps[path] = stamp
-			processed[path] = true
-			workFiles++
-			continue
-		}
-		if workBytes+stamp.Size > maxProjectSymbolBytes {
-			if hadOld {
-				files[path] = old
-				usedBytes += old.bytes
-			}
-			break
+		candidate, found := present[path]
+		if found && parses(r.stamp) && workBytes+r.stamp.Size > maxProjectSymbolBytes {
+			return false
 		}
 		workFiles++
-		workBytes += stamp.Size
-		stamps[path] = stamp
 		processed[path] = true
-		if len(files) >= maxProjectSymbolFiles || usedBytes+stamp.Size > maxProjectSymbolBytes {
+		if hadOld {
+			usedBytes -= old.bytes
+			delete(files, path)
+		}
+		if !found {
+			delete(stamps, path)
+			return true
+		}
+		stamps[path] = r.stamp
+		if !parses(r.stamp) {
+			return true
+		}
+		workBytes += r.stamp.Size
+		if len(files) >= maxProjectSymbolFiles || usedBytes+r.stamp.Size > maxProjectSymbolBytes {
 			truncated = true
-			continue
+			full.Store(true)
+			return true
 		}
-		if file, ok := readProjectSymbolFile(candidate, stamp); ok {
-			files[path] = file
-			usedBytes += file.bytes
+		if !r.parsed {
+			r.file, r.ok = readProjectSymbolFile(candidate, r.stamp)
 		}
-	}
+		if r.ok {
+			files[path] = r.file
+			usedBytes += r.file.bytes
+		}
+		return true
+	})
 	gotreesitter.DrainArenaPools()
 	return projectSymbolBuild{files: files, stamps: stamps, processed: processed, bytes: usedBytes, truncated: truncated}
 }
