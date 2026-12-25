@@ -2,16 +2,17 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 )
 
@@ -37,16 +38,15 @@ func TestDefinitionWhenTheServerHangs(t *testing.T) {
 		{"shop.", "shop/shop.go", 4, false, true},
 		{"_ = ", "main.go", 5, false, true},
 		{"New().", "main.go", 6, true, true},
-		{"\tprint", "till/till.go", 2, false, false}, // Go's own: the server is waited for
+		{"\tprint", "till/till.go", 2, false, false}, // Go's own
 	} {
 		t.Run(c.after, func(t *testing.T) {
 			t.Parallel()
 			root := restoreRoot(t, files)
 			fake := lsptest.New()
 			fake.Definition = func(ctx context.Context, _ *protocol.DefinitionParams) (protocol.DefinitionResult, error) {
-				select { // past the stand-in's time, or for good
-				case <-time.After(standInAfter + time.Second):
-				case <-ctx.Done():
+				if c.standsIn {
+					<-ctx.Done() // it hangs
 				}
 				return &protocol.Location{URI: uri.File(filepath.Join(root, "till/till.go")), Range: appRange(2, 5, 2, 8)}, nil
 			}
@@ -74,5 +74,21 @@ func TestDefinitionWhenTheServerHangs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Where the project's symbols have nothing, a late server is waited for.
+func TestTheServerIsWaitedForWhenNothingStandsIn(t *testing.T) {
+	t.Parallel()
+	asked, failed := make(chan struct{}), errors.New("late")
+	locations, own, err := orStandIn(t.Context(), func(context.Context) ([]lsp.Location, error) {
+		<-asked
+		return []lsp.Location{{URI: "file:///a.go"}}, failed
+	}, func(context.Context) standInAnswer {
+		close(asked)
+		return standInAnswer{}
+	})
+	if len(locations) != 1 || len(own.targets) != 0 || !errors.Is(err, failed) {
+		t.Errorf("got %v, %v, %v", locations, own, err)
 	}
 }

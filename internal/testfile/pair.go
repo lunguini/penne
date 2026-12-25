@@ -45,7 +45,7 @@ func Pair(p string, files []string) string {
 		if test == isTest || !sameFamily(p, f) {
 			continue
 		}
-		n := 0
+		var n int
 		switch same := other == name; {
 		case path.Dir(f) == path.Dir(p) && same:
 			n = 4
