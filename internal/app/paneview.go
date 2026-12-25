@@ -201,8 +201,10 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = s.onboardingPage(g, v.body.W)
 	case f.path == "" && s.onNewTab():
 		content = s.newTabPage(g, v.body.W)
-	case f.path == "" && s.restore.pending:
+	case f.path == "" && s.restore.pending && !s.slowLoad.says:
 		content = blankPage() // a file may be about to show
+	case f.path == "" && s.restore.pending:
+		content = note("Loading…")
 	case f.path == "":
 		content = s.welcomeAt(g, v.body.W)
 	case v.settingsShown():

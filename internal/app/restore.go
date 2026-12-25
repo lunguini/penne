@@ -60,6 +60,7 @@ type keptText struct{ text, base string }
 // launch), applies it, and keeps writing it as it changes.
 func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 	s.restore.pending = false
+	defer s.followLoading(fx)
 	dir, err := s.deps.stateDir()
 	if err != nil || dir == "" {
 		s.openScanned(fx)
@@ -78,6 +79,7 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 	dir, root, id, file := s.restore.dir, s.rootAbs(), s.workspaceID(), s.space.file
 	checkpoint := new(restore.Checkpoint)
 	s.restore.checkpoint, s.restore.pending = checkpoint, true
+	s.followLoading(fx)
 	type result struct {
 		workspace restore.Workspace
 		found     bool
@@ -136,6 +138,7 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 				return // another folder opened meanwhile
 			}
 			s.restore.pending = false
+			defer s.followLoading(fx)
 			s.applyFindPlace(r.find)
 			defer s.openScanned(fx)
 			if err != nil {

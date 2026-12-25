@@ -450,6 +450,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	if !s.noFolder {
 		s.scan(fx)
 		s.restore.pending = true // the settings are read first (settingsLoaded)
+		s.followLoading(fx)
 	}
 	s.loadSettings(fx)
 	s.startExtensions(fx)
