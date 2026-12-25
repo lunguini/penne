@@ -100,7 +100,7 @@ func (s *State) logList(withAuthors, focused, g bool, pal *theme.Palette) layout
 		}
 	}
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idLogContent, W: layout.Grow(1)}, Children: kids}
-	return s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idLogView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, l.scroll)
+	return inPane(s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idLogView, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, l.scroll))
 }
 
 // logDate is when a commit was made, as the list shows it: how long ago
@@ -281,6 +281,6 @@ func (s *State) logDetails(focused bool, pal *theme.Palette) layout.Col {
 		}
 	}
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idLogDetailsBody, W: layout.Grow(1)}, Children: kids}
-	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idLogDetails, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, d.scroll)
+	view := inPane(s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idLogDetails, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, d.scroll))
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{view}}
 }

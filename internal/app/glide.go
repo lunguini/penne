@@ -92,6 +92,14 @@ func (s *State) glideLines(view, content string) (v, c float64) {
 	return float64(s.rects[view].H), float64(s.rects[content].H)
 }
 
+// inPane sets sc in a pane's inset. The inset is around the Scroll, not its
+// own: its rect is then what shows, which paging, revealing and the
+// scroll's end go by. Nor is it the content's: a long list's is thousands of
+// rows tall, and a padded node is painted whole.
+func inPane(sc layout.Scroll) layout.Node {
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: []layout.Node{sc}}
+}
+
 // scrolled places sc at g: the whole lines, then the rest in points.
 func (s *State) scrolled(sc layout.Scroll, g glide) layout.Scroll {
 	whole := math.Floor(g.at)

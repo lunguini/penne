@@ -275,10 +275,8 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 		}
 		rows = append(rows, s.listSpacer(len(outline)-end, per))
 	}
-	// The view holds the pane's inset, not the content: a long file's
-	// content is thousands of rows tall, and a padded node is painted whole.
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idOutlineContent, W: layout.Grow(1)}, Children: rows}
-	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idOutlineView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, s.outline.scroll)
+	view := inPane(s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idOutlineView, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, s.outline.scroll))
 	field := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true}, Children: []layout.Node{
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{filter}},
 	}}
@@ -424,20 +422,7 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	index := max(outlineRowIndex(rows, o.selected), 0)
 	row := rows[index]
-	page := s.outline.lines.page()
 	switch k.Key {
-	case flatte.KeyUp:
-		index--
-	case flatte.KeyDown:
-		index++
-	case flatte.KeyPageUp:
-		index -= page
-	case flatte.KeyPageDown:
-		index += page
-	case flatte.KeyHome:
-		index = 0
-	case flatte.KeyEnd:
-		index = len(rows) - 1
 	case flatte.KeyEnter:
 		if o.filterFocused {
 			s.clearOutlineFilter()
@@ -458,7 +443,14 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			o.setCollapsed(row.key, false)
 		}
 	default:
-		return false
+		var list flatui.List
+		list.SetCount(len(rows))
+		list.SetHeight(s.outline.lines.page())
+		list.Select(index)
+		if !list.Handle(idOutlineView, k) {
+			return false
+		}
+		index = list.Cursor()
 	}
 	rows = s.outlineRows() // a type opened or shut
 	index = min(max(index, 0), len(rows)-1)

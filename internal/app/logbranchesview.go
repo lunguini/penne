@@ -243,8 +243,8 @@ func (s *State) logTreePane(width int, focused, g bool) layout.Node {
 	return layout.Col{NodeBase: layout.NodeBase{ID: idLogTree, W: layout.Fixed(width), H: layout.Grow(1)}, Children: []layout.Node{
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, PadBottom: 1}, Align: layout.AlignCenter, Children: []layout.Node{find}},
 		hrule(g),
-		s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idLogTreeView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true},
-			Child: layout.Col{NodeBase: layout.NodeBase{ID: idLogTreeContent, W: layout.Grow(1)}, Children: kids}}, t.scroll),
+		inPane(s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idLogTreeView, W: layout.Grow(1), H: layout.Grow(1)},
+			Child: layout.Col{NodeBase: layout.NodeBase{ID: idLogTreeContent, W: layout.Grow(1)}, Children: kids}}, t.scroll)),
 	}}
 }
 
