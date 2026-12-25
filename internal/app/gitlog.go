@@ -42,6 +42,7 @@ const (
 	logReloadPause    = 500 * time.Millisecond // the repository changing, before the open log is read again
 	logPage           = 20_000                 // commits listed, and more each Show More
 	logLanePoints     = 14                     // a lane's width in a window
+	logGraphLanes     = 8                      // the graph's width at most, in lanes: a quarter of a narrow row
 	logLineThickness  = 2                      // a line's, in points
 	logNodePoints     = 8                      // a commit's dot
 	logDetailsRows    = 12                     // the details' height under the list, on a side

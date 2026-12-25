@@ -74,7 +74,10 @@ func TestPagesStartTheirTextAtOneEdge(t *testing.T) {
 	}
 	d.Send(flatte.MenuEvent{ID: mShowWelcome})
 	d.Settle()
-	line("welcome", windowScene(s), "Which keys", "Welcome to", "Open a project", "Start", "Recent workspaces", "Set up")
+	line("welcome", windowScene(s), "Which keys", "Welcome to", "Open a project", "Start", "Recent workspaces", "None yet", "Set up")
+	m, th := windowMetrics, theme.Default()
+	m.Step, m.Sizes = th.Space[1], th.Size
+	line("new tab", layout.LayoutScene(s.newTabPage(true, 90), 90*m.Column, 40*m.Line, m), "New Tab", "Open a workspace", "Start", "Recent workspaces", "None yet")
 }
 
 // The outline's marks stand in a column of their own, and say a

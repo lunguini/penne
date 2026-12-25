@@ -237,8 +237,18 @@ func refTone(r vcs.Ref) kit.Tone {
 
 // graphCell draws a row of the graph lanes wide: in a window, lines and a
 // dot in points, so the lines meet the rows above and below; in a
-// terminal, box-drawing characters.
+// terminal, box-drawing characters. It is never wider than logGraphLanes:
+// a window draws more of them closer together, and those that still do not
+// fit are left out, their commits' dots in one last column.
 func (s *State) graphCell(r vcs.GraphRow, lanes int, g bool, pal *theme.Palette) layout.Node {
+	most, width := logGraphLanes, logLanePoints
+	if g && lanes > most {
+		width = max(logGraphLanes*logLanePoints/lanes, logNodePoints)
+		most = logGraphLanes * logLanePoints / width
+	}
+	if lanes > most {
+		r, lanes = foldLanes(r, most), most
+	}
 	if !g {
 		var runs []layout.Run
 		text := []rune(r.Text())
@@ -261,15 +271,25 @@ func (s *State) graphCell(r vcs.GraphRow, lanes int, g bool, pal *theme.Palette)
 		if i < len(r.Cells) {
 			c = r.Cells[i]
 		}
-		cells[i] = laneNode(c, i == r.Node, r.Color, pal)
+		cells[i] = laneNode(c, i == r.Node, r.Color, width, pal)
 	}
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1), NoPadding: true}, Children: cells}
 }
 
-// laneNode is one lane of a row in a window: its line from the top and to
+// foldLanes is r in most lanes: the last one is empty but for the dot of a
+// commit on a lane left out.
+func foldLanes(r vcs.GraphRow, most int) vcs.GraphRow {
+	if last := most - 1; len(r.Cells) > last {
+		r.Cells = append(slices.Clone(r.Cells[:last]), vcs.LaneCell{})
+		r.Node = min(r.Node, last)
+	}
+	return r
+}
+
+// laneNode is one lane of a row in a window, width points wide: its line from the top and to
 // the bottom, the line across its middle, and the commit's dot on its
 // own lane.
-func laneNode(c vcs.LaneCell, node bool, nodeColor int, pal *theme.Palette) layout.Node {
+func laneNode(c vcs.LaneCell, node bool, nodeColor, width int, pal *theme.Palette) layout.Node {
 	fill := func(on bool, color int) layout.Box {
 		if !on {
 			return layout.Box{}
@@ -308,7 +328,7 @@ func laneNode(c vcs.LaneCell, node bool, nodeColor int, pal *theme.Palette) layo
 			layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: fill(c.Down, c.Color)}},
 		}}
 	}
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(logLanePoints), H: layout.Grow(1)}, Children: []layout.Node{
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(width), H: layout.Grow(1)}, Children: []layout.Node{
 		bar(c.Up),
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(logNodePoints)}, Children: []layout.Node{across(c.Left), mid, across(c.Right)}},
 		bar(c.Down),
