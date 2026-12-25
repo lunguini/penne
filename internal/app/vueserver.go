@@ -149,6 +149,22 @@ func (s *State) vueService(key serviceKey, dir string, fx flatte.Effects[State])
 	return svc
 }
 
+// findVueAgain looks for the current .vue file's server while it is missing:
+// it may have been added to the project since, as the notice says to do.
+func (s *State) findVueAgain(fx flatte.Effects[State]) {
+	f := s.currentFile()
+	if !s.servers.missing[langVue] || !f.ready() || f.lang != langVue || s.userLanguageServer(langVue) {
+		return
+	}
+	root := s.docServiceKey(f.openFile).root
+	c := s.findVue(root, filepath.Dir(onDisk(s.root, f.path)))
+	if c.pkg.Dir == "" {
+		return
+	}
+	s.restartServers(lsp.VueServer)
+	s.syncLanguage(fx)
+}
+
 // vueMissing notes that .vue files have no server: the status bar offers to
 // install it (vueOffered), or a notice says what to do where Penne cannot.
 func (s *State) vueMissing(c vueChoice) {

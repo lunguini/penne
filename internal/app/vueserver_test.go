@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -219,6 +220,33 @@ func TestVueServerMissingSaysWhatToDo(t *testing.T) {
 				t.Fatalf("said again: %q", s.notice)
 			}
 		})
+	}
+}
+
+// A server added to the project while its file is open starts by itself, and
+// one that moves with its folder is found where it is now.
+func TestVueServerAddedLater(t *testing.T) {
+	t.Parallel()
+	root := vueFixture(t, map[string]string{"@vue/language-server": "2.2.12"})
+	d := launch(t, root, withVueServers(lsptest.New(), lsptest.New(), "node", "typescript-language-server"))
+	openAll(t, d, "src/App.vue")
+	s := d.State()
+	tick(d)
+	if s.servingService(s.currentFile().openFile) != nil || !s.servers.missing[langVue] {
+		t.Fatalf("running with a server too old: %s", runningServers(s))
+	}
+	pkg := filepath.Join(root, "node_modules", "@vue", "language-server", "package.json")
+	if err := os.WriteFile(pkg, []byte(`{"version":"3.4.4"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tick(d)
+	waitServed(t, d)
+	if got := runningServers(s); got != "typescript vue" {
+		t.Fatalf("running %q", got)
+	}
+	s.moveLanguageDocs(&windowMove{fileMove: &fileMove{}, names: func(p string) string { return p }})
+	if len(s.servers.vue) != 0 {
+		t.Fatalf("still where it was: %+v", s.servers.vue)
 	}
 }
 

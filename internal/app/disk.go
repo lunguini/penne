@@ -167,6 +167,7 @@ func onDisk(root, path string) string {
 
 func (s *State) watchDisk(fx flatte.Effects[State]) {
 	s.lookEvery(checkEvery, func(s *State, fx flatte.Effects[State]) {
+		s.findVueAgain(fx)
 		if s.checking {
 			return // a slow disk: the last look is not over
 		}

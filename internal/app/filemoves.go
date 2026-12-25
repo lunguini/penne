@@ -262,6 +262,7 @@ func (s *State) showMoved(m *windowMove) {
 // moveLanguageDocs closes the documents that move on their servers, under
 // the names those know; syncLanguage opens them under the new ones.
 func (s *State) moveLanguageDocs(m *windowMove) {
+	clear(s.servers.vue) // a project's own server moves with its folder: looked for again
 	for path, doc := range s.servers.docs {
 		if m.names(path) == path {
 			continue

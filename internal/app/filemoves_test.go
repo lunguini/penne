@@ -443,6 +443,8 @@ var pathsHeld = map[string]string{
 	"app.State.stripTabs":            "not by path",
 	"app.hub.stores":                 "not by path",
 	"app.languageState.missing":      "not by path",
+	"app.languageState.vue":          "looked for again after a move (moveLanguageDocs)",
+	"app.languageService.dir":        "a server's program, running already",
 	"app.outlineState.collapsed":     "not by path",
 	"app.problemsState.heights":      "not by path",
 	"app.problemsState.linting":      "not by path",
