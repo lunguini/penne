@@ -1,0 +1,59 @@
+  1   2 | import 'a.dart';
+  2     | import 'b.dart';
+  3     |
+  4   5 | /// One
+  5     | /// two.
+  6  43 | class Box extends Shape {
+  7     |   @override
+  8  42 |   Widget build(BuildContext context) {
+  9  13 |     if (a > 1) {
+ 10     |       b();
+ 11  13 |     } else {
+ 12     |       c();
+ 13     |     }
+ 14  16 |     for (var x in list) {
+ 15     |       b(x);
+ 16     |     }
+ 17  19 |     while (a > 1) {
+ 18     |       a--;
+ 19     |     }
+ 20  26 |     switch (a) {
+ 21  23 |       case 1:
+ 22     |         b();
+ 23     |         break;
+ 24  25 |       default:
+ 25     |         c();
+ 26     |     }
+ 27  33 |     try {
+ 28     |       b();
+ 29  30 |     } catch (e) {
+ 30     |       c();
+ 31  33 |     } finally {
+ 32     |       b();
+ 33     |     }
+ 34  36 |     final names = [
+ 35     |       'a',
+ 36     |     ];
+ 37  41 |     return Column(
+ 38  40 |       children: [
+ 39     |         Text('a'),
+ 40     |       ],
+ 41     |     );
+ 42     |   }
+ 43     | }
+ 44     |
+ 45  47 | enum Kind {
+ 46     |   a,
+ 47     | }
+ 48     |
+ 49  51 | mixin Named {
+ 50     |   String name() => 'a';
+ 51     | }
+ 52     |
+ 53  55 | extension Sized on Box {
+ 54     |   int size() => 1;
+ 55     | }
+ 56     |
+ 57  59 | void main() {
+ 58     |   b();
+ 59     | }

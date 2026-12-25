@@ -1,0 +1,40 @@
+  1   2 | #include <a>
+  2     | #include <b>
+  3     |
+  4  40 | namespace deep {
+  5     |
+  6   7 | // One
+  7     | // two.
+  8  13 | class Box : public Shape {
+  9     | public:
+ 10  12 | 	int size() const {
+ 11     | 		return 1;
+ 12     | 	}
+ 13     | };
+ 14     |
+ 15     | template <typename T>
+ 16  30 | T load(T a)
+ 17     | {
+ 18  20 | 	for (auto x : a) {
+ 19     | 		b(x);
+ 20     | 	}
+ 21  25 | 	try {
+ 22     | 		b();
+ 23  25 | 	} catch (const E &e) {
+ 24     | 		c();
+ 25     | 	}
+ 26  28 | 	auto f = [&] {
+ 27     | 		return 1;
+ 28     | 	};
+ 29     | 	return a;
+ 30     | }
+ 31     |
+ 32  34 | struct Point {
+ 33     | 	int x;
+ 34     | };
+ 35     |
+ 36  38 | enum class Kind {
+ 37     | 	A,
+ 38     | };
+ 39     |
+ 40     | }

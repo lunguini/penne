@@ -1,0 +1,36 @@
+  1   2 | # One
+  2     | # two.
+  3  36 | defmodule Box do
+  4     |   alias A.B
+  5     |   alias A.C
+  6     |
+  7   9 |   @doc """
+  8     |   Opens.
+  9     |   """
+ 10  35 |   def open(a) do
+ 11  15 |     if a > 1 do
+ 12     |       b()
+ 13  14 |     else
+ 14     |       c()
+ 15     |     end
+ 16     |
+ 17  22 |     case a do
+ 18  20 |       1 ->
+ 19     |         b()
+ 20     |         c()
+ 21     |       _ -> c()
+ 22     |     end
+ 23     |
+ 24  26 |     list = [
+ 25     |       1
+ 26     |     ]
+ 27     |
+ 28  30 |     Enum.map(list, fn x ->
+ 29     |       b(x)
+ 30     |     end)
+ 31     |
+ 32  34 |     %{
+ 33     |       a: 1
+ 34     |     }
+ 35     |   end
+ 36     | end

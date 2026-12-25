@@ -1,0 +1,74 @@
+  1   4 | import { a } from 'a'
+  2   4 | import {
+  3     |   b,
+  4     | } from 'b'
+  5     |
+  6   7 | // One
+  7     | // two.
+  8  10 | /**
+  9     |  * A doc comment.
+ 10     |  */
+ 11  13 | export interface Shape {
+ 12     |   name: string
+ 13     | }
+ 14     |
+ 15  17 | export type Kind = {
+ 16     |   a: string
+ 17     | }
+ 18     |
+ 19  21 | enum Colour {
+ 20     |   Red,
+ 21     | }
+ 22     |
+ 23  25 | @Component({
+ 24     |   name: 'box',
+ 25     | })
+ 26  33 | export class Box extends Shape {
+ 27     |   @Input()
+ 28  32 |   size(
+ 29     |     a: number,
+ 30  32 |   ): number {
+ 31     |     return a
+ 32     |   }
+ 33     | }
+ 34     |
+ 35  65 | export async function load(id: number) {
+ 36  40 |   if (id > 1) {
+ 37     |     return b(id)
+ 38  40 |   } else {
+ 39     |     a()
+ 40     |   }
+ 41  45 |   for (const x of [
+ 42     |     1,
+ 43  45 |   ]) {
+ 44     |     a(x)
+ 45     |   }
+ 46  52 |   switch (id) {
+ 47  49 |     case 1:
+ 48     |       a()
+ 49     |       break
+ 50  51 |     default:
+ 51     |       b()
+ 52     |   }
+ 53  59 |   try {
+ 54     |     a()
+ 55  56 |   } catch (e) {
+ 56     |     b(e)
+ 57  59 |   } finally {
+ 58     |     a()
+ 59     |   }
+ 60  61 |   const text = `one
+ 61     | two`
+ 62  64 |   return api.get({
+ 63     |     id,
+ 64     |   })
+ 65     | }
+ 66     |
+ 67  70 | const pick = (x: number) =>
+ 68  70 |   b(
+ 69     |     x,
+ 70     |   )
+ 71     |
+ 72  74 | namespace Deep {
+ 73     |   export const one = 1
+ 74     | }

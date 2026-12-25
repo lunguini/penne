@@ -1,0 +1,59 @@
+  1     | package a
+  2     |
+  3   4 | import a.B
+  4     | import a.C
+  5     |
+  6   8 | /**
+  7     |  * A box.
+  8     |  */
+  9     | @Entity
+ 10  47 | class Box(
+ 11     |     val size: Int,
+ 12  47 | ) : Shape() {
+ 13  42 |     override fun open(a: Int): Int {
+ 14  18 |         if (a > 1) {
+ 15     |             b()
+ 16  18 |         } else {
+ 17     |             c()
+ 18     |         }
+ 19  21 |         for (i in 0..a) {
+ 20     |             b(i)
+ 21     |         }
+ 22  24 |         while (a > 1) {
+ 23     |             b()
+ 24     |         }
+ 25  30 |         when (a) {
+ 26  28 |             1 -> {
+ 27     |                 b()
+ 28     |             }
+ 29     |             else -> c()
+ 30     |         }
+ 31  37 |         try {
+ 32     |             b()
+ 33  34 |         } catch (e: Exception) {
+ 34     |             c()
+ 35  37 |         } finally {
+ 36     |             b()
+ 37     |         }
+ 38  40 |         list.forEach {
+ 39     |             b(it)
+ 40     |         }
+ 41     |         return a
+ 42     |     }
+ 43     |
+ 44  46 |     companion object {
+ 45     |         const val X = 1
+ 46     |     }
+ 47     | }
+ 48     |
+ 49  51 | object One {
+ 50     |     val x = 1
+ 51     | }
+ 52     |
+ 53  55 | interface Named {
+ 54     |     fun name(): String
+ 55     | }
+ 56     |
+ 57  59 | enum class Kind {
+ 58     |     A,
+ 59     | }

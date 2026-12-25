@@ -1,0 +1,34 @@
+  1   2 | @use 'a';
+  2     | @use 'b';
+  3     |
+  4   5 | // One
+  5     | // two.
+  6   9 | $sizes: (
+  7     |   a: 1px,
+  8     |   b: 2px,
+  9     | );
+ 10     |
+ 11  13 | @mixin box($a) {
+ 12     |   color: red;
+ 13     | }
+ 14     |
+ 15  30 | .box {
+ 16  18 |   &:hover {
+ 17     |     color: blue;
+ 18     |   }
+ 19  20 |   @if $a {
+ 20     |     top: 0;
+ 21  23 |   } @else {
+ 22     |     top: 1px;
+ 23     |   }
+ 24  26 |   @each $x in $sizes {
+ 25     |     left: 0;
+ 26     |   }
+ 27  29 |   @include box(1) {
+ 28     |     top: 2px;
+ 29     |   }
+ 30     | }
+ 31     |
+ 32  34 | @function size($a) {
+ 33     |   @return $a;
+ 34     | }

@@ -1,0 +1,49 @@
+  1     | package a
+  2     |
+  3   4 | import a.B
+  4     | import a.C
+  5     |
+  6   7 | /** A box.
+  7     |   */
+  8  37 | class Box(size: Int) extends Shape {
+  9  36 |   def open(a: Int): Int = {
+ 10  14 |     if (a > 1) {
+ 11     |       b()
+ 12  14 |     } else {
+ 13     |       c()
+ 14     |     }
+ 15  17 |     for (x <- list) {
+ 16     |       b(x)
+ 17     |     }
+ 18  20 |     while (a > 1) {
+ 19     |       b()
+ 20     |     }
+ 21  26 |     a match {
+ 22  24 |       case 1 =>
+ 23     |         b()
+ 24     |         c()
+ 25     |       case _ => c()
+ 26     |     }
+ 27  31 |     try {
+ 28     |       b()
+ 29  31 |     } catch {
+ 30     |       case e: E => c()
+ 31     |     }
+ 32  34 |     list.map { x =>
+ 33     |       b(x)
+ 34     |     }
+ 35     |     a
+ 36     |   }
+ 37     | }
+ 38     |
+ 39  41 | object One {
+ 40     |   val x = 1
+ 41     | }
+ 42     |
+ 43  45 | trait Named {
+ 44     |   def name: String
+ 45     | }
+ 46     |
+ 47  49 | enum Kind {
+ 48     |   case A
+ 49     | }
