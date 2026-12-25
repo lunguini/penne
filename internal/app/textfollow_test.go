@@ -378,6 +378,8 @@ var linesHeld = map[string]string{
 	"app.columnDrag.from":              "under the pointer: gone when it moves",
 	"app.tagLink.at":                   "of the text at its version only",
 	"app.tagLink.end":                  "of the text at its version only",
+	"app.codeLink.line":                "of the text at its version only",
+	"app.namePlace.line":               "of the text at its version only",
 	"app.completion.asked":             "closes when the caret leaves its word",
 	"app.completion.start":             "closes when the caret leaves its word",
 	"app.docInfo.caret":                "closes when the text changes",
