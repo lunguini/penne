@@ -47,13 +47,15 @@ func (s *State) logDropdowns() []settingDropdown {
 	}
 }
 
-// measureGitLog records the list's height and a row's from the layout.
-func (s *State) measureGitLog() {
+// measureGitLog is measureLists for the log and its branches.
+func (s *State) measureGitLog(points map[string]layout.PointRect) {
 	if s.gitLog.open {
-		s.gitLog.lines = s.measureList(len(s.gitLog.commits), idLogView, idLogContent)
+		l := &s.gitLog
+		s.measureList(&l.lines, points, idLogView, len(l.commits), l.scroll, func(i int) string { return logRowPrefix + strconv.Itoa(i) })
 		t := &s.gitLog.tree
 		if _, t.shown = s.rects[idLogTree]; t.shown {
-			t.lines = s.measureList(len(s.logTreeRows().rows), idLogTreeView, idLogTreeContent)
+			rows := s.logTreeRows().rows
+			s.measureList(&t.lines, points, idLogTreeView, len(rows), t.scroll, func(i int) string { return logRefPrefix + rows[i].key })
 		} else if t.keys = false; s.gitLog.field == idLogFind {
 			s.gitLog.field = ""
 		}

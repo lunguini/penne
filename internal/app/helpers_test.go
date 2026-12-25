@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -836,4 +837,29 @@ func (s *State) shortcutChords(id string) string {
 		return strings.Join(chords, "  ")
 	}
 	return unboundLabel
+}
+
+// windowFrame draws s as a window host does: View, the scene's layout,
+// and a layout changed from delivered handed back and drawn again, at
+// most twice. It returns the layout delivered last and the time View, the
+// scene and Handle of the layouts took.
+func windowFrame(s *State, wl flatte.LayoutEvent, m layout.Metrics, delivered map[string]layout.PointRect) (_ map[string]layout.PointRect, view, scene, handle time.Duration) {
+	for pass := 0; ; pass++ {
+		t1 := time.Now()
+		fr := View(s, flatte.RenderContext{Width: s.frameW, Height: s.frameH, Graphical: true})
+		t2 := time.Now()
+		got := layout.LayoutScene(fr.Root, float64(s.frameW)*m.Column, float64(s.frameH)*m.Line, m)
+		view, scene = view+t2.Sub(t1), scene+time.Since(t2)
+		if pass == 2 || maps.Equal(got.Rects, delivered) {
+			return delivered, view, scene, handle
+		}
+		delivered = got.Rects
+		rects := map[string]layout.Rect{}
+		for id, r := range got.Rects {
+			rects[id] = r.Cells(m)
+		}
+		t3 := time.Now()
+		Handle(s, flatte.LayoutEvent{Frame: layout.Rect{W: s.frameW, H: s.frameH}, FramePoints: layout.PointRect{W: float64(s.frameW) * m.Column, H: float64(s.frameH) * m.Line}, Rects: rects, PointRects: maps.Clone(got.Rects), Line: wl.Line, Faces: wl.Faces, MeasureProse: wl.MeasureProse}, flatte.Effects[State]{})
+		handle += time.Since(t3)
+	}
 }
