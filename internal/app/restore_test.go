@@ -541,6 +541,7 @@ func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
 	if f := d.State().currentFile(); !f.ready() || lineText(f.openFile, 0) != "PRECIOUS" {
 		t.Fatalf("shown %q", lineText(d.State().currentFile().openFile, 0))
 	}
+	d.State().focus.Select(int(PaneTree))
 	selectPath(t, d, "a.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()

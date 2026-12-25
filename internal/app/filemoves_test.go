@@ -372,8 +372,6 @@ var pathsHeld = map[string]string{
 	"app.State.sections":             "made anew from the tree, which is read again",
 	"app.State.gitStates":            "made anew from the tree, which is read again",
 	"app.crumbRow.path":              "made anew from the tree, which is read again",
-	"app.symbolFileCandidate.path":   "made anew from the tree, which is read again",
-	"app.symbolFileCandidate.root":   "made anew from the tree, which is read again",
 	"app.symbolWatch.root":           "made anew from the tree, which is read again",
 	"app.commitSaves.top":            "a commit that waits for its saves, given up when the repository is another",
 	"app.State.reviewed":             "a branch's files have the names its commits give them",
