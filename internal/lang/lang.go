@@ -154,6 +154,9 @@ type Server struct {
 	// opened on its own.
 	NeedsNode    bool `json:"needsNode"`
 	NeedsProject bool `json:"needsProject"`
+	// ProjectFirst: the one among the project's own packages runs before any
+	// installed elsewhere, as it knows the version the project is written for.
+	ProjectFirst bool `json:"projectFirst"`
 	// AddCalls: it suggests a function by its name alone, and Penne adds the
 	// parentheses. OrganizeImportsOnSave: a save that formats asks it to
 	// organize the imports first.
