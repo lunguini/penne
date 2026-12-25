@@ -67,7 +67,10 @@ func TestEventsSayWhatAListenerTakes(t *testing.T) {
 func TestSetupIn(t *testing.T) {
 	t.Parallel()
 	source := "<script lang=\"ts\">\nexport const a = 1\n</script>\n<script setup lang=\"ts\">\n  import { computed } from \"vue\";\n  import Row from './Row.vue';\n\n  const n = ref(1);\n  function go() {}\n  // done\n</script>\n"
-	s, ok := SetupIn("vue", source, ReadLines("vue", source))
+	s, ok := SetupIn("vue", source, Lines{})
+	if given, _ := SetupIn("vue", source, ReadLines("vue", source)); !reflect.DeepEqual(given, s) {
+		t.Errorf("with its lines given: %+v, without: %+v", given, s)
+	}
 	at := func(mark string) buffer.Pos {
 		_, p := atMark(t, strings.Replace(source, mark, mark+"|", 1))
 		return p

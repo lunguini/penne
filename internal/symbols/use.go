@@ -179,7 +179,8 @@ var states = map[string]bool{"ref": true, "shallowRef": true, "reactive": true}
 // SetupIn reads the <script setup> of source, a component in lang, with l
 // its lines and nested ranges when the caller has them.
 func SetupIn(lang, source string, l Lines) (Setup, bool) {
-	lines := l.of(lang, source).Lines
+	l = l.of(lang, source)
+	lines := l.Lines
 	at, found := buffer.Pos{}, false
 	for _, t := range syntax.TagsIn(lang, lines) {
 		for _, a := range t.Attributes {

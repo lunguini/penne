@@ -508,28 +508,32 @@ func (s *State) projectDefinitionTargets(word string) []navigationTarget {
 	return targets
 }
 
+// navigationSources are the texts, by path on disk, that the servers of this
+// window have in place of the disk's: those of its open files, and of files
+// another window has open on one of the same servers. A file another window
+// edits on a server of its own is the disk's to this window's.
 func (s *State) navigationSources() map[string]buffer.Text {
 	sources := make(map[string]buffer.Text, len(s.files))
-	// One language server answers for every window, in the coordinates of
-	// their buffers: this window's texts come first, then the others'.
-	windows := []hubWindow{{s: s}}
-	for _, w := range s.windowsNow() {
-		if w.s != s {
-			windows = append(windows, w)
+	add := func(w *State, path string, f *openFile) {
+		if !f.ready() {
+			return
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(w.rootAbs(), filepath.FromSlash(path))
+		}
+		path = filepath.Clean(path)
+		text, disk := f.serverText()
+		if _, has := sources[path]; !has && (!f.stale() || disk != nil) {
+			sources[path] = text
 		}
 	}
-	for _, w := range windows {
-		for path, f := range w.s.files {
-			if !f.ready() {
-				continue
-			}
-			absolute := path
-			if !filepath.IsAbs(absolute) {
-				absolute = filepath.Join(w.s.rootAbs(), filepath.FromSlash(absolute))
-			}
-			text, disk := f.serverText()
-			if _, own := sources[absolute]; (!f.stale() || disk != nil) && !own {
-				sources[filepath.Clean(absolute)] = text
+	for path, f := range s.files {
+		add(s, path, f)
+	}
+	for _, w := range s.windowsNow() {
+		for path, doc := range w.s.servers.docs {
+			if w.s != s && s.wantsService(doc.key) {
+				add(w.s, path, doc.file)
 			}
 		}
 	}

@@ -182,6 +182,10 @@ func (a *methodAsk) family(ctx context.Context, asked method) (ours, outside []m
 		next = nil
 		for _, l := range slices.Concat(found...) {
 			m, is := a.methodAt(l)
+			if file := filepath.Clean(uri.URI(l.URI).FsPath()); !is && a.ours(file) && a.text(file, l.Range) != a.name {
+				// Passed over, it would be left with the old name.
+				return nil, nil, errNotRenamed{asked.of, "cannot be renamed: the language server has " + filepath.Base(file) + " otherwise than it is"}
+			}
 			if !is || seen[m.where()] { // not one: a type of the method's name
 				continue
 			}
