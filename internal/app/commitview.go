@@ -34,7 +34,7 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 	compact := short || len(c.rows) >= 3 && s.frameH <= 40
 	low = low && len(c.rows) > 0
 	actions := []layout.Node{
-		kit.Action{ID: idCommitFetch, Icon: layout.IconReset, Glyph: "⟳", Tooltip: "Fetch"}.Layout(),
+		kit.Action{ID: idCommitFetch, Icon: layout.IconRepeat, Glyph: "⟳", Tooltip: "Fetch"}.Layout(),
 		kit.Action{ID: idCommitPull, Icon: layout.IconArrowDown, Glyph: "↓", Tooltip: s.tip("Pull (merges or rebases as git config says)", mPull)}.Layout(),
 		kit.Action{ID: idCommitPush, Icon: layout.IconArrowUp, Glyph: "↑", Tooltip: s.tip("Push", mPush)}.Layout(),
 	}
