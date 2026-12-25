@@ -49,8 +49,9 @@ func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
 	s.confirmStopBusy(len(busy), what, button, func(s *State) { s.leaveUnsaved(before, fx) }, (*State).stay, fx)
 }
 
-// leaveWait is saveWait and, as leaving would cut it short, a git write
-// under way ("": nothing, or the user does not wait any more).
+// leaveWait is saveWait and, as leaving would cut it short, a git write or a
+// change in Files under way, whose imports are written after it ("":
+// nothing, or the user does not wait any more).
 func (s *State) leaveWait() string {
 	switch {
 	case s.leaveNow:
@@ -59,6 +60,8 @@ func (s *State) leaveWait() string {
 		return strings.TrimSuffix(s.commit.busy, "…")
 	case s.branchWriteActive && s.branches.busy != nil:
 		return strings.TrimSuffix(*s.branches.busy, "…")
+	case s.fileOp != nil && s.fileOp.running:
+		return "Changing files"
 	}
 	return s.saveWait()
 }
@@ -94,9 +97,9 @@ func (s *State) askLeaveNow(what, before string, fx flatte.Effects[State]) {
 	})
 }
 
-// gitEnded goes on with a quit or close that waited for a git write; one
-// that failed keeps Penne open, for the user to see why.
-func (s *State) gitEnded(err error, fx flatte.Effects[State]) {
+// writeEnded goes on with a quit or close that waited for a git write or a
+// change in Files; one that failed keeps Penne open, for the user to see why.
+func (s *State) writeEnded(err error, fx flatte.Effects[State]) {
 	if err != nil && s.leaveAfterChange != "" {
 		s.leaveAfterChange, s.quitAfterSave = "", false
 		s.stay()

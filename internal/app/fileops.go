@@ -575,6 +575,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			return
 		}
 		s.fileOp = nil
+		defer func() { s.writeEnded(err, fx) }() // once what follows, as the imports, has begun
 		if s.root != op.stateRoot || !s.treeRootLive(op.root) {
 			s.finishPathsMoving(op, false)
 			if op.edit != nil && s.treeEdit == op.edit {

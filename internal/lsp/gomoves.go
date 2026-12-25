@@ -109,10 +109,14 @@ func (s *Service) goPackages(dir string) ([]goPackage, error) {
 	var out []goPackage
 	seen := map[string]bool{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == dir { // gone meanwhile, and d is nil
+				return err
+			}
+			return nil //nolint:nilerr // what cannot be read has no package to ask about
+		}
 		name := d.Name()
 		switch {
-		case err != nil:
-			return nil //nolint:nilerr // what cannot be read has no package to ask about
 		case d.IsDir():
 			if path != dir && (name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
 				return filepath.SkipDir

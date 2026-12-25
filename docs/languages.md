@@ -122,7 +122,7 @@ each one with its file and line; **Open** goes there.
 | `templates`, `postfixTemplates` | Live templates by abbreviation (`$1`, `${2:default}`, `$0`), and those after an expression and a dot (`$EXPR`) |
 | `surroundTemplates` | Surround With's choices: `label`, and a `body` with `$EXPR` |
 | `testFiles` | Names of files that hold tests: `"*_test.go"` |
-| `server` | `command`, `args`, `settings` (what it is told when it asks), `sectionedSettings`, `init` (its `initializationOptions`), `install`, `label`, `about`, `needsNode`, `needsProject`, `addCalls`, `organizeImportsOnSave`; and for one beside another, below |
+| `server` | Without a `command`, what is given changes the server Penne has for it: `{"server": {"args": ["-v"]}}`. `command`, `args`, `settings` (what it is told when it asks), `sectionedSettings`, `init` (its `initializationOptions`), `install`, `label`, `about`, `needsNode`, `needsProject`, `addCalls`, `organizeImportsOnSave`; and for one beside another, below |
 | | `for`: what it is asked for, all it offers unless given: `diagnostics`, `completion`, `hover`, `signatureHelp`, `codeActions`, `formatting`, `definition`, `references`, `rename`, `symbols`, `highlights`, `links`, `colors`, `semanticTokens`, `inlayHints` |
 | | `when`: it runs where the project has one of the `files` in the file's folder or one above, and one of the `packages` in its `node_modules` (both, when both are given) |
 | | `fixAll`: the kind of code action that fixes all it can in a file, for fixing on save; `watch`: files it is told of when they change (`"**/.spellrc"`) |
