@@ -61,6 +61,7 @@ const (
 	quickEntryCalc      // an arithmetic result, copied on Enter
 	quickEntryTheme     // a theme to switch to (Settings ▸ Theme's choices)
 	quickEntryWorkspace // a workspace to open (the switcher's)
+	quickEntryText      // find the query in the files' text (the Find window)
 )
 
 // quickOpen is the finder's state. candidates is a snapshot of the workspace's
@@ -170,10 +171,20 @@ type quickRank struct {
 
 // rows is how many results show at once (0 shown: not said yet).
 func (q *quickOpen) rows() int {
+	n := quickRows
 	if q.shown > 0 {
-		return q.shown
+		n = q.shown
 	}
-	return quickRows
+	if q.findsText() { // its row stays under them
+		n = max(n-1, 1)
+	}
+	return n
+}
+
+// findsText reports that the last entry is "Find '…' in Files", which
+// stays in view under the others as they scroll.
+func (q *quickOpen) findsText() bool {
+	return len(q.entries) > 0 && q.entries[len(q.entries)-1].kind == quickEntryText
 }
 
 // quickRoom is how many results the launcher has room for in the frame, beside
@@ -182,15 +193,24 @@ func (s *State) quickRoom() int { return s.popoverRows(quickRows, 4) }
 
 // quickSpan are the results drawn: those from the list's top, less at its end
 // when a low window has no room for the captions between them too, and moved
-// down so that the picked one is among them.
+// down so that the picked one is among them. The row that finds the query
+// in files is drawn under them and not counted.
 func (s *State) quickSpan(g bool) (top, end int) {
 	q := &s.quick
-	top, end = q.top, min(q.top+q.rows(), len(q.entries))
+	count := len(q.entries)
+	if q.findsText() {
+		count--
+	}
+	top = min(q.top, max(count-q.rows(), 0))
+	end = min(top+q.rows(), count)
 	if !g || s.line <= 0 {
 		return top, end
 	}
 	size := s.design().Size
 	room := float64(s.frameH)*s.line - TitleBarPoints - size.Control - 2*size.MenuInset
+	if q.findsText() {
+		room -= size.MenuRow
+	}
 	if q.footer(g) != "" { // two lines of it
 		room -= 2*size.Control + 2*size.MenuInset
 	}
@@ -497,7 +517,10 @@ func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, me
 			return nil, "Reading unsaved files' symbols…", false
 		}
 		sources := mergeServerSymbols(s.projectQuickSymbolSources(), s.serverSymbolSources(needle, fx))
-		return func() quickRank { return quickRank{entries: rankQuickSymbols(sources, needle, true)} }, "", false
+		catalog := q.catalog
+		return func() quickRank {
+			return quickRank{entries: append(rankQuickSymbols(sources, needle, true), quickTextEntry(catalog, needle)...)}
+		}, "", false
 	}
 	candidates, catalog := q.candidates, q.catalog
 	return func() quickRank { return rankQuickEntries(candidates, catalog, input, places) }, "", false
@@ -738,6 +761,9 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		s.closeQuick()
 		fx.SetClipboard(entry.result)
 		s.notice = "Copied " + entry.result
+	case quickEntryText:
+		s.closeQuick()
+		s.openFindFor(false, entry.result, "", fx)
 	case quickEntrySymbol:
 		s.acceptQuickSymbol(entry, fx, alternate)
 	}
@@ -854,11 +880,17 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	in.W = layout.Grow(1)
 
 	top, end := s.quickSpan(g)
-	rows := make([]kit.ListRow, 0, max(end-top, 0))
-	for i := top; i < end; i++ {
+	rows := make([]kit.ListRow, 0, max(end-top, 0)+1)
+	add := func(i int) {
 		row := s.quickEntryRow(i, q.entries[i], i == q.cursor, g)
 		row.Group = q.entries[i].group
 		rows = append(rows, row)
+	}
+	for i := top; i < end; i++ {
+		add(i)
+	}
+	if q.findsText() {
+		add(len(q.entries) - 1)
 	}
 	empty := q.message
 	if empty == "" {
@@ -924,6 +956,8 @@ func (q *quickOpen) footer(cmd bool) string {
 		hint = "↩ go to line"
 	case quickEntryCalc:
 		hint = "↩ copy result"
+	case quickEntryText:
+		hint = "↩ open Find in Files"
 	}
 	if q.entries[0].group != q.entries[len(q.entries)-1].group {
 		hint += "     ⇥ next section"

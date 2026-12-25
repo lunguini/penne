@@ -164,12 +164,8 @@ func TestQuickOpenKeysAndMouse(t *testing.T) {
 	// Typing never reaches the editor or the tree while the finder is open.
 	typeText(d, "zzzz")
 	d.Settle()
-	if len(s.quick.hits) != 0 || !strings.Contains(frameText(d.Frame()), "No matching results") {
+	if len(s.quick.hits) != 0 || len(s.quick.entries) != 1 || !strings.Contains(frameText(d.Frame()), "Find “READMEzzzz” in Files") {
 		t.Fatalf("no-match state: %v\n%s", quickPaths(s), frameText(d.Frame()))
-	}
-	d.Send(key(flatte.KeyEnter)) // nothing to open: stays open
-	if !s.quick.open {
-		t.Fatal("enter with no hits closed the finder")
 	}
 	d.Send(key(flatte.KeyEscape))
 	if s.quick.open {

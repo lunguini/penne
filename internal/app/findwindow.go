@@ -61,24 +61,51 @@ type findWindow struct {
 	preview   findPreview
 	float     floating
 	share     float64
+	folder    string      // the folder's glob the window put in "Files to include" ("": none)
 	split     pointerHold // the line between results and preview held
 	splitFrom float64     // the results' size when it was
 }
 
 // openFindWindow shows the window in Text (or Files) mode with the
 // keyboard in its query, seeded from a one-line selection, all selected.
+// From Files with a folder picked it searches that folder.
 func (s *State) openFindWindow(files bool, fx flatte.Effects[State]) {
+	folder := s.filesTree().CursorID()
+	if s.focused() != PaneTree || folder != s.treePicked || !s.dirs[folder] || s.isSection(folder) {
+		folder = ""
+	}
+	s.openFindFor(files, "", folder, fx)
+}
+
+// openFindFor is openFindWindow looking for text ("": a one-line selection,
+// else the last query) under folder, a tree ID ("": everywhere, unless the
+// user has typed what to include).
+func (s *State) openFindFor(files bool, text, folder string, fx flatte.Effects[State]) {
 	fw := &s.findWin
+	sr := &fw.search
+	set := func(f *flatui.TextField, value string) {
+		s.cancelFieldPaste(f)
+		*f = flatui.TextField{}
+		f.InsertText(value)
+	}
 	if !fw.open {
 		s.closeOverlay()
-	}
-	sr := &fw.search
-	if f := s.currentFile(); f.ready() && !fw.open {
-		if q := f.doc.SeedQuery(); q != "" && !sr.pickedIs(f.path, q) {
-			s.cancelFieldPaste(&sr.query)
-			sr.query = flatui.TextField{}
-			sr.query.InsertText(q)
+		if f := s.currentFile(); text == "" && f.ready() {
+			if q := f.doc.SeedQuery(); q != "" && !sr.pickedIs(f.path, q) {
+				text = q
+			}
 		}
+		if fw.folder != "" && sr.include.Value == fw.folder { // the last opening's
+			set(&sr.include, "")
+		}
+		fw.folder = ""
+		if folder != "" && folder != rootID {
+			fw.folder = search.FolderGlob(folder)
+			set(&sr.include, fw.folder)
+		}
+	}
+	if text != "" {
+		set(&sr.query, text)
 	}
 	fw.open, fw.files = true, files
 	fw.preview = findPreview{} // its file may have changed

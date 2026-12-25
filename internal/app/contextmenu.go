@@ -320,6 +320,7 @@ const (
 	actRemoveFolder     = "folder.remove"
 	actRefresh          = "folder.refresh"
 	actFolderChanges    = "folder.changes"
+	actFindInFolder     = "folder.find"
 	actAgentHere        = "folder.agent"
 	actNewFile          = "tree.newFile"
 	actNewDir           = "tree.newFolder"
@@ -422,7 +423,7 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 				label = "Collapse"
 			}
 		}
-		items := append(treeCreateItems(id), action(actFold, id, label), menuSep)
+		items := append(treeCreateItems(id), action(actFindInFolder, id, "Find in Folder…"), action(actFold, id, label), menuSep)
 		if s.isSection(id) {
 			abs := s.copyPath(id)
 			items = append(items, action(actFolderChanges, abs, "Show Folder's Changes"), action(actLogHistory, abs, "Show History"), localHistoryPathItem(id), action(actAgentHere, abs, "New Agent Session Here"), action(actRefresh, id, "Refresh"))
@@ -652,6 +653,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.refreshFolder(arg, fx)
 	case actLocalHistory:
 		s.localHistoryOfPath(arg, fx)
+	case actFindInFolder:
+		s.openFindFor(false, "", arg, fx)
 	case actFolderChanges:
 		s.openChanges(arg, "", fx)
 	case actAgentHere:

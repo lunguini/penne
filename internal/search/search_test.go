@@ -274,3 +274,28 @@ func TestRunKeepsContextLines(t *testing.T) {
 		t.Fatal("context kept unasked")
 	}
 }
+
+// A folder's glob takes the files under it and in no other of its name,
+// whatever is in the name, in the project or a folder beside it.
+func TestFolderGlob(t *testing.T) {
+	t.Parallel()
+	files := slices.Concat(
+		tree(t, "", map[string]string{"api/a.go": "hit\n", "pkg/api/b.go": "hit\n", "blog/[slug], all/c.go": "hit\n"}),
+		tree(t, "lib", map[string]string{"api/d.go": "hit\n", "e.go": "hit\n"}))
+	lib := ""
+	for _, f := range files {
+		if f.Rel == "e.go" {
+			lib = filepath.Dir(f.Path)
+		}
+	}
+	for folder, want := range map[string]string{
+		"pkg/api":                      "pkg/api/b.go",
+		"blog/[slug], all":             "blog/[slug], all/c.go",
+		filepath.ToSlash(lib) + "/api": "api/d.go",
+	} {
+		rs, _ := collect(t, files, Query{Text: "hit", Include: []string{FolderGlob(folder)}}, 10)
+		if len(rs) != 1 || rs[0].File.Rel != want {
+			t.Errorf("under %q (%s): %+v", folder, FolderGlob(folder), rs)
+		}
+	}
+}

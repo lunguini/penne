@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -197,7 +198,20 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 	for _, group := range groups {
 		result.entries = append(result.entries, group...)
 	}
+	result.entries = append(result.entries, quickTextEntry(catalog, query)...)
 	return result
+}
+
+// quickTextEntry is the launcher's way on to the files' text, its last row
+// whatever else it found: "Find 'query' in Files" (none in the light
+// editor, which has no such search).
+func quickTextEntry(catalog quickCatalog, query string) []quickEntry {
+	query = strings.TrimSpace(query)
+	if query == "" || !slices.ContainsFunc(catalog.commands, func(c quickCommand) bool { return c.id == mFindInFiles }) {
+		return nil
+	}
+	label := "Find “" + query + "” in Files"
+	return []quickEntry{{kind: quickEntryText, key: "text", label: label, labelRunes: len([]rune(label)), result: query, icon: layout.IconSearch}}
 }
 
 // quickEmptyEntries is the launcher before anything is typed: open tabs,

@@ -12,6 +12,8 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,6 +98,23 @@ type Batch struct {
 	Err       error
 }
 
+// under reports a file globs name, or a folder it is in: by its path in its
+// folder, or its path on disk for a glob that is one.
+func under(globs []string, f File) bool {
+	return workspace.MatchUnder(globs, f.Rel) ||
+		slices.ContainsFunc(globs, func(g string) bool { return filepath.IsAbs(g) && workspace.MatchUnder([]string{g}, f.Path) })
+}
+
+// FolderGlob is the glob for the files under folder and no other: a path in
+// the project (from its top) or an absolute one.
+func FolderGlob(folder string) string {
+	folder = strings.NewReplacer("*", "?", "[", "?", ",", "?").Replace(filepath.ToSlash(folder)) // a glob's own characters, and the list's comma
+	if filepath.IsAbs(folder) {
+		return folder
+	}
+	return "./" + folder
+}
+
 // Run searches files in order for q, streaming batches to emit (from this
 // goroutine) until it is done, has limit hits, or ctx is cancelled (then
 // nothing more is emitted).
@@ -111,7 +130,7 @@ func Run(ctx context.Context, files []File, q Query, limit int, emit func(Batch)
 		if ctx.Err() != nil {
 			return
 		}
-		if len(q.Include) > 0 && !workspace.MatchUnder(q.Include, f.Rel) || workspace.MatchUnder(q.Exclude, f.Rel) {
+		if len(q.Include) > 0 && !under(q.Include, f) || under(q.Exclude, f) {
 			continue
 		}
 		text, stamp, ok := read(f)
