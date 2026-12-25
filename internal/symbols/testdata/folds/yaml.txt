@@ -1,0 +1,23 @@
+  1   2 | # One
+  2     | # two.
+  3     | version: 1
+  4  19 | jobs:
+  5  15 |   build:
+  6  15 |     steps:
+  7  10 |       - name: a
+  8  10 |         run: |
+  9     |           one
+ 10     |           two
+ 11     |
+ 12  15 |       - name: b
+ 13  15 |         with: {
+ 14     |           a: 1
+ 15     |         }
+ 16     |
+ 17     |   # about test
+ 18  19 |   test:
+ 19     |     needs: build
+ 20     |
+ 21  23 | on:
+ 22     | - push
+ 23     | - pull

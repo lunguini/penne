@@ -1,0 +1,33 @@
+  1   2 | import a from 'a'
+  2     | import b from 'b'
+  3     |
+  4   8 | class Box {
+  5   7 |   open() {
+  6     |     return 1
+  7     |   }
+  8     | }
+  9     |
+ 10  25 | function load(id) {
+ 11  15 |   if (id) {
+ 12     |     a(id)
+ 13  15 |   } else {
+ 14     |     b()
+ 15     |   }
+ 16  18 |   while (id) {
+ 17     |     id--
+ 18     |   }
+ 19  24 |   return {
+ 20     |     id,
+ 21  23 |     list: [
+ 22     |       1,
+ 23     |     ],
+ 24     |   }
+ 25     | }
+ 26     |
+ 27  29 | const El = () => <b>
+ 28     |   x
+ 29     | </b>
+ 30     |
+ 31  33 | export default {
+ 32     |   name: 'x',
+ 33     | }

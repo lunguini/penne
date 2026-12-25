@@ -5,10 +5,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars"
 
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // Fold is a range of lines a fold can hide, the editor's own type: Start is
@@ -25,24 +28,91 @@ type Structure struct {
 }
 
 // Inspect parses source as lang (a grammar's name; plain text has none)
-// and returns its definitions and foldable ranges. A file with no grammar,
-// or too large, has neither.
-func Inspect(lang, source string) Structure {
-	return inspect(lang, source, true)
+// and returns its definitions and foldable ranges, with tab columns between
+// tab stops. Where the grammar does not say what folds, or cannot read the
+// file, its indentation does.
+func Inspect(lang, source string, tab int) Structure {
+	return inspect(lang, source, inspectFolds, tab)
 }
 
-// foldables are the ranges of lines a fold can hide. In Go they are the
-// declarations, bodies, composite literals, import and const/var groups,
-// and comments; other languages fold declarations, nodes with a body,
-// objects and lists, and elements. Everywhere a run of imports folds, one
-// of line comments, and what is between a region's markers. A start line
-// keeps its widest range, so a chevron folds the construct that begins
-// there.
-func foldables(root *gotreesitter.Node, lang *gotreesitter.Language, source []byte) []Fold {
+// foldables are the ranges of lines a fold can hide: what lang's fold query
+// captures (syntax.FoldQuery), or without one what the indentation shows.
+// Everywhere a run of imports folds, one of line comments, a block comment,
+// and what is between a region's markers. A start line keeps its widest
+// range, so a chevron folds the construct that begins there.
+func foldables(tree *gotreesitter.Tree, entry *grammars.LangEntry, source []byte, tab int) []Fold {
+	root, lang := tree.RootNode(), entry.Language()
 	if root == nil {
-		return nil
+		return indentFolds(entry.Name, source, tab)
 	}
-	starts := lineStarts(source)
+	t := newFoldText(source, tab)
+	folds := t.asides(root, lang)
+	if q := foldQuery(entry); q != nil && !root.IsError() {
+		folds = append(folds, t.captured(q, root, lang, syntax.Offside(entry.Name))...)
+	} else {
+		folds = append(folds, t.indented(syntax.Offside(entry.Name))...)
+	}
+	return settled(folds)
+}
+
+// foldQueries are those compiled so far, by language: nil for a language
+// without one that compiles.
+var foldQueries sync.Map // of func() *gotreesitter.Query
+
+func foldQuery(entry *grammars.LangEntry) *gotreesitter.Query {
+	q, ok := foldQueries.Load(entry.Name)
+	if !ok {
+		q, _ = foldQueries.LoadOrStore(entry.Name, sync.OnceValue(func() *gotreesitter.Query {
+			source, ok := syntax.FoldQuery(entry.Name)
+			if !ok {
+				return nil
+			}
+			q, _ := compileFolds(source, entry.Language()) // a test compiles every shipped one
+			return q
+		}))
+	}
+	return q.(func() *gotreesitter.Query)()
+}
+
+func compileFolds(source string, lang *gotreesitter.Language) (*gotreesitter.Query, error) {
+	q, err := gotreesitter.NewQuery(source, lang)
+	if err != nil {
+		return nil, err
+	}
+	return q, nil
+}
+
+// captured is what q captures as @fold under root, a range for each match
+// from its first capture to its last.
+func (t *foldText) captured(q *gotreesitter.Query, root *gotreesitter.Node, lang *gotreesitter.Language, offside bool) []Fold {
+	var folds []Fold
+	cursor := q.Exec(root, lang, t.source)
+	for m, ok := cursor.NextMatch(); ok; m, ok = cursor.NextMatch() {
+		f := Fold{Start: -1}
+		for _, c := range m.Captures {
+			if c.Name != "fold" || c.Node == nil || c.Node == root {
+				continue
+			}
+			start, end := rows(c.Node)
+			if f.Start < 0 || start < f.Start {
+				f.Start = start
+			}
+			f.End = max(f.End, end)
+		}
+		if f.Start < 0 || f.End <= f.Start {
+			continue
+		}
+		if f = t.trimmed(f, offside); f.End > f.Start {
+			folds = append(folds, f)
+		}
+	}
+	return folds
+}
+
+// asides is what folds under root whatever the language: runs of imports,
+// of line comments, block comments and regions. It notes the lines that are
+// only comment.
+func (t *foldText) asides(root *gotreesitter.Node, lang *gotreesitter.Language) []Fold {
 	var folds []Fold
 	var comments, marks []Fold
 	var markText []string
@@ -57,21 +127,25 @@ func foldables(root *gotreesitter.Node, lang *gotreesitter.Language, source []by
 			return
 		}
 		kind := n.Type(lang)
-		start, end := rows(n)
-		switch {
-		case strings.Contains(kind, "comment") || strings.HasPrefix(kind, "preproc_") && strings.HasSuffix(kind, "region"):
-			text := n.Text(source)
+		if strings.Contains(kind, "comment") || strings.HasPrefix(kind, "preproc_") && strings.HasSuffix(kind, "region") {
+			start, end := rows(n)
+			if !strings.Contains(kind, "comment") {
+				end = start // C#'s #endregion counts the blank lines after it in
+			}
+			own := int(n.StartPoint().Column) == firstNonSpace(t.source, t.starts, start)
+			if own {
+				t.comment(start, end)
+			}
+			text := n.Text(t.source)
 			if regionMarker.MatchString(text) {
 				marks, markText = append(marks, Fold{Start: start, End: end}), append(markText, text)
 				return
 			}
 			add(start, end) // a block comment
-			if start == end && int(n.StartPoint().Column) == firstNonSpace(source, starts, start) && lineComment(text) {
+			if start == end && own && lineComment(text) {
 				comments = append(comments, Fold{Start: start, End: end}) // a line comment on its own line
 			}
 			return
-		case end > start && n != root && (goFold(kind) || genericFold(kind) || hasBody(n, lang, add)):
-			add(start, end)
 		}
 		imports := -1 // where the run of imports the children are in starts
 		last := 0
@@ -98,8 +172,29 @@ func foldables(root *gotreesitter.Node, lang *gotreesitter.Language, source []by
 	}
 	walk(root)
 	commentRuns(comments, add)
-	folds = append(folds, pairRegions(marks, markText)...)
-	return widest(folds)
+	return append(folds, pairRegions(marks, markText)...)
+}
+
+// settled is folds as the editor takes them: one at a start line, its
+// widest, sorted by it. Where a range's last line starts another (`} else {`,
+// `}).then(() => {`) that line stays out of it, or the second would show
+// without its beginning.
+func settled(folds []Fold) []Fold {
+	folds = widest(folds)
+	at := func(line int) (Fold, bool) {
+		i, ok := slices.BinarySearchFunc(folds, line, func(f Fold, line int) int { return f.Start - line })
+		if !ok {
+			return Fold{}, false
+		}
+		return folds[i], true
+	}
+	for i, f := range folds {
+		for next, ok := at(f.End); ok && f.End > f.Start && next.End > f.End; next, ok = at(f.End) {
+			f.End--
+		}
+		folds[i] = f
+	}
+	return slices.DeleteFunc(folds, func(f Fold) bool { return f.End <= f.Start })
 }
 
 // widest is folds sorted by start line, the widest at each.
@@ -178,55 +273,6 @@ func regionsIn(lines []string, marker *regexp.Regexp) []Fold {
 		}
 	}
 	return pairRegions(marks, text)
-}
-
-// goFold reports the Go constructs with their own fold: a function or
-// method (its body included), any block (an if, for or switch body), a
-// composite literal's braces, an import or const/var group, and a type
-// declaration (a struct or interface body).
-func goFold(kind string) bool {
-	switch kind {
-	case "function_declaration", "method_declaration", "block", "literal_value",
-		"import_declaration", "const_declaration", "var_declaration", "type_declaration":
-		return true
-	}
-	return false
-}
-
-// genericFold reports the declaration and body kinds other grammars share.
-func genericFold(kind string) bool {
-	switch kind {
-	case "function_definition", "function_declaration", "method_definition", "method_declaration",
-		"class_declaration", "class_definition", "struct_item", "interface_declaration", "enum_declaration",
-		"trait_declaration", "impl_item", "module", "namespace_declaration",
-		"block", "statement_block", "compound_statement",
-		"if_statement", "for_statement", "while_statement", "switch_statement", "try_statement",
-		"import_declaration", "import_from_statement", "const_declaration", "var_declaration",
-		"interface_body", "enum_body", "object_type", "switch_body",
-		"object", "array", "dictionary", "list", "arguments",
-		"element", "jsx_element", "jsx_self_closing_element", "jsx_fragment":
-		return true
-	}
-	return false
-}
-
-// hasBody adds the body of a node that has one (a function's or a
-// control statement's), across more than one line, and reports whether it
-// did. The node's own kind may fold too; the widest range at a start line
-// wins.
-func hasBody(n *gotreesitter.Node, lang *gotreesitter.Language, add func(int, int)) bool {
-	for _, field := range []string{"body", "block", "consequence"} {
-		body := n.ChildByFieldName(field, lang)
-		if body == nil {
-			continue
-		}
-		start, end := int(body.StartPoint().Row), int(body.EndPoint().Row)
-		if end > start {
-			add(start, end)
-			return true
-		}
-	}
-	return false
 }
 
 // commentRuns folds runs of two or more line comments on consecutive

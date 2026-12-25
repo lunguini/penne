@@ -1,0 +1,55 @@
+  1   2 | #include <a.h>
+  2     | #include <b.h>
+  3     |
+  4   5 | /* One
+  5     |    two. */
+  6   8 | struct box {
+  7     | 	int size;
+  8     | };
+  9     |
+ 10  12 | enum kind {
+ 11     | 	A,
+ 12     | };
+ 13     |
+ 14  18 | #ifdef DEBUG
+ 15     | int debug;
+ 16  17 | #else
+ 17     | int release;
+ 18     | #endif
+ 19     |
+ 20  55 | int load(int a)
+ 21     | {
+ 22  26 | 	if (a > 1) {
+ 23     | 		b();
+ 24  26 | 	} else {
+ 25     | 		c();
+ 26     | 	}
+ 27  34 | 	if (a > 2)
+ 28     | 	{
+ 29     | 		b();
+ 30     | 	}
+ 31  34 | 	else
+ 32     | 	{
+ 33     | 		c();
+ 34     | 	}
+ 35  37 | 	for (int i = 0; i < a; i++) {
+ 36     | 		b(i);
+ 37     | 	}
+ 38  40 | 	while (a > 1) {
+ 39     | 		a--;
+ 40     | 	}
+ 41  43 | 	do {
+ 42     | 		a++;
+ 43     | 	} while (a < 1);
+ 44  50 | 	switch (a) {
+ 45  47 | 	case 1:
+ 46     | 		b();
+ 47     | 		break;
+ 48  49 | 	default:
+ 49     | 		c();
+ 50     | 	}
+ 51  53 | 	int x[] = {
+ 52     | 		1,
+ 53     | 	};
+ 54     | 	return a;
+ 55     | }

@@ -1,0 +1,26 @@
+  1     | <!DOCTYPE html>
+  2  26 | <html>
+  3  14 |   <head>
+  4   8 |     <script>
+  5   7 |       function load() {
+  6     |         return 1
+  7     |       }
+  8     |     </script>
+  9  13 |     <style>
+ 10  12 |       .box {
+ 11     |         color: red;
+ 12     |       }
+ 13     |     </style>
+ 14     |   </head>
+ 15  16 |   <!-- a block
+ 16     |        comment -->
+ 17  25 |   <body>
+ 18     |     <input
+ 19     |       type="text">
+ 20  24 |     <ul>
+ 21  23 |       <li>
+ 22     |         x
+ 23     |       </li>
+ 24     |     </ul>
+ 25     |   </body>
+ 26     | </html>
