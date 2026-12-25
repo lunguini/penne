@@ -46,7 +46,7 @@ type methodAsk struct {
 // goFile is what a rename reads of a file.
 type goFile struct {
 	lines   []string
-	methods map[buffer.Pos]string // where each is declared: Logger.Logf
+	methods map[buffer.Pos]symbols.GoMethod // where each is declared
 }
 
 // methodAsk is the rename query asks for; nil when f is not Go.
@@ -82,6 +82,7 @@ type methodEdit struct {
 	placedEdit
 	of      string // the method
 	guessed bool   // one of its references, which are its relatives' too
+	sure    bool   // m's own: gopls renames a type's method alone, or refuses to
 }
 
 // rename is the rename of the method asked for and of those that belong to
@@ -110,8 +111,8 @@ func (a *methodAsk) rename(ctx context.Context) (out methodRename, ok bool, err 
 		return out, true, err
 	}
 	all := slices.Concat(edits...)
-	if len(outside) > 0 || slices.ContainsFunc(all, func(e methodEdit) bool { return e.guessed }) {
-		if all, err = a.inside(ctx, all); err != nil {
+	if len(outside) > 0 {
+		if all, err = a.inside(ctx, all, methods); err != nil {
 			return out, true, err
 		}
 	}
@@ -220,7 +221,7 @@ func (a *methodAsk) renameOne(ctx context.Context, m method, methods []method) (
 		if !a.ours(e.file) {
 			return nil, errNotRenamed{m.of, "cannot be renamed: " + filepath.Base(e.file) + " uses it, outside the project"}
 		}
-		out[i] = methodEdit{e, m.of, guessed}
+		out[i] = methodEdit{e, m.of, guessed, !guessed && !m.abstract}
 	}
 	return out, nil
 }
@@ -289,17 +290,31 @@ func (a *methodAsk) references(ctx context.Context, m method) ([]placedEdit, err
 	return out, nil
 }
 
+// inComment reports p on a line that is a comment.
+func (a *methodAsk) inComment(p placedEdit) bool {
+	lines := a.file(p.file).lines
+	return int(p.Range.Start.Line) < len(lines) && strings.HasPrefix(strings.TrimLeft(lines[p.Range.Start.Line], " \t"), "//")
+}
+
 // directive is a comment for a tool: //go:generate.
 var directive = regexp.MustCompile(`^//(line |extern |export |[a-z0-9]+:[a-z0-9])`)
 
 // inside is edits without the references that are a package's method's, such
 // as a Close called on an io.Closer. A rename that changes one of those would
-// not compile, as one of the methods is used as the package's.
-func (a *methodAsk) inside(ctx context.Context, edits []methodEdit) ([]methodEdit, error) {
+// not compile, as one of the methods is used as the package's. Only places
+// that may be are asked about: gopls checks a package anew for each.
+func (a *methodAsk) inside(ctx context.Context, edits []methodEdit, methods []method) ([]methodEdit, error) {
+	known := map[placedEdit]bool{}
+	for _, m := range methods {
+		known[m.where()] = true
+	}
+	for _, e := range edits {
+		known[e.where()] = known[e.where()] || e.sure
+	}
 	var places []placedEdit
 	at := map[placedEdit]int{}
 	for _, e := range edits {
-		if _, ok := at[e.where()]; !ok {
+		if _, ok := at[e.where()]; !ok && !known[e.where()] && !a.inComment(e.placedEdit) {
 			at[e.where()] = len(places)
 			places = append(places, e.where())
 		}
@@ -307,9 +322,6 @@ func (a *methodAsk) inside(ctx context.Context, edits []methodEdit) ([]methodEdi
 	outside := make([]string, len(places))
 	if err := eachAtOnce(len(places), func(i int) error {
 		p := places[i]
-		if a.text(p.file, p.Range) != a.name {
-			return nil
-		}
 		found, err := a.service.Definition(ctx, a.at(uri.File(p.file).String(), p.Range))
 		if err != nil || len(found) != 1 {
 			return ctx.Err() // a word in a comment
@@ -323,7 +335,11 @@ func (a *methodAsk) inside(ctx context.Context, edits []methodEdit) ([]methodEdi
 	}
 	out := edits[:0]
 	for _, e := range edits {
-		switch of := outside[at[e.where()]]; {
+		of := ""
+		if i, asked := at[e.where()]; asked {
+			of = outside[i]
+		}
+		switch {
 		case of == "":
 			out = append(out, e)
 		case !e.guessed:
@@ -336,9 +352,10 @@ func (a *methodAsk) inside(ctx context.Context, edits []methodEdit) ([]methodEdi
 // method is a method's declaration.
 type method struct {
 	lsp.Location
-	file string
-	of   string // Logger.Logf
-	ours bool   // the project's, not a package's
+	file     string
+	of       string // Logger.Logf
+	ours     bool   // the project's, not a package's
+	abstract bool   // an interface's
 }
 
 func (m method) where() placedEdit { return placedEdit{m.file, lsp.TextEdit{Range: m.Range}} }
@@ -358,7 +375,8 @@ func (a *methodAsk) methodAt(l lsp.Location) (method, bool) {
 	m := method{Location: l, file: file, ours: a.ours(file)}
 	f := a.file(file)
 	at := buffer.Pos{Line: int(l.Range.Start.Line), Col: lsp.ByteColumn(f.lines[l.Range.Start.Line], l.Range.Start.Character)}
-	if m.of = f.methods[at]; m.of != "" && !m.ours {
+	m.of, m.abstract = f.methods[at].Of, f.methods[at].Abstract
+	if m.of != "" && !m.ours {
 		m.of = path.Base(filepath.ToSlash(filepath.Dir(file))) + "." + m.of
 	}
 	return m, m.of != ""

@@ -169,6 +169,8 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 			asked[path] = f.doc.Version()
 		}
 	}
+	says := "Renaming " + word + "…"
+	s.renameWait.start(fx, "edit.rename.wait", navigationPatience, "", func(s *State) { s.notice = says })
 	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (renamed, error) {
 		if methods != nil {
 			ctx, cancel := context.WithTimeout(ctx, widenTimeout)
@@ -179,6 +181,10 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 		}
 		return renameEverywhere(ctx, service, query, script, word, blind)
 	}, func(s *State, out renamed, err error) {
+		s.renameWait.stop()
+		if s.notice == says {
+			s.notice = ""
+		}
 		edit := out.WorkspaceEdit
 		if s.root != root || s.pane != pane || s.files[p.path] != f || f.doc.Version() != version {
 			return
