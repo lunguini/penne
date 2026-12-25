@@ -19,8 +19,10 @@ import (
 // this language (more often and lately: launchBonus over the accepted
 // history) go first, then the one the source preselects, then what is
 // nearer the caret (the enclosing definition, then the file; of prefixes
-// that match case and all, this goes before the preselected), then letters
-// whose case matches, then (for a fuzzy match) a better fuzzy score, and
+// that match case and all, this goes before the preselected), then a name
+// that starts with an underscore below the others (a library's own, such as
+// Pinia's _customProperties; not once one is typed), then letters whose case
+// matches, then (for a fuzzy match) a better fuzzy score, and
 // last the source's own order (a server's sortText).
 
 // Locality: where a fallback word was seen.
@@ -69,7 +71,7 @@ func rankCompletion(items []completionItem, word string, accepted []string) []fu
 	type ranked struct {
 		hit                              fuzzy.Hit
 		tier, class, usage, local, cased int
-		preselect                        bool
+		preselect, private               bool
 	}
 	out := make([]ranked, 0, len(items))
 	for i, it := range items {
@@ -90,6 +92,7 @@ func rankCompletion(items []completionItem, word string, accepted []string) []fu
 			hit:  fuzzy.Hit{Index: i, Score: score, Pos: pos},
 			tier: tier, class: class, usage: launchBonus(accepted, it.label), local: it.local,
 			cased: casedLetters(word, target, pos), preselect: it.preselect,
+			private: strings.HasPrefix(target, "_") && !strings.HasPrefix(word, "_"),
 		})
 	}
 	slices.SortStableFunc(out, func(a, b ranked) int {
@@ -109,6 +112,11 @@ func rankCompletion(items []completionItem, word string, accepted []string) []fu
 			return 1
 		case a.local != b.local:
 			return b.local - a.local
+		case a.private != b.private:
+			if a.private {
+				return 1
+			}
+			return -1
 		case a.cased != b.cased:
 			return b.cased - a.cased
 		}

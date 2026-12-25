@@ -193,3 +193,25 @@ func TestEnterAfterAKeyword(t *testing.T) {
 		}
 	}
 }
+
+// A library's own names, which start with an underscore, go below the
+// others: with nothing typed yet, and where letters match inside them. Typed
+// with the underscore, or chosen before, they are what is wanted.
+func TestRankCompletionPutsPrivateNamesLast(t *testing.T) {
+	t.Parallel()
+	items := labelled("_customProperties", "_p", "$patch", "count", "customer")
+	for _, c := range []struct {
+		word     string
+		accepted []string
+		want     []string
+	}{
+		{"", nil, []string{"$patch", "count", "customer", "_customProperties", "_p"}},
+		{"cu", nil, []string{"customer", "count", "_customProperties"}},
+		{"_", nil, []string{"_customProperties", "_p"}},
+		{"", []string{"_p"}, []string{"_p", "$patch", "count", "customer", "_customProperties"}},
+	} {
+		if got := rankedLabels(items, c.word, c.accepted); !slices.Equal(got, c.want) {
+			t.Errorf("%q after %v: %v, want %v", c.word, c.accepted, got, c.want)
+		}
+	}
+}
