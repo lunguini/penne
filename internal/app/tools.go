@@ -47,7 +47,8 @@ const (
 
 // toolsShown is which tool windows are open, by tool id: the one place
 // that says so (a tool that keeps its own, the terminal and the Git Log,
-// has an open func instead). New starts with Files and Agents open.
+// has an open func instead). New starts with
+// Files open; Agents opens with the first session (showFirstSession).
 type toolsShown map[string]bool
 
 // toolOn reports whether tool id is open.
@@ -59,6 +60,9 @@ func (s *State) setTool(id string, on bool) {
 		s.toolsOn = toolsShown{}
 	}
 	s.toolsOn[id] = on
+	if id == toolAgents {
+		s.agents.awaited = false
+	}
 }
 
 // flipTool opens tool id when closed, and closes it when open.

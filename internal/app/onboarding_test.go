@@ -95,6 +95,9 @@ func TestFirstLaunchWelcomesAndSavesItsChoices(t *testing.T) {
 		t.Fatalf("agents not shown at the page's end:\n%s", frame)
 	}
 
+	if !strings.Contains(frameText(d.Frame()), "Connect Claude Code…") {
+		t.Fatalf("Claude Code is on PATH and cannot be connected from the page:\n%s", frameText(d.Frame()))
+	}
 	chooseOnboard(t, d, keyKeymap, slices.IndexFunc(keymapOptions, func(o appearanceOption) bool { return o.value == "intellij" }))
 	chooseOnboard(t, d, keyMode, 2) // Dark
 	theme := slices.IndexFunc(themeOptions, func(o appearanceOption) bool { return o.value != "" })

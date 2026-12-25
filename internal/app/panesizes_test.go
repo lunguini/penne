@@ -183,7 +183,7 @@ func TestRestoredSizesFitASmallerFrame(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
-	saveState(t, dir, root, restore.Workspace{
+	saveState(t, dir, root, restore.Workspace{ShowSessions: true,
 		Sizes: restore.Sizes{TreeW: 150, SessionsW: 150, TermRows: 80},
 		Tabs:  []restore.Tab{{Path: "a.txt"}}, Path: "a.txt",
 		Panes: []restore.Pane{{Tabs: []restore.Tab{{Path: "a.txt"}}, Path: "a.txt"}, {Tabs: []restore.Tab{{Path: "b.txt"}}, Path: "b.txt"}},
@@ -231,7 +231,7 @@ func TestRestoredSizesKeepTheirMinimum(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-	saveState(t, dir, root, restore.Workspace{Sizes: restore.Sizes{TreeW: 2, SessionsW: 1, TermRows: 1}})
+	saveState(t, dir, root, restore.Workspace{ShowSessions: true, Sizes: restore.Sizes{TreeW: 2, SessionsW: 1, TermRows: 1}})
 	d := launch(t, root, stateAt(dir))
 	d.Frame()
 	s := d.State()
@@ -252,7 +252,7 @@ func TestBadSizesFallBackToTheDefaults(t *testing.T) {
 
 	abs, _ := filepath.Abs(root)
 	if err := os.WriteFile(restore.File(dir, abs), []byte(`{"version":1,"root":`+quote(abs)+`,
-		"tabs":[{"path":"a.txt"}],"path":"a.txt","hideSessions":false,
+		"tabs":[{"path":"a.txt"}],"path":"a.txt","showSessions":true,
 		"TreeW":"wide","SessionsW":-40,"TermRows":2.5,"window":{"TreeW":{}},
 		"panes":[{"tabs":[{"path":"a.txt"}],"path":"a.txt","view":{}},{"tabs":[{"path":"b.txt"}],"path":"b.txt","view":{}}],"pane":0,
 		"splits":{"kids":[{"pane":0,"weight":"half"},{"pane":1,"weight":-1}]}}`), 0o600); err != nil {

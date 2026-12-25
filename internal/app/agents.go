@@ -53,6 +53,7 @@ type agentState struct {
 	opinions    []restore.Opinion
 	opinionsVer uint64
 	asking      map[string]*opinionRun
+	awaited     bool    // the pane was never opened nor closed: the first session opens it
 	narrow      bool    // Files and Changed Files show only its files
 	touched     touches // what its files are to the tree (refreshTouches)
 
@@ -116,11 +117,22 @@ const (
 	retryPolls      = 60
 )
 
+// showFirstSession opens the Agents pane when the workspace gets its first
+// session, unless the user had it open or closed before.
+func (s *State) showFirstSession() {
+	if !s.agents.awaited || s.light {
+		return
+	}
+	if here, _ := s.listedSessions(); len(here) > 0 {
+		s.setTool(toolAgents, true)
+	}
+}
+
 // listSessions asks Claude Code for its live sessions, off the loop, while
-// the pane shows.
+// the pane shows or waits for the first.
 func (s *State) listSessions(fx flatte.Effects[State]) {
 	a := &s.agents
-	if a.listing || !s.toolOn(toolAgents) {
+	if a.listing || !s.toolOn(toolAgents) && !a.awaited {
 		return
 	}
 	if a.failures >= maxListFailures && a.skipped < retryPolls {
@@ -189,6 +201,7 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 			for _, sess := range a.sessions.Observe(ls, root, at) {
 				s.locate(sess, fx)
 			}
+			s.showFirstSession()
 			s.waitingChanged()
 			s.forgetReviewOf("") // sessions the listing found gone
 			s.returnEnded(live)
@@ -211,6 +224,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	defer s.followTouches()
 	defer s.readBriefs()
 	defer s.waitingChanged()
+	defer s.showFirstSession()
 	defer s.returnEnded(live)
 	if e.At.After(s.agents.clock) {
 		s.agents.clock = e.At

@@ -69,6 +69,7 @@ type Workspace struct {
 	Sizes
 	Window                 *Sizes `json:"window,omitempty"`
 	HideTree, HideSessions bool   `json:",omitempty"`
+	ShowSessions           bool   `json:",omitempty"` // opened, by hand or by a first session; neither: it waits for one
 	OutlineOpen            bool   `json:",omitempty"`
 	ProblemsOpen           bool   `json:",omitempty"`
 	// Rails are the tool buttons' groups ("left", "left.bottom", "right",
