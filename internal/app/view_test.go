@@ -55,7 +55,7 @@ func TestTheBottomLineNamesTheKeyThatLeaves(t *testing.T) {
 		t.Fatal("Tab stayed in the files")
 	}
 	withTerminal(t, d)
-	hint(s.chord(mTerminalFocus)+": editor", "Tab")
+	hint(s.chord(mTerminalFocus)+": editor", "Tab:")
 	d.Send(key(flatte.KeyF4))
 	if s.focused() != PaneEditor {
 		t.Fatalf("F4 went to %v", s.focused())

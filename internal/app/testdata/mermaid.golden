@@ -21,6 +21,6 @@
                                 │                                                                                        │
                                 │                                                                                        │
                                 │                                                                                        │
- Ln 1, Col 1   Markdown   2 spaces                                                              ⌃P go to file   ⌃S save   ⌥D changes   F6 language   Esc: files
+ Ln 1, Col 1   Markdown   2 spaces                                                              ⌃P go to file   Esc: files   ⌃S save   ⌥D changes   F6 language
 [cursor 40,3]
 [title a.md — 001]
