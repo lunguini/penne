@@ -55,7 +55,7 @@ func testScannedState(t testing.TB, root, open string, options ...testOption) *S
 
 func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	t.Helper()
-	s.setTool(toolAgents, true) // as a workspace that has had a session (TestAgentsPaneWaitsForASession)
+	s.setTool(toolAgents, true) // as a workspace that has had a session (New starts without it: TestAgentsPaneWaitsForASession)
 	dir := t.TempDir()
 	s.deps.configPath = func() (string, error) { return filepath.Join(dir, "settings.json"), nil }
 	s.deps.stateDir = func() (string, error) { return filepath.Join(dir, "state"), nil }

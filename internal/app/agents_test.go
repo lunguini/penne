@@ -121,14 +121,18 @@ func TestAgentsPaneWaitsForASession(t *testing.T) {
 		s := testState(t, root, stateAt(dir), func(d *deps) {
 			d.listAgents = func(context.Context, string) ([]agent.Listed, error) { return *sessions, nil }
 		})
-		fresh := New(root)
-		s.toolsOn, s.agents.awaited = fresh.toolsOn, fresh.agents.awaited // a first launch's
+		s.setTool(toolAgents, false)
+		s.agents.awaited = true // a first launch's
 		d := flatest.Start(App(s), 160)
 		t.Cleanup(d.Close)
 		d.Settle()
 		return d
 	}
 	shows := func(d *flatest.Driver[State]) bool { return strings.Contains(frameText(d.Frame()), "AGENTS") }
+	// ast-grep-ignore: tests-use-test-state
+	if s := New(root); s.toolOn(toolAgents) || !s.agents.awaited { // never run
+		t.Error("a new workspace starts with the pane open")
+	}
 	var sessions []agent.Listed
 	d := start(&sessions)
 	if d.Advance(agentPollEvery); shows(d) {
