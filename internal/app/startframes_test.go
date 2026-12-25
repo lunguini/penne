@@ -1,11 +1,16 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/vcs"
 )
@@ -28,6 +33,38 @@ func TestStartDoesNotSayNoFileIsOpen(t *testing.T) {
 	d.Close()
 	if d := flatest.Start(App(testState(t, root, stateOff())), 140); !strings.Contains(frameText(d.Settle()), none) {
 		t.Fatal("not said with no session kept")
+	}
+}
+
+// A session on a slow disk, or one that cannot be read, leaves no blank
+// editor: it says that it loads, and then what there is.
+func TestSlowOrUnreadableSessionIsNoBlankEditor(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.go": "package a\n"})
+	a := App(testState(t, root))
+	a.Tracer = flatte.UpdateTracer(func(name string) {
+		if name == "settings.load" { // the first to land, after the clock below
+			text, _ := layout.SolveAndCompose(a.State.paneView(0).editorPane(false, nil), 80, 20)
+			if !strings.Contains(ansi.Strip(text), "Loading…") {
+				t.Errorf("a long read is not said:\n%s", text)
+			}
+		}
+	})
+	d := flatest.Start(a, 140)
+	d.Advance(saysLoadingAfter)
+	if f := frameText(d.Frame()); !strings.Contains(f, "No file open") || strings.Contains(f, "Loading…") {
+		t.Errorf("once read:\n%s", f)
+	}
+	d.Close()
+
+	file := filepath.Join(t.TempDir(), "state") // a file where the folder should be
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d = flatest.Start(App(testState(t, root, func(o *deps) { o.stateDir = func() (string, error) { return file, nil } })), 140)
+	defer d.Close()
+	if f := frameText(d.Settle()); !strings.Contains(f, "No file open") || !strings.Contains(f, "Could not restore") {
+		t.Errorf("unreadable:\n%s", f)
 	}
 }
 

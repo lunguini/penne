@@ -221,10 +221,13 @@ type slowLoad struct {
 	says bool
 }
 
-// followLoading starts the wait as a shown file starts to load, and ends it
-// once none does.
+// followLoading starts the wait as a shown file, or the session that says
+// which it is, starts to load, and ends it once none does.
 func (s *State) followLoading(fx flatte.Effects[State]) {
 	loads := func(s *State) bool {
+		if s.restore.pending {
+			return true // a slow disk: the pane is not left blank
+		}
 		for i := range s.panes {
 			if s.panes[i].terminal() == nil && s.paneView(i).file.loading {
 				return true
