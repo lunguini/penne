@@ -456,7 +456,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 	}
 	flatte.Latest(fx, "file.reload:"+path,
 		func(ctx context.Context) (reload, error) {
-			l, err := loadFile(ctx, root, path, lang)
+			l, err := loadFile(ctx, root, path, lang, 0)
 			if err != nil {
 				return reload{}, err
 			}

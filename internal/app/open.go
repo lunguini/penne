@@ -372,7 +372,11 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	}
 	s.scan(fx)
 	s.recoverChanges(fx)
+	s.gitStates, s.statusFiles, s.sections = nil, nil, nil // of the folder left
 	if services {
 		s.startWorkspaceServices(fx)
+		return
 	}
+	s.followBranches(fx)
+	s.readGitStatus(false, nil, fx)
 }
