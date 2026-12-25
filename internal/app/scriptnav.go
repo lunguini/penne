@@ -31,7 +31,8 @@ type scriptAsk struct {
 	r     *modules.Resolver
 	file  string // on disk
 	at    buffer.Pos
-	roots []string // the workspace's folder, by each of its names
+	roots []string          // the workspace's folder, by each of its names
+	files func() symbolList // the project's, listed by under
 	vue   []search.File
 	open  map[string]buffer.Text // the open files' texts, by path on disk
 }
@@ -52,24 +53,29 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 		}
 		return text.String(), true
 	}}
-	for rel, abs := range s.symbolFiles().files {
-		switch {
-		case strings.HasSuffix(rel, ".vue"):
-			one := search.File{Rel: path.Base(rel), Path: filepath.Clean(abs)}
-			if text, ok := sources[one.Path]; ok {
-				one.Text = &text
-			}
-			a.vue = append(a.vue, one)
-		case strings.HasSuffix(rel, ".d.ts") && strings.Contains(path.Base(rel), "components"):
-			a.r.Globals = append(a.r.Globals, filepath.Clean(abs))
-		}
-	}
-	slices.Sort(a.r.Globals)
+	a.files = s.symbolFiles().list
 	return a
 }
 
-// under is a in ctx: it stops when ctx is done.
+// under is a in ctx, ready to answer: it stops when ctx is done. Off the
+// loop: it goes through the project's files.
 func (a *scriptAsk) under(ctx context.Context) *scriptAsk {
+	if a.files != nil {
+		for rel, abs := range a.files().files {
+			switch {
+			case strings.HasSuffix(rel, ".vue"):
+				one := search.File{Rel: path.Base(rel), Path: filepath.Clean(abs)}
+				if text, ok := a.open[one.Path]; ok {
+					one.Text = &text
+				}
+				a.vue = append(a.vue, one)
+			case strings.HasSuffix(rel, ".d.ts") && strings.Contains(path.Base(rel), "components"):
+				a.r.Globals = append(a.r.Globals, filepath.Clean(abs))
+			}
+		}
+		slices.Sort(a.r.Globals)
+		a.files = nil
+	}
 	a.r.Stop = func() bool { return ctx.Err() != nil }
 	return a
 }

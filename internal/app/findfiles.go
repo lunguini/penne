@@ -151,32 +151,18 @@ func (s *State) projectFiles() func() []search.File {
 func listFiles(rootAbs string, sections []string, tree treeFindSnapshot, index map[string][]string, hide []string, unread map[string]bool) []search.File {
 	var out []search.File
 	for i, section := range sections {
-		nodes, top := tree.source, ""
-		if len(sections) > 1 { // each has a node of its own
-			nodes = nil
-			if i < len(tree.source) {
-				nodes = tree.source[i].Children
-			}
-		}
+		top := ""
 		if section != rootID {
 			top = section
 		}
 		file := func(p string) {
 			out = append(out, search.File{Root: section, Rel: strings.TrimPrefix(p, top+"/"), Path: onDisk(rootAbs, p)})
 		}
-		var walk func([]flatui.TreeNode)
-		walk = func(nodes []flatui.TreeNode) {
-			for _, n := range nodes {
-				switch {
-				case tree.ignored[n.ID] || strings.HasSuffix(n.ID, placeholderSuffix):
-				case tree.dirs[n.ID]:
-					walk(n.Children)
-				default:
-					file(n.ID)
-				}
+		for p := range tree.files(i, len(sections)) {
+			if !tree.ignored[p] {
+				file(p)
 			}
 		}
-		walk(nodes)
 		for p := range unlistedFiles(section, index[section], hide, tree.dirs, unread) {
 			file(p)
 		}

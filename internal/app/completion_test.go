@@ -282,7 +282,7 @@ func TestWordsSourceKinds(t *testing.T) {
 		t.Fatalf("%+v %v", l, err)
 	}
 	other := buffer.FromString("alpine")
-	defs := []indexedSymbolFile{{symbols: []symbols.Symbol{{Name: "alphaFunc", Kind: symbols.KindFunction}, {Name: "alpha", Kind: symbols.KindStruct}}}}
+	defs := map[string]indexedSymbolFile{"a.go": {symbols: []symbols.Symbol{{Name: "alphaFunc", Kind: symbols.KindFunction}, {Name: "alpha", Kind: symbols.KindStruct}}}}
 	l, _ = completeWords(context.Background(), req, []buffer.Text{other}, defs, nil)
 	var got []string
 	for _, it := range l.items {

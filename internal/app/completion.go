@@ -614,11 +614,9 @@ func (s *State) wordsSource(f *openFile, pos buffer.Pos) completionSource {
 	for _, p := range paths {
 		add(p)
 	}
-	var defs []indexedSymbolFile
+	var defs map[string]indexedSymbolFile
 	if s.projectSymbols.ready && s.projectSymbols.root == s.root {
-		for _, file := range s.projectSymbols.files {
-			defs = append(defs, file)
-		}
+		defs = s.projectSymbols.files // replaced, never changed in place
 	}
 	var outline []symbols.Symbol
 	if f.structure.loaded {
@@ -647,7 +645,7 @@ func enclosingLines(outline []symbols.Symbol, line int) (from, to int, ok bool) 
 // the caret first (in the definition it is in, then in its file by
 // distance, then the other files', then the definitions'), the best of
 // them by rankCompletion when there are too many.
-func completeWords(ctx context.Context, req completionRequest, others []buffer.Text, defs []indexedSymbolFile, outline []symbols.Symbol) (completionList, error) {
+func completeWords(ctx context.Context, req completionRequest, others []buffer.Text, defs map[string]indexedSymbolFile, outline []symbols.Symbol) (completionList, error) {
 	line := req.text.Line(req.pos.Line)
 	start := wordStart(line, req.pos.Col)
 	prefix := line[start:req.pos.Col]

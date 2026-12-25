@@ -235,8 +235,8 @@ func (s *State) pickCompared(path string) {
 	s.openQuick()
 	q := &s.quick
 	q.compared = path
-	q.candidates = slices.DeleteFunc(q.candidates, func(c quickCandidate) bool { return onDisk(s.root, c.path) == onDisk(s.root, path) })
-	slices.SortStableFunc(q.candidates, func(a, b quickCandidate) int {
+	candidates := slices.DeleteFunc(slices.Clone(q.candidates()), func(c quickCandidate) bool { return onDisk(s.root, c.path) == onDisk(s.root, path) })
+	slices.SortStableFunc(candidates, func(a, b quickCandidate) int {
 		switch {
 		case a.open == b.open:
 			return 0
@@ -245,7 +245,8 @@ func (s *State) pickCompared(path string) {
 		}
 		return 1
 	})
-	q.ranked(rankQuickEntries(q.candidates, q.catalog, "", true), "")
+	q.candidates = func() []quickCandidate { return candidates }
+	q.ranked(rankQuickEntries(candidates, q.catalog, "", true), "")
 }
 
 // compareClipboard asks for the clipboard's text to compare path with, or

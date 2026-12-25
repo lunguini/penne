@@ -660,7 +660,7 @@ func TestHiddenFilesAndGitignored(t *testing.T) {
 	if visible("long.txt") || !visible("logo.bin") || !sameStrings(s.settings.cfg.Files.Hide, "*.txt") {
 		t.Fatalf("hide *.txt: %v", s.settings.cfg.Files.Hide)
 	}
-	for _, c := range s.quickCandidates() {
+	for _, c := range s.quickFiles().all()() {
 		if strings.HasSuffix(c.path, ".txt") {
 			t.Fatalf("Go to File lists hidden %s", c.path)
 		}

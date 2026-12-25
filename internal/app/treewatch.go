@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -40,12 +41,11 @@ type treeWatchState struct {
 	symbols         symbolWatch
 }
 
-// symbolWatch is the symbol index's files as of a revision of the tree, by
-// their index key: working them out takes as long as the project is large.
-// The maps are replaced, never changed in place: a look may be reading them.
+// symbolWatch is the symbol index's files as of a revision of the tree.
+// Working them out takes as long as the project is large: list does it once,
+// for whoever calls it first, off the loop.
 type symbolWatch struct {
-	present  map[string]symbolFileCandidate
-	files    map[string]string // on disk
+	list     func() symbolList
 	root     string
 	revision uint64
 }
@@ -79,6 +79,7 @@ type treeWatchResult struct {
 	tree    workspace.Tree
 	err     error
 	refresh bool
+	same    bool // the tree lists what it did
 	missing bool
 }
 
@@ -171,10 +172,10 @@ func (s *State) treeWatchTick(fx flatte.Effects[State]) {
 		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries, ""), budget: s.deps.scanBudget, entries: s.entries,
 		dirs: slices.Clone(workspaceDirs), base: s.treeWatch.base, ready: s.treeWatch.base.ready,
 	}}
-	var symbolFiles map[string]string
+	var symbolFiles func() symbolList
 	var symbolStamps map[string]workspace.FileStamp
-	if s.projectSymbols.ready && s.projectSymbols.root == s.root {
-		symbolFiles, symbolStamps = s.symbolFiles().files, s.projectSymbols.stamps // neither changes in place
+	if s.projectSymbols.ready && !s.projectSymbols.running && s.projectSymbols.root == s.root { // a pass out looks at the files itself
+		symbolFiles, symbolStamps = s.symbolFiles().list, s.projectSymbols.stamps // neither changes in place
 	}
 	for _, f := range s.folders {
 		if !f.scanned {
@@ -204,9 +205,11 @@ func (s *State) treeWatchTick(fx flatte.Effects[State]) {
 				return batch, err
 			}
 			stat := statOnce(statFile)
-			if len(symbolFiles) > 0 {
-				if batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFilesBy(checkCtx, stat, rest, symbolFiles, symbolStamps); err != nil {
-					return batch, err
+			if symbolFiles != nil {
+				if files := symbolFiles().files; len(files) > 0 {
+					if batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFilesBy(checkCtx, stat, rest, files, symbolStamps); err != nil {
+						return batch, err
+					}
 				}
 			}
 			batch.servers = servers
@@ -229,20 +232,17 @@ func (s *State) treeWatchTick(fx flatte.Effects[State]) {
 // symbolFiles are the index's files now: those known, unless the tree has
 // changed since.
 func (s *State) symbolFiles() symbolWatch {
-	if w := s.treeWatch.symbols; w.files == nil || w.root != s.root || w.revision != s.treeWatch.revision {
+	if w := s.treeWatch.symbols; w.list == nil || w.root != s.root || w.revision != s.treeWatch.revision {
 		return s.readSymbolFiles()
 	}
 	return s.treeWatch.symbols
 }
 
-// readSymbolFiles works them out anew, for whatever else they hang on (the
-// languages, the file index).
+// readSymbolFiles has them worked out anew, for whatever else they hang on
+// (the languages, the file index).
 func (s *State) readSymbolFiles() symbolWatch {
-	candidates := s.projectSymbolCandidates()
-	w := symbolWatch{present: make(map[string]symbolFileCandidate, len(candidates)), files: symbolFilePaths(candidates), root: s.root, revision: s.treeWatch.revision}
-	for _, c := range candidates {
-		w.present[c.path] = c
-	}
+	files, root, languages := s.quickFiles(), s.root, s.languageChoices()
+	w := symbolWatch{list: sync.OnceValue(func() symbolList { return files.symbolFiles(root, languages) }), root: s.root, revision: s.treeWatch.revision}
 	s.treeWatch.symbols = w
 	return w
 }
@@ -368,7 +368,7 @@ func checkTreeWatch(ctx context.Context, generation, revision uint64, targets []
 			result.base.dirs = freshDirs
 			result.base.gone = false
 			result.base.ready = true
-			result.tree = tree
+			result.tree, result.same = tree, reflect.DeepEqual(target.entries, tree.Root)
 		} else if errors.Is(scanErr, os.ErrNotExist) {
 			result.missing = true
 			result.base.gone = true
@@ -417,7 +417,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 				s.notice = ""
 			}
 			s.scanErr = nil
-			if result.refresh && !reflect.DeepEqual(s.entries, result.tree.Root) {
+			if result.refresh && !result.same {
 				s.entries = result.tree.Root
 				changed = true
 			}
@@ -445,7 +445,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 			s.notice = ""
 		}
 		f := target.folder
-		if !f.scanned || f.err != nil || !reflect.DeepEqual(f.entries, result.tree.Root) {
+		if !f.scanned || f.err != nil || !result.same {
 			f.scanned, f.err, f.entries = true, nil, result.tree.Root
 			changed = true
 		}

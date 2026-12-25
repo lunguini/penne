@@ -1,11 +1,14 @@
 package app
 
 import (
+	"iter"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -25,73 +28,118 @@ func launchBonus(launched []string, key string) int {
 	return min(bonus, 40)
 }
 
-// quickCandidates lists every file in the scanned tree: recently opened
-// ones first (most recent first), then the rest in tree order, each
-// tree's followed by the file index's of its folders not read yet. Files
-// under ignored folders that were never expanded are not known yet, so
-// they are not listed.
-func (s *State) quickCandidates() []quickCandidate { return s.quickCandidatesUpTo(0) }
+// quickFiles is what the files of the launcher and of the symbol index are
+// listed from: snapshots taken on the loop, listed off it, as the list is as
+// long as the project is large.
+type quickFiles struct {
+	sections []quickSection
+	tree     treeFindSnapshot
+	unread   map[string]bool     // the tree's folders not read yet
+	index    map[string][]string // the file index's
+	hide     []string
+	recent   []string // the files opened lately that are not hidden
+	open     map[string]bool
+}
 
-// quickCandidatesUpTo is quickCandidates' first limit (all when limit is 0).
-func (s *State) quickCandidatesUpTo(limit int) (candidates []quickCandidate) {
-	full := func() bool { return limit > 0 && len(candidates) >= limit }
-	seen := map[string]bool{}
-	open := map[string]bool{}
-	for _, pane := range s.panes {
-		for _, tab := range pane.tabs {
-			if tab.terminal == nil && tab.path != "" && !isPage(tab.path) {
-				open[tab.path] = true
-			}
-		}
+// quickSection is a tree of files: the workspace's (path rootID) or an added folder's.
+type quickSection struct{ path, name string }
+
+func (s *State) quickFiles() quickFiles {
+	q := quickFiles{
+		sections: []quickSection{{rootID, baseName(s.rootAbs())}}, tree: s.treeFindData, unread: s.pending, // replaced, not changed, by the next scan
+		index: maps.Clone(s.index.files), hide: slices.Clone(s.settings.cfg.Files.Hide), open: map[string]bool{},
 	}
-	add := func(p string, ignored, recent bool) {
-		path, label := p, p
-		if f := s.folderOf(p); f != nil {
-			label = f.name + ": " + strings.TrimPrefix(p, f.path+"/")
-			path = filepath.Clean(p)
-		} else if len(s.folders) > 0 && !filepath.IsAbs(p) {
-			label = baseName(s.rootAbs()) + ": " + p // every result names its folder once there are several
-		}
-		if !seen[path] {
-			seen[path] = true
-			candidates = append(candidates, quickCandidate{path: path, label: label, ignored: ignored, recent: recent, open: open[p]})
-		}
+	for _, f := range s.folders {
+		q.sections = append(q.sections, quickSection{f.path, f.name})
 	}
 	for _, p := range s.recent {
 		if !s.hiddenEntry(workspace.Entry{Path: p, Ignored: s.ignored[p]}) {
-			add(p, s.ignored[p], true)
+			q.recent = append(q.recent, p)
 		}
 	}
-	var walk func(es []workspace.Entry)
-	walk = func(es []workspace.Entry) {
-		for _, e := range es {
-			if full() {
+	for _, pane := range s.panes {
+		for _, tab := range pane.tabs {
+			if tab.terminal == nil && tab.path != "" && !isPage(tab.path) {
+				q.open[tab.path] = true
+			}
+		}
+	}
+	return q
+}
+
+// sectionOf is the added folder p is in (nil: the workspace's file, or one
+// of no tree).
+func (q quickFiles) sectionOf(p string) *quickSection {
+	for i, sec := range q.sections[1:] {
+		if p == sec.path || strings.HasPrefix(p, sec.path+"/") {
+			return &q.sections[i+1]
+		}
+	}
+	return nil
+}
+
+// each is every file in the scanned tree: recently opened ones first (most
+// recent first), then the rest in tree order, each tree's followed by the
+// file index's of its folders not read yet. Files under ignored folders that
+// were never expanded are not known yet, so they are not listed.
+func (q quickFiles) each() iter.Seq[quickCandidate] {
+	return func(yield func(quickCandidate) bool) {
+		seen := map[string]bool{}
+		add := func(p string, ignored, recent bool) bool {
+			path, label := p, p
+			if sec := q.sectionOf(p); sec != nil {
+				label = sec.name + ": " + strings.TrimPrefix(p, sec.path+"/")
+				path = filepath.Clean(p)
+			} else if len(q.sections) > 1 && !filepath.IsAbs(p) {
+				label = q.sections[0].name + ": " + p // every result names its folder once there are several
+			}
+			if seen[path] {
+				return true
+			}
+			seen[path] = true
+			return yield(quickCandidate{path: path, label: label, ignored: ignored, recent: recent, open: q.open[p]})
+		}
+		for _, p := range q.recent {
+			if !add(p, q.tree.ignored[p], true) {
 				return
 			}
-			if s.hiddenEntry(e) {
-				continue
+		}
+		for i, sec := range q.sections {
+			for p := range q.tree.files(i, len(q.sections)) {
+				if !add(p, q.tree.ignored[p], false) {
+					return
+				}
 			}
-			if e.Dir {
-				walk(e.Children)
-			} else {
-				add(e.Path, e.Ignored, false)
+			for p := range unlistedFiles(sec.path, q.index[sec.path], q.hide, q.tree.dirs, q.unread) {
+				if !add(p, false, false) {
+					return
+				}
 			}
 		}
 	}
-	tree := func(root string, es []workspace.Entry) {
-		walk(es)
-		for p := range s.indexedFiles(root) {
-			if full() {
-				return
-			}
-			add(p, false, false)
+}
+
+// first are the files an empty query shows, n of them: the project's, then
+// gitignored ones. It lists no further than it has to.
+func (q quickFiles) first(n int) []quickCandidate {
+	var own, ignored []quickCandidate
+	for c := range q.each() {
+		switch {
+		case !c.ignored:
+			own = append(own, c)
+		case len(ignored) < n:
+			ignored = append(ignored, c)
+		}
+		if len(own) == n {
+			return own
 		}
 	}
-	tree(rootID, s.entries.Children)
-	for _, f := range s.folders {
-		tree(f.path, f.entries.Children)
-	}
-	return candidates
+	return append(own, ignored...)
+}
+
+// all lists every file once, when first called: off the loop.
+func (q quickFiles) all() func() []quickCandidate {
+	return sync.OnceValue(func() []quickCandidate { return slices.Collect(q.each()) })
 }
 
 // rankQuick ranks paths for query: project files first, gitignored ones
@@ -185,7 +233,7 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 	}
 	groups = append(groups, rankQuickActions(catalog.actions, query, catalog.launched)...)
 	if len([]rune(query)) >= 2 && catalog.symbols != nil {
-		groups = append(groups, firstOf(rankQuickSymbols(catalog.symbols, query, true), quickGroupLimit))
+		groups = append(groups, firstOf(rankQuickSymbols(catalog.symbols(), query, true), quickGroupLimit))
 	}
 	if quickPathQuery(query) {
 		groups = append([][]quickEntry{files}, groups...)
