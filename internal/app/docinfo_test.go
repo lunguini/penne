@@ -141,3 +141,46 @@ func TestQuickDocumentationScrolls(t *testing.T) {
 		t.Fatal("a wheel over the code left the documentation open")
 	}
 }
+
+// Where the server has nothing to say (a line of only a brace, an empty
+// line), F1 and ⌘P say so and show no panel, whichever way it says it.
+func TestNothingToDocumentIsSaid(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.SignatureHelps, fake.Hovers = true, true
+	var hover *protocol.Hover
+	var help *protocol.SignatureHelp
+	fake.Hover = func(context.Context, *protocol.HoverParams) (*protocol.Hover, error) { return hover, nil }
+	fake.SignatureHelp = func(context.Context, *protocol.SignatureHelpParams) (*protocol.SignatureHelp, error) {
+		return help, nil
+	}
+	d := launch(t, languageFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the language server", func(*State) bool { return f.lspVersion > 0 })
+	s := d.State()
+	s.settings.cfg.Keymap.Preset = "intellij" // ⌘P there
+	s.resolveKeys()
+	for name, answer := range map[string]*protocol.Hover{
+		"null":          nil,
+		"no contents":   {},
+		"an empty list": {Contents: protocol.MarkedStringSlice{}},
+		"empty text":    {Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown}},
+	} {
+		hover, s.notice = answer, ""
+		d.Send(key(flatte.KeyF1))
+		waitFor(t, d, name, func(s *State) bool { return s.notice != "" })
+		if s.docInfo.open || s.notice != "No quick documentation here" {
+			t.Errorf("%s: open %v, %q", name, s.docInfo.open, s.notice)
+		}
+		d.Frame()
+	}
+	for name, answer := range map[string]*protocol.SignatureHelp{"null": nil, "no signatures": {}} {
+		help, s.notice = answer, ""
+		d.Send(cmdKey('p'))
+		waitFor(t, d, name, func(s *State) bool { return s.notice != "" })
+		if s.docInfo.open || s.notice != "No parameter info here" {
+			t.Errorf("%s: open %v, %q", name, s.docInfo.open, s.notice)
+		}
+		d.Frame()
+	}
+}

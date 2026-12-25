@@ -66,6 +66,15 @@ type docAnswer struct {
 	docs []docText // a signature's: docs[i] is Signatures[i]'s
 }
 
+// empty reports an answer that says nothing: no signature, or no
+// documentation (null, or a text with nothing in it).
+func (a docAnswer) empty(kind docInfoKind) bool {
+	if kind == docSignature {
+		return a.help == nil || len(a.help.Signatures) == 0
+	}
+	return len(a.docs) == 0 || len(a.docs[0].doc.Blocks) == 0
+}
+
 // docText is documentation parsed to draw (plain text as paragraphs),
 // with its longest source line, which the panel's width follows.
 type docText struct {
@@ -139,7 +148,7 @@ func (s *State) askInfo(kind docInfoKind, quiet bool, fx flatte.Effects[State]) 
 			return
 		}
 		d.pending, d.docAnswer = false, res
-		if kind == docSignature && (d.help == nil || len(d.help.Signatures) == 0) || kind == docDocumentation && len(d.docs[0].doc.Blocks) == 0 {
+		if res.empty(kind) {
 			d.open = false
 			if quiet {
 				return
