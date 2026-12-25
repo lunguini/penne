@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -173,6 +174,7 @@ func TestFindWindowWheelScrollsItsList(t *testing.T) {
 	d, _, _ := searchWorkspace(t)
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mFindFiles})
+	d.Settle()
 	fw := &s.findWin
 	shown := s.findWinRows()
 	for i := range 3 * shown {
@@ -191,6 +193,75 @@ func TestFindWindowWheelScrollsItsList(t *testing.T) {
 	d.Send(key(flatte.KeyDown))
 	if fw.cursor != 1 || fw.top != 1 {
 		t.Fatalf("after ↓: pick %d, top %d", fw.cursor, fw.top)
+	}
+}
+
+// Find Files marks the letters that match in a name whose lower case has
+// other bytes.
+func TestFindFilesMarksLettersOfAnyCase(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"İstanbul.md": "x\n", "Ⱥab": "x\n", "ẞee.txt": "x\n"})
+	d := launch(t, root)
+	s := d.State()
+	for query, want := range map[string]string{"stanbul": "İ[stanbul].md", "b": "", "ab": "Ⱥ[ab]", "ⱥa": "[Ⱥa]b", "EE": "ẞ[ee].txt"} {
+		d.Send(flatte.MenuEvent{ID: mFindFiles})
+		typeText(d, query)
+		d.Settle()
+		d.Frame() // no panic
+		if want == "" {
+			d.Send(key(flatte.KeyEscape))
+			continue
+		}
+		got := ""
+		if fw := &s.findWin; len(fw.names) == 1 {
+			for _, run := range treeFindRuns(baseName(fw.names[0].Rel), fw.names[0].from, fw.names[0].to) {
+				if run.Style.Bold {
+					run.Text = "[" + run.Text + "]"
+				}
+				got += run.Text
+			}
+		}
+		if got != want {
+			t.Errorf("%q marks %q, want %q", query, got, want)
+		}
+		d.Send(key(flatte.KeyEscape))
+	}
+}
+
+// Find Files matches off the loop, over one list of the project's files a
+// scan: Enter before the names land opens the first of them, and a new
+// scan lists the files again.
+func TestFindFilesMatchesOffTheLoop(t *testing.T) {
+	t.Parallel()
+	d, root, _ := searchWorkspace(t)
+	s := d.State()
+	d.Advance(treeWatchEvery) // the watch knows the folders
+	d.Send(flatte.MenuEvent{ID: mFindFiles})
+	typeText(d, "main")
+	d.Settle()
+	if got := nameList(s); !slices.Equal(got, []string{"main.go"}) {
+		t.Fatalf("names %v", got)
+	}
+	list := s.projectFiles()()
+	s.findWin.search.query.SelectAll()
+	s.findWin.search.query.InsertText("routes")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.findWin.open || s.currentFile().path != "api/routes.go" {
+		t.Fatalf("Enter before the names: open %v, shown %q", s.findWin.open, s.currentFile().path)
+	}
+	if again := s.projectFiles()(); &again[0] != &list[0] {
+		t.Fatal("the files were listed again for a query")
+	}
+	if err := os.WriteFile(filepath.Join(root, "brandnew.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.Advance(treeWatchEvery)
+	d.Send(flatte.MenuEvent{ID: mFindFiles})
+	typeText(d, "brandnew")
+	d.Settle()
+	if got := nameList(s); !slices.Equal(got, []string{"brandnew.go"}) {
+		t.Fatalf("after a new scan: %v", got)
 	}
 }
 
@@ -366,34 +437,5 @@ func TestFindWindowFoldsReplaceAway(t *testing.T) {
 	d.Send(cmdKey('h', flatte.ModShift))
 	if shown() || s.findWin.search.field != idSearchQuery {
 		t.Fatalf("⇧⌘H again: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
-// Find Files marks the letters that match in a name whose lower case has
-// other bytes.
-func TestFindFilesMarksLettersOfAnyCase(t *testing.T) {
-	t.Parallel()
-	root := restoreRoot(t, map[string]string{"İstanbul.md": "x\n", "Ⱥab": "x\n", "ẞee.txt": "x\n"})
-	d := launch(t, root)
-	s := d.State()
-	for query, want := range map[string]string{"stanbul": "İ[stanbul].md", "b": "", "ab": "Ⱥ[ab]", "ⱥa": "[Ⱥa]b", "EE": "ẞ[ee].txt"} {
-		d.Send(flatte.MenuEvent{ID: mFindFiles})
-		typeText(d, query)
-		d.Settle()
-		d.Frame() // no panic
-		if want == "" {
-			d.Send(key(flatte.KeyEscape))
-			continue
-		}
-		got := ""
-		if fw := &s.findWin; len(fw.names) == 1 {
-			for _, run := range treeFindRuns(baseName(fw.names[0].Rel), fw.names[0].from, fw.names[0].to) {
-				if run.Style.Bold {
-					run.Text = "[" + run.Text + "]"
-				}
-				got += run.Text
-			}
-		}
-		if got != want {
-			t.Errorf("%q marks %q, want %q", query, got, want)
-		}
-		d.Send(key(flatte.KeyEscape))
 	}
 }

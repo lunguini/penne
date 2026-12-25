@@ -87,7 +87,7 @@ func (s *State) cancelFileIndex() {
 	if s.index.scope != nil {
 		s.index.scope.Cancel()
 	}
-	s.index = fileIndex{}
+	s.index, s.fileList = fileIndex{}, nil
 }
 
 // startFileIndex walks roots off the loop. A ready index of the same roots
@@ -103,7 +103,7 @@ func (s *State) startFileIndex(roots []string, fx flatte.Effects[State]) {
 	}
 	ix := &s.index
 	if !keep {
-		*ix = fileIndex{files: map[string][]string{}}
+		*ix, s.fileList = fileIndex{files: map[string][]string{}}, nil
 	}
 	ix.roots, ix.running, ix.count, ix.shown, ix.next, ix.at = roots, true, 0, 0, map[string][]string{}, s.deps.now()
 	type walk struct{ id, disk string }
@@ -149,6 +149,7 @@ func (s *State) startFileIndex(roots []string, fx flatte.Effects[State]) {
 // (refreshed as their number doubles), and everything that lists files
 // takes the whole index when it ends.
 func (s *State) indexArrived(b indexBatch, fx flatte.Effects[State]) {
+	s.fileList = nil
 	ix := &s.index
 	if len(b.files) > 0 {
 		into := ix.files
@@ -191,17 +192,22 @@ func (ix *fileIndex) status() string {
 // indexedFiles are root's indexed files the tree does not list (their
 // folder is not read in it), less those Files ▸ Hide leaves out.
 func (s *State) indexedFiles(root string) iter.Seq[string] {
+	return unlistedFiles(root, s.index.files[root], s.settings.cfg.Files.Hide, s.dirs, s.pending)
+}
+
+// unlistedFiles is indexedFiles over what it reads: root's indexed files,
+// the patterns that hide, and the tree's folders, those not read pending.
+func unlistedFiles(root string, files, hide []string, dirs, unread map[string]bool) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		top := ""
 		if root != rootID {
 			top = root
 		}
-		hide := s.settings.cfg.Files.Hide
 		lastDir, skip := "", true
-		for i, p := range s.index.files[root] {
+		for i, p := range files {
 			if dir := parentPath(p); i == 0 || dir != lastDir {
 				lastDir = dir
-				skip = dir == top || s.dirs[dir] && !s.pending[dir] || hiddenAbove(hide, top, dir)
+				skip = dir == top || dirs[dir] && !unread[dir] || hiddenAbove(hide, top, dir)
 			}
 			if skip || hiddenBy(hide, p) {
 				continue

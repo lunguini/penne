@@ -3,16 +3,19 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/workspace"
@@ -123,43 +126,91 @@ func (s *State) openSearch(fx flatte.Effects[State]) {
 	s.searchNow(sr, fx)
 }
 
-// searchFiles is every file Find in Files searches: the tree's, in Files'
-// order, less what it leaves out (gitignored files and Files ▸ Hide), an
-// open file's unsaved text in place of its disk's.
-func (s *State) searchFiles() []search.File {
+// projectFiles lists every file Find in Files searches: the tree's, in
+// Files' order, less what it leaves out (gitignored files and Files ▸ Hide),
+// then the file index's in folders the tree has not read. What it returns
+// lists them once for each scan, when first called, and reads only
+// snapshots: call it off the loop. The list is shared: never written to.
+func (s *State) projectFiles() func() []search.File {
+	if s.fileList == nil {
+		root, tree, unread := s.rootAbs(), s.treeFindData, s.pending // the maps are replaced, not changed, by the next scan
+		hide, index := slices.Clone(s.settings.cfg.Files.Hide), maps.Clone(s.index.files)
+		sections := []string{rootID}
+		for _, f := range s.folders {
+			sections = append(sections, f.path)
+		}
+		s.fileList = sync.OnceValue(func() []search.File { return listFiles(root, sections, tree, index, hide, unread) })
+	}
+	return s.fileList
+}
+
+func listFiles(rootAbs string, sections []string, tree treeFindSnapshot, index map[string][]string, hide []string, unread map[string]bool) []search.File {
 	var out []search.File
-	add := func(section, top string, es []workspace.Entry) {
+	for i, section := range sections {
+		nodes, top := tree.source, ""
+		if len(sections) > 1 { // each has a node of its own
+			nodes = nil
+			if i < len(tree.source) {
+				nodes = tree.source[i].Children
+			}
+		}
+		if section != rootID {
+			top = section
+		}
 		file := func(p string) {
-			f := search.File{Root: section, Rel: strings.TrimPrefix(p, top+"/"), Path: onDisk(s.rootAbs(), p)}
-			if open, ok := s.files[p]; ok && open.ready() && open.doc.Dirty() {
-				t := open.doc.Text()
-				f.Text = &t
-			}
-			out = append(out, f)
+			out = append(out, search.File{Root: section, Rel: strings.TrimPrefix(p, top+"/"), Path: onDisk(rootAbs, p)})
 		}
-		var walk func([]workspace.Entry)
-		walk = func(es []workspace.Entry) {
-			for _, e := range es {
-				if e.Ignored || s.hiddenEntry(e) {
-					continue
+		var walk func([]flatui.TreeNode)
+		walk = func(nodes []flatui.TreeNode) {
+			for _, n := range nodes {
+				switch {
+				case tree.ignored[n.ID] || strings.HasSuffix(n.ID, placeholderSuffix):
+				case tree.dirs[n.ID]:
+					walk(n.Children)
+				default:
+					file(n.ID)
 				}
-				if e.Dir {
-					walk(e.Children)
-					continue
-				}
-				file(e.Path)
 			}
 		}
-		walk(es)
-		for p := range s.indexedFiles(section) { // the folders the tree has not read
+		walk(nodes)
+		for p := range unlistedFiles(section, index[section], hide, tree.dirs, unread) {
 			file(p)
 		}
 	}
-	add(rootID, "", s.entries.Children)
-	for _, f := range s.folders {
-		add(f.path, f.path, f.entries.Children)
+	return out
+}
+
+// unsavedTexts are the open files' unsaved texts, by path on disk.
+func (s *State) unsavedTexts() map[string]*buffer.Text {
+	var out map[string]*buffer.Text
+	for p, f := range s.files {
+		if f.ready() && f.doc.Dirty() {
+			if out == nil {
+				out = map[string]*buffer.Text{}
+			}
+			t := f.doc.Text()
+			out[onDisk(s.rootAbs(), p)] = &t
+		}
 	}
 	return out
+}
+
+// withTexts is files with texts, by path, in place of the disk's.
+func withTexts(files []search.File, texts map[string]*buffer.Text) []search.File {
+	if len(texts) == 0 {
+		return files
+	}
+	files = slices.Clone(files)
+	for i := range files {
+		files[i].Text = texts[files[i].Path]
+	}
+	return files
+}
+
+// searchFiles is projectFiles' list, now, with the open files' unsaved
+// texts.
+func (s *State) searchFiles() []search.File {
+	return withTexts(s.projectFiles()(), s.unsavedTexts())
 }
 
 // askNow is what sr asks for now.
@@ -192,7 +243,7 @@ func (s *State) searchNow(sr *searchState, fx flatte.Effects[State]) {
 		return
 	}
 	sr.searcher, _ = editor.NewSearcher(ask.text, ask.opts)
-	files, limit := s.searchFiles(), s.deps.searchLimit
+	files, texts, limit := s.projectFiles(), s.unsavedTexts(), s.deps.searchLimit
 	q := search.Query{Text: ask.text, Options: ask.opts, Include: globs(ask.include), Exclude: globs(ask.exclude)}
 	if sr == &s.findWin.search {
 		q.Context = previewContext
@@ -200,7 +251,9 @@ func (s *State) searchNow(sr *searchState, fx flatte.Effects[State]) {
 	scope := flatte.NewScope(fx, "search")
 	sr.scope = scope
 	flatte.ScopeStream(scope, fx,
-		func(ctx context.Context, emit func(search.Batch)) { search.Run(ctx, files, q, limit, emit) },
+		func(ctx context.Context, emit func(search.Batch)) {
+			search.Run(ctx, withTexts(files(), texts), q, limit, emit)
+		},
 		func(s *State, b search.Batch) {
 			if sr := s.searchOf(func(sr *searchState) bool { return sr.scope == scope }); sr != nil { // the window's results may have moved to the pane
 				s.searchArrived(sr, b)

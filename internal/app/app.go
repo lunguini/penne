@@ -19,6 +19,7 @@ import (
 
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -142,6 +143,7 @@ type State struct {
 	tree         flatui.Tree
 	treeSource   []flatui.TreeNode // canonical Files data before agent narrowing
 	treeFindData treeFindSnapshot
+	fileList     func() []search.File // the files searched, listed once for a scan (projectFiles); nil after a change
 	treeFind     treeFindState
 	entries      workspace.Entry          // scanned tree: the source the tree widget is built from
 	dirs         map[string]bool          // tree IDs that are directories
@@ -488,6 +490,7 @@ func (s *State) rebuildTree() {
 		ignored: maps.Clone(s.ignored),
 		allowed: allowed,
 	}
+	s.fileList = nil
 	nodes := s.narrowNodes(s.treeSource)
 	s.joined = nil
 	if !s.settings.cfg.Files.NoJoinFolders {

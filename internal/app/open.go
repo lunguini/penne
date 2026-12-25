@@ -317,6 +317,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.resetTreeWatch()
 	s.tree = flatui.Tree{}
 	s.entries = workspace.Entry{}
+	s.treeFindData, s.fileList = treeFindSnapshot{}, nil
 	s.dirs, s.expandable, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil, nil
 	s.cancelFileIndex()
 	s.revealWant = ""

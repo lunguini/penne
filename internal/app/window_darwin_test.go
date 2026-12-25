@@ -744,7 +744,8 @@ func designSurfaces() []designSurface {
 			fw.open, fw.files = true, true
 			fw.search.query.InsertText("tabs")
 			fw.search.field = idSearchQuery
-			s.findNames()
+			fw.names, _ = matchNames(t.Context(), s.searchFiles(), "tabs", searchLimit)
+			fw.namesFor = "tabs"
 			if len(fw.names) == 0 {
 				t.Fatal("no names match")
 			}

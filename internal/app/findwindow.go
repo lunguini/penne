@@ -59,6 +59,7 @@ type findWindow struct {
 	search    searchState
 	names     []foundName
 	namesFor  string
+	accept    bool // Enter came before the query's names: opens their first
 	preview   findPreview
 	float     floating
 	share     float64
@@ -195,7 +196,7 @@ func (s *State) closeFindWindow() {
 func (s *State) findWinChanged(fx flatte.Effects[State]) {
 	fw := &s.findWin
 	if fw.files {
-		s.findNames()
+		s.findNames(fx)
 	} else {
 		before := fw.search.asked
 		s.searchNow(&fw.search, fx)
@@ -206,32 +207,54 @@ func (s *State) findWinChanged(fx flatte.Effects[State]) {
 	s.followFindPreview(fx)
 }
 
-// findNames lists the files whose name holds the query, any case: those
-// whose name starts with it first, then in Files' order.
-func (s *State) findNames() {
+// findNames lists, off the loop, the files whose name holds the query. The
+// last query's names stay until they land; for the same query again the pick
+// stays.
+func (s *State) findNames(fx flatte.Effects[State]) {
 	fw := &s.findWin
-	if query := fw.search.query.Value; fw.namesFor != query {
-		fw.namesFor, fw.cursor, fw.top = query, 0, 0
-	}
-	fw.names = nil
-	defer func() { // the same query again: its pick stays
-		fw.cursor = max(min(fw.cursor, len(fw.names)-1), 0)
-		fw.top = max(min(fw.top, len(fw.names)-1), 0)
-	}()
-	matcher := newNameMatcher(fw.search.query.Value)
+	query, files, limit := fw.search.query.Value, s.projectFiles(), s.deps.searchLimit
+	fw.accept = false
+	flatte.Latest(fx, "findwin.names",
+		func(ctx context.Context) ([]foundName, error) { return matchNames(ctx, files(), query, limit) },
+		func(s *State, names []foundName, err error) {
+			fw := &s.findWin
+			if err != nil || !fw.open || !fw.files || fw.search.query.Value != query {
+				return
+			}
+			if fw.namesFor != query {
+				fw.namesFor, fw.cursor, fw.top = query, 0, 0
+			}
+			fw.names = names
+			fw.cursor = max(min(fw.cursor, len(names)-1), 0)
+			fw.top = max(min(fw.top, len(names)-1), 0)
+			if fw.accept {
+				fw.accept = false
+				s.openFindPick(fx)
+				return
+			}
+			s.followFindPreview(fx)
+		})
+}
+
+// matchNames is the files whose name holds query, any case, limit at most:
+// those whose name starts with it first, then in Files' order.
+func matchNames(ctx context.Context, files []search.File, query string, limit int) ([]foundName, error) {
+	matcher := newNameMatcher(query)
 	if len(matcher) == 0 {
-		return
+		return nil, nil
 	}
-	for _, f := range s.searchFiles() {
+	var names []foundName
+	for i, f := range files {
+		if i&1023 == 0 && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if from, to, ok := matcher.find(baseName(f.Rel)); ok {
-			f.Text = nil
-			fw.names = append(fw.names, foundName{f, from, to})
-			if len(fw.names) == s.deps.searchLimit {
+			if names = append(names, foundName{f, from, to}); len(names) == limit {
 				break
 			}
 		}
 	}
-	slices.SortStableFunc(fw.names, func(a, b foundName) int {
+	slices.SortStableFunc(names, func(a, b foundName) int {
 		pa, pb := a.from == 0, b.from == 0
 		switch {
 		case pa == pb:
@@ -241,6 +264,7 @@ func (s *State) findNames() {
 		}
 		return 1
 	})
+	return names, nil
 }
 
 // treePath is a searched file's ID in Files.
@@ -345,6 +369,11 @@ func (s *State) moveFindPick(n int, fx flatte.Effects[State]) {
 func (s *State) openFindPick(fx flatte.Effects[State]) {
 	fw := &s.findWin
 	if fw.files {
+		if fw.namesFor != fw.search.query.Value {
+			s.findNames(fx)
+			fw.accept = true
+			return
+		}
 		if fw.cursor < 0 || fw.cursor >= len(fw.names) {
 			return
 		}
@@ -755,7 +784,7 @@ func (s *State) findWinPanel(frameW, frameH int, g bool, p *theme.Palette) layou
 	mode, status := 0, sr.status()
 	if fw.files {
 		mode, status = 1, ""
-		if sr.query.Value != "" {
+		if sr.query.Value != "" && (fw.namesFor == sr.query.Value || len(fw.names) > 0) {
 			status = fmt.Sprintf("%d file%s", len(fw.names), plural(len(fw.names)))
 		}
 	}
@@ -842,7 +871,7 @@ func (s *State) findWinList(sh findShape, g bool) layout.Node {
 	for i := first; i < end; i++ {
 		rows = append(rows, s.findWinRow(i, g))
 	}
-	if count == 0 && sr.query.Value != "" && (fw.files || sr.done.ended) {
+	if count == 0 && sr.query.Value != "" && (fw.files && fw.namesFor == sr.query.Value || !fw.files && sr.done.ended) {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.MenuRowSize(), PadLeft: 1, PadRight: 1}, Text: "No results", Style: subtle, Truncate: true})
 	}
 	rows = append(rows, room(count-end))
