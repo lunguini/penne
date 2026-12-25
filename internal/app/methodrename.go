@@ -1,13 +1,9 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,6 +16,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/symbols"
 )
 
 // A rename of a Go method. Methods of one name belong together: an
@@ -407,65 +404,8 @@ func (a *methodAsk) file(name string) *goFile {
 	} else if b, err := os.ReadFile(name); err == nil {
 		text = string(b)
 	}
-	f.lines, f.methods = strings.Split(text, "\n"), methodsIn(text)
+	f.lines, f.methods = strings.Split(text, "\n"), symbols.GoMethods(text)
 	return f
-}
-
-// methodsIn is where a Go file declares methods, each with what has it:
-// Logger.Logf. (Go's own parser, not the outline's: that one gives up on a
-// slow machine, and a method missed here breaks the build.)
-func methodsIn(source string) map[buffer.Pos]string {
-	files := token.NewFileSet()
-	file, _ := parser.ParseFile(files, "", source, parser.SkipObjectResolution|parser.AllErrors) // what parses, of a text with errors
-	out := map[buffer.Pos]string{}
-	if file == nil {
-		return out
-	}
-	add := func(of string, name *ast.Ident) {
-		at := files.PositionFor(name.Pos(), false)
-		out[buffer.Pos{Line: at.Line - 1, Col: at.Column - 1}] = of + "." + name.Name
-	}
-	in := map[*ast.InterfaceType]string{}
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncDecl:
-			if n.Recv != nil && len(n.Recv.List) == 1 {
-				add(receiverName(n.Recv.List[0].Type), n.Name)
-			}
-		case *ast.TypeSpec:
-			if t, ok := n.Type.(*ast.InterfaceType); ok {
-				in[t] = n.Name.Name
-			}
-		case *ast.InterfaceType:
-			for _, m := range n.Methods.List {
-				for _, name := range m.Names {
-					add(cmp.Or(in[n], "interface"), name)
-				}
-			}
-		}
-		return true
-	})
-	return out
-}
-
-// receiverName is the name of a receiver's type.
-func receiverName(t ast.Expr) string {
-	for {
-		switch x := t.(type) {
-		case *ast.StarExpr:
-			t = x.X
-		case *ast.ParenExpr:
-			t = x.X
-		case *ast.IndexExpr:
-			t = x.X
-		case *ast.IndexListExpr:
-			t = x.X
-		case *ast.Ident:
-			return x.Name
-		default:
-			return "type"
-		}
-	}
 }
 
 // eachAtOnce runs do for 0 to n-1, a few at a time, and is the error of the
