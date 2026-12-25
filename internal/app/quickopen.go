@@ -103,7 +103,8 @@ type quickCandidate struct {
 // quickHit is a ranked file.
 type quickHit struct {
 	quickCandidate
-	pos   []int // matched rune indexes into label
+	name  string // what the row calls it (distinctName; "": the file's name)
+	pos   []int  // matched rune indexes into label
 	score int
 }
 
@@ -1024,6 +1025,10 @@ func (s *State) quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
 	hl := matchStyle()
 	nameStart := len([]rune(h.label)) - len([]rune(name))
 	runs := highlightRuns(name, nameStart, h.pos, nameStyle, hl)
+	if h.name != "" && h.name != name {
+		runs = []layout.Run{{Text: h.name, Style: nameStyle}}
+		dir = strings.TrimSuffix(strings.TrimSuffix(dir, strings.TrimSuffix(h.name, "/"+name)), "/") // the rest of it
+	}
 	if filepath.IsAbs(dir) && len(h.pos) == 0 {
 		dir = s.tildePath(dir)
 	}

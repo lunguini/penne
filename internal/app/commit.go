@@ -574,13 +574,14 @@ func (s *State) unsavedInCommit(staged bool) (files []*openFile, rels []string) 
 	return files, rels
 }
 
-// fileNames are the names of files, without their folders.
+// fileNames are the names of files, those with one name told apart by their
+// folder (distinctName).
 func fileNames(files []*openFile) []string {
-	names := make([]string, len(files))
+	paths := make([]string, len(files))
 	for i, f := range files {
-		names[i] = baseName(f.path)
+		paths[i] = f.path
 	}
-	return names
+	return distinctNames(paths)
 }
 
 // commitAllPaths returns each changed tracked path once and the number of

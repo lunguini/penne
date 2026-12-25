@@ -135,16 +135,16 @@ func (s *State) dropHistory(tab string) {
 }
 
 // historyName is a history tab's label.
-func historyName(key string) string {
+func historyName(key string, open []string) string {
 	title := "History · "
 	if rest, ok := strings.CutPrefix(key, "\x01"); ok {
 		title, key = "Local History · ", rest
 	}
 	path, lines, ok := strings.Cut(key, "\x00")
 	if !ok || lines == "/" {
-		return title + baseName(path)
+		return title + distinctName(path, open)
 	}
-	return title + baseName(path) + ":" + strings.Replace(lines, "-", "–", 1)
+	return title + distinctName(path, open) + ":" + strings.Replace(lines, "-", "–", 1)
 }
 
 // openHistoryRow opens what row i's commit changed in the file.

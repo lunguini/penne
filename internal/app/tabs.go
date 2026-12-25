@@ -459,6 +459,7 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		slot := d.slot
 		strip.InsertAt = &slot // the dragged tab's insertion line
 	}
+	open := s.allTabs()
 	for j, i := range indices {
 		t, tab := v.pane.tabs[i], &strip.Tabs[j]
 		if t.terminal != nil {
@@ -472,9 +473,9 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 				tab.KeepEnd = len(" (exited)")
 			}
 		}
-		tab.Label, tab.Italic = s.tabFace(t, v.pane.tabs)
+		tab.Label, tab.Italic = s.tabFace(t, open)
 		if tab.KeepEnd == 0 {
-			tab.KeepEnd = kit.NameEnd(tab.Label)
+			tab.KeepEnd = nameEnd(tab.Label)
 		}
 		if hold != nil {
 			tab.W = s.tabW(hold.widths[i])
@@ -539,10 +540,103 @@ func stripFolder(dir, file string) layout.Node {
 	}
 }
 
-// tabName is a tab's label: the file name, with its folder when another
-// tab has the same name.
+// tabName is a tab's label: the file name, after the folder that tells it
+// from the others open with that name, in any pane (distinctName).
 func (s *State) tabName(path string) string {
-	return s.tabNameAt(path, s.activeTabs())
+	return s.tabNameAt(path, s.allTabs())
+}
+
+// allTabs are every pane's tabs.
+func (s *State) allTabs() []paneTab {
+	if len(s.panes) == 1 {
+		return s.panes[0].tabs
+	}
+	var out []paneTab
+	for _, p := range s.panes {
+		out = append(out, p.tabs...)
+	}
+	return out
+}
+
+// tabFiles are the files that tabs show, a page's (a diff, a history, a
+// merge) by the file it is about.
+func tabFiles(tabs []paneTab) []string {
+	var out []string
+	for _, t := range tabs {
+		p := t.path
+		if key, ok := diffOf(p); ok {
+			p, _ = splitDiffKey(key)
+		} else if key, ok := historyOf(p); ok {
+			p, _, _ = strings.Cut(strings.TrimPrefix(key, "\x01"), "\x00")
+		} else if of, ok := strings.CutPrefix(p, mergePrefix); ok {
+			p = of
+		} else if isPage(p) {
+			continue
+		}
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// distinctName is path's name, after the nearest folder that tells it from
+// every other of files with that name: "login/index.vue", "api/…/index.ts",
+// or more of the path where no one folder does.
+func distinctName(path string, files []string) string {
+	name := baseName(path)
+	folders := func(p string) []string { // the nearest first
+		dirs := strings.Split(strings.Trim(parentPath(p), "/"), "/")
+		slices.Reverse(dirs)
+		return dirs
+	}
+	var others [][]string
+	for _, f := range files {
+		if f != path && baseName(f) == name {
+			others = append(others, folders(f))
+		}
+	}
+	dirs := folders(path)
+	if len(others) == 0 || dirs[0] == "" {
+		return name
+	}
+	for i, dir := range dirs {
+		if slices.ContainsFunc(others, func(o []string) bool { return i < len(o) && o[i] == dir }) {
+			continue
+		}
+		if i > 0 {
+			dir += "/…"
+		}
+		return dir + "/" + name
+	}
+	n := len(dirs)
+	for i := 1; i < len(dirs); i++ {
+		if !slices.ContainsFunc(others, func(o []string) bool { return i <= len(o) && slices.Equal(o[:i], dirs[:i]) }) {
+			n = i
+			break
+		}
+	}
+	dirs = dirs[:n]
+	slices.Reverse(dirs)
+	return strings.Join(dirs, "/") + "/" + name
+}
+
+// distinctNames is distinctName for each of files among them all.
+func distinctNames(files []string) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = distinctName(f, files)
+	}
+	return out
+}
+
+// nameEnd is what a cut-off tab label keeps at its end: the extension, but
+// not after a folder, which is what tells the tab from another.
+func nameEnd(label string) int {
+	if strings.Contains(label, "/") {
+		return 0
+	}
+	return kit.NameEnd(label)
 }
 
 func (s *State) tabNameAt(path string, tabs []paneTab) string {
@@ -554,20 +648,21 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	}
 	if key, ok := diffOf(path); ok {
 		p, rev := splitDiffKey(key)
+		name := distinctName(p, tabFiles(tabs))
 		if _, _, ok := filesOf(rev); ok || strings.HasPrefix(rev, clipRevPrefix) {
-			return baseName(p) + " (diff)"
+			return name + " (diff)"
 		}
 		switch rev {
 		case indexRev:
-			return baseName(p) + " (unstaged)"
+			return name + " (unstaged)"
 		case stagedRev:
-			return baseName(p) + " (staged)"
+			return name + " (staged)"
 		}
 		if c := commitOf(rev); c != "" {
-			return baseName(p) + " @ " + shortRev(c)
+			return name + " @ " + shortRev(c)
 		}
 		if t, _, ok := localOf(rev); ok {
-			return baseName(p) + " · Local " + t.Local().Format("15:04")
+			return name + " · Local " + t.Local().Format("15:04")
 		}
 		what := " (changes)"
 		_, _, session := sessionOf(rev)
@@ -577,13 +672,13 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		if from := s.originName(p); from != "" {
 			what += " · " + from
 		}
-		return baseName(p) + what
+		return name + what
 	}
 	if key, ok := historyOf(path); ok {
-		return historyName(key)
+		return historyName(key, tabFiles(tabs))
 	}
 	if p, ok := strings.CutPrefix(path, mergePrefix); ok {
-		return "Merge · " + baseName(p)
+		return "Merge · " + distinctName(p, tabFiles(tabs))
 	}
 	if key, ok := changesOf(path); ok {
 		if _, id, ok := strings.Cut(key, reviewSep); ok {
@@ -601,25 +696,26 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		}
 		return "Changes · " + baseName(dir)
 	}
-	name := baseName(path)
-	if from := s.originName(path); from != "" {
-		name += " · " + from
-		for _, t := range tabs {
-			if t.terminal == nil && t.path != path && baseName(t.path) == baseName(path) && s.originName(t.path) == from {
-				return name + "/" + baseName(parentPath(path))
-			}
-		}
-		return name
+	from := s.originName(path)
+	if from == "" {
+		return distinctName(path, tabFiles(tabs))
 	}
-	for _, t := range tabs {
-		if t.terminal == nil && t.path != path && baseName(t.path) == name {
-			if dir := baseName(parentPath(path)); dir != "" {
-				return name + " · " + dir
-			}
-			return name
+	var near []string // of the same place
+	twin := false     // one of another place has the name
+	for _, p := range tabFiles(tabs) {
+		switch {
+		case baseName(p) != baseName(path) || p == path:
+		case s.originName(p) == from:
+			near = append(near, p)
+		default:
+			twin = true
 		}
 	}
-	return name
+	name := distinctName(path, near)
+	if twin {
+		return from + " · " + name
+	}
+	return name + " · " + from
 }
 
 func (s *State) filePaneCount() int {

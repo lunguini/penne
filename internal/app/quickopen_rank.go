@@ -220,6 +220,13 @@ func quickEmptyEntries(hits []quickHit, catalog quickCatalog) []quickEntry {
 	}
 	take("Open tabs", quickOpenTabs, func(h quickHit) bool { return h.open })
 	take("Recent files", quickRecentFiles, func(h quickHit) bool { return h.recent })
+	names := make([]string, len(entries)) // of the files open or left lately, as their tabs say them
+	for i, entry := range entries {
+		names[i] = entry.file.label
+	}
+	for i, name := range distinctNames(names) {
+		entries[i].file.name = name
+	}
 	restGroup := "More files"
 	if len(entries) == 0 {
 		take("Files", quickRecentFiles, func(quickHit) bool { return true })
