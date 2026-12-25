@@ -328,6 +328,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			s.restoreLegacyTerminalTabs(w)
 		}
 	} else {
+		s.closedTabs = closedIn(w.Closed, nil) // the saved panes are gone: each reopens in the pane shown
 		for _, p := range w.Panes {
 			s.mergeRestoredTabs(p.Tabs)
 		}

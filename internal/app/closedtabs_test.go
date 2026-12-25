@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // closable is a workspace of three files, long.go with places to be at.
@@ -236,5 +237,19 @@ func TestADiffClosedWhileItLoadsReopens(t *testing.T) {
 	d.Settle()
 	if got := s.currentFile().path; got != tab {
 		t.Fatalf("reopened %q, want %q", got, tab)
+	}
+}
+
+// Closed tabs are read back when the panes already have files too (a file
+// opened before the state is applied, as the snapshot and light edit do):
+// the saved panes are gone, so each reopens in the pane shown.
+func TestClosedTabsAreReadWhenPanesHaveFiles(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
+	fresh := testState(t, root)
+	fresh.setActiveTabs([]paneTab{{path: "a.txt"}})
+	fresh.applyState(restore.Workspace{Panes: []restore.Pane{{Tabs: []restore.Tab{{Path: "b.txt"}, {Path: "c.txt"}}}}, Closed: []restore.ClosedTab{{Path: "c.txt", Pane: 1}}}, false, flatte.Effects[State]{})
+	if len(fresh.closedTabs) != 1 || fresh.closedTabs[0].path != "c.txt" {
+		t.Fatalf("closed tabs after the state was applied: %+v", fresh.closedTabs)
 	}
 }
