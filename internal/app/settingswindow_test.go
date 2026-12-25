@@ -14,8 +14,10 @@ import (
 // command's shortcut; scrolling brings the rest in, down to the last, with
 // what is in view staying where it is, and Tab reaches a control not laid
 // out yet.
+//
+// Kept serial: it lays out by itself, and hosts in other tests install the
+// shared cell palette, with its sizes, meanwhile.
 func TestSettingsSearchLaysOutWhatIsInView(t *testing.T) {
-	t.Parallel()
 	d := launchWindow(t, copyFixture(t))
 	s := d.State()
 	st := &s.settings

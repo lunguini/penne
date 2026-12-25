@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // formatFixture opens main.go under a server that formats (its answer
@@ -147,6 +148,7 @@ func TestFormatOnSaveNeverWaitsLongOrFailsTheSave(t *testing.T) {
 		t.Fatalf("notice = %q", s.notice)
 	}
 	// A server that refuses (a syntax error stops gopls): saved as it is, said so.
+	s.deps.formatBudget = testwait.Deadline // it answers at once, on a busy machine too
 	fake.Formatting = func(context.Context, *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) {
 		return nil, errors.New("syntax error")
 	}
