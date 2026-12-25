@@ -44,8 +44,17 @@ type diagnostics struct {
 	items    []diagnostic
 	version  int32
 	answered bool   // the server has published for the file at least once
+	heard    int32  // the last version of the text the server has said anything of
+	awaited  int32  // one it had said nothing of for unheardAfter
 	changes  uint64 // counts changes to items, for the Problems window's memo
 }
+
+// heardOf reports that the server is not long behind f's text: what it said
+// is of the text shown, or will be in a moment.
+func (f *openFile) heardOf() bool { return f.diagnostics.heard >= f.diagnostics.awaited }
+
+// hears notes that the server has said something of version.
+func (d *diagnostics) hears(version int32) { d.heard = max(d.heard, version) }
 
 // set shows items as computed for text at version, in the text's columns,
 // in place of the server's last publish.

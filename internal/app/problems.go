@@ -18,7 +18,8 @@ const (
 
 // problemsWidget is the shown file's problems at its tab strip's end: a
 // count per severity with its mark (only those it has), a quiet check once
-// the server has answered with none, an ellipsis until it first answers;
+// the server has answered with none, an ellipsis until it first answers and
+// while it is long behind the text (heardOf);
 // with problems, steps to the previous and next. Nil when no server serves
 // the file and nothing found a problem in it.
 func (v paneView) problemsWidget() []layout.Node {
@@ -38,7 +39,7 @@ func (v paneView) problemsWidget() []layout.Node {
 		counts := severityCounts(items)
 		kids = severityCountNodes(counts)
 		tip = countsText(counts) + ": click for the next, ⌥-click for the previous"
-	case f.diagnostics.answered:
+	case f.diagnostics.answered && f.heardOf():
 		kids = append(kids, kit.Icon(layout.IconCheck, layout.ColorSuccess))
 		tip = "No problems"
 	default:

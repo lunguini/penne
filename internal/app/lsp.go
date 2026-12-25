@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +55,7 @@ type languageState struct {
 	failed   map[serviceKey]bool    // crashed too often: one notice, no retries
 	docs     map[string]languageDoc // the documents the servers have open, by path
 	tokens   pause                  // the debounce before the next token request, keyed by what it is for
+	unheard  pause                  // the wait for a server's word on the text (awaitLanguage)
 	vue      map[string]vueChoice   // the Vue server found for a folder's files, by root (vueserver.go)
 	events   chan languageReport    // set while a snapshot drains events itself
 	quiet    string                 // the file Penne led to by itself: opening it says nothing of a missing server
@@ -309,6 +311,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 		s.syncLanguageText(svc, f)
 	}
 	s.languageTokensLater(fx)
+	s.awaitLanguage(fx)
 	s.inlayHintsLater(fx)
 }
 
@@ -430,6 +433,9 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 	if f == nil {
 		return
 	}
+	if d.Version != nil {
+		f.diagnostics.hears(min(*d.Version, f.lspVersion))
+	}
 	if d.Version != nil && *d.Version != f.lspVersion || f.stale() {
 		return // of another text than the one shown
 	}
@@ -437,6 +443,7 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 		origin = "/beside" + origin // the other server of the file's two: each has its own
 	}
 	f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)
+	f.diagnostics.hears(f.lspVersion)
 	s.recheckDiagnosticHover(f)
 }
 
@@ -453,6 +460,29 @@ func (s *State) languageTokensLater(fx flatte.Effects[State]) {
 	s.servers.tokens.start(fx, "lsp.tokens", tokensDelay, fmt.Sprint(wanted), func(s *State) {
 		for _, w := range s.tokensWanted() {
 			s.askTokens(w, fx)
+		}
+	})
+}
+
+// unheardAfter is how long after the last edit a server may say nothing of
+// the text before the file's check for no problems gives way to an ellipsis:
+// long enough that it does not blink while one types.
+const unheardAfter = time.Second
+
+// awaitLanguage waits for the server's word on the current file's text. The
+// tokens asked for after each edit are what it answers first, and what a
+// server that has nothing new to publish still answers: one that gives none
+// is not waited for.
+func (s *State) awaitLanguage(fx flatte.Effects[State]) {
+	f := s.currentFile().openFile
+	svc := s.servingService(f)
+	if svc == nil || svc.noTokens || f.diagnostics.heard >= f.lspVersion {
+		return
+	}
+	version := f.lspVersion
+	s.servers.unheard.start(fx, "lsp.unheard", unheardAfter, f.path+"\x00"+strconv.Itoa(int(version)), func(*State) {
+		if f.diagnostics.heard < version && f.lspVersion >= version { // else it was opened anew
+			f.diagnostics.awaited = version
 		}
 	})
 }
@@ -568,6 +598,9 @@ func (s *State) languageTokensFor(svc *languageService, f *openFile, version int
 		return // closed since
 	}
 	f.tokens.pending = false
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		f.diagnostics.hears(version)
+	}
 	switch {
 	case errors.Is(err, lsp.ErrSemanticTokensUnsupported):
 		svc.noTokens = true

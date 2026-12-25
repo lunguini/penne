@@ -721,3 +721,35 @@ func TestProblemBrief(t *testing.T) {
 		}
 	}
 }
+
+// The check says that there are no problems in the text as it is: while the
+// server has not answered for what was typed, the widget says so.
+func TestNoCheckForTextTheServerHasNotSeen(t *testing.T) {
+	t.Parallel()
+	fake, hangs := lsptest.New(), make(chan struct{})
+	fake.Diagnostics = func(_ string, version int32) []protocol.Diagnostic {
+		if version > 1 { // it hangs at the first change
+			<-hangs
+		}
+		return nil
+	}
+	d := launch(t, languageFixture(t), withLanguageServer(fake))
+	d.Resize(160, 40)
+	f := openMain(t, d)
+	s := d.State()
+	waitFor(t, d, "the first word", func(*State) bool { return f.diagnostics.answered })
+	tip := func() string {
+		return s.paneView(s.pane).problemsWidget()[0].(layout.Row).Tooltip
+	}
+	typeText(d, "x")
+	s.stopLanguageTokens() // a request would be waited for
+	if got := tip(); got != "No problems" {
+		t.Fatalf("it blinks at each key: %q", got)
+	}
+	d.Advance(unheardAfter + 1)
+	if got := tip(); got != "Analyzing…" {
+		t.Fatalf("%q of text that the server has not seen", got)
+	}
+	close(hangs)
+	waitFor(t, d, "the check again", func(*State) bool { return tip() == "No problems" })
+}
