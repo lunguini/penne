@@ -111,8 +111,8 @@ func TestSelectionStepsWithoutATree(t *testing.T) {
 		t.Fatal("a selection inside a word")
 	}
 	// A caret not on a word goes to the line's content first.
-	if next, ok := Next("plain", text, span(0, 5, 0, 5)); !ok || next != span(0, 0, 0, 10) {
-		t.Fatalf("from a space: %+v %v", next, ok)
+	if next, ok := Next("plain", "alpha - beta", span(0, 6, 0, 6)); !ok || next != span(0, 0, 0, 12) {
+		t.Fatalf("from a dash: %+v %v", next, ok)
 	}
 	// A file too large to parse keeps the text's steps.
 	big := strings.Repeat("x := 1\n", 300_000)
@@ -203,5 +203,54 @@ func TestMoveStatement(t *testing.T) {
 	}
 	if _, how := MoveStatement("plain", "alpha\nbeta\n", span(0, 1, 0, 1), true); how != MoveByLines {
 		t.Errorf("plain text: %v, want lines", how)
+	}
+}
+
+// A caret at a name's end extends to that name first, as one within it or at
+// its start does, and then outward from it.
+func TestSelectionStepsFromANamesEnd(t *testing.T) {
+	t.Parallel()
+	const vue = "<script setup lang=\"ts\">\nconst a = f(b.c%s, 1)\n</script>\n<template>\n  <p :key=\"%s\" class=\"%s\">{{ %s }} %s</p>\n</template>\n"
+	in := func(script, key, class, mustache, text string) string {
+		return strings.NewReplacer("a = f(b.c%s", "a = f(b.c"+script, ":key=\"%s", ":key=\""+key, "class=\"%s", "class=\""+class, "{{ %s", "{{ "+mustache, "}} %s", "}} "+text).Replace(vue)
+	}
+	for _, tc := range []struct {
+		name, lang, text string // | is the caret
+		want             []string
+	}{
+		{"Go, an argument", "go", "package p\n\nfunc g() { f(b.c|, 1) }\n", []string{"c", "b.c", "(b.c, 1)", "f(b.c, 1)"}},
+		{"Go, a start", "go", "package p\n\nfunc g() { f(|b.c, 1) }\n", []string{"b", "b.c", "(b.c, 1)", "f(b.c, 1)"}},
+		{"Go, between two", "go", "package p\n\nfunc g() { f(b|.c, 1) }\n", []string{"b", "b.c", "(b.c, 1)"}},
+		{"Go, a line's end", "go", "package p\n\nfunc g() {\n\treturn a + bc|\n}\n", []string{"bc", "a + bc", "return a + bc"}},
+		{"Go, a string", "go", "package p\n\nvar s = f(\"one two|\")\n", []string{"two", "one two", "\"one two\"", "(\"one two\")"}},
+		{"Go, letters of two bytes", "go", "package p\n\nvar s = f(é.çé|)\n", []string{"çé", "é.çé"}},
+		{"TypeScript", "typescript", "const a = f(b.c|, 1)\n", []string{"c", "b.c", "(b.c, 1)", "f(b.c, 1)"}},
+		{"TypeScript, a short text after it", "typescript", "const a = name|`x`\n", []string{"name", "name`x`"}},
+		{"Vue's script", "vue", in("|", "", "", "", ""), []string{"c", "b.c", "(b.c, 1)", "f(b.c, 1)"}},
+		{"a binding", "vue", in("", "f(b.c|, 1)", "", "", ""), []string{"c", "b.c", "(b.c, 1)", "f(b.c, 1)", "\"f(b.c, 1)\""}},
+		{"a class", "vue", in("", "", "one two|", "", ""), []string{"two", "one two", "\"one two\""}},
+		{"a mustache", "vue", in("", "", "", "b|.c + 1", ""), []string{"b", "b.c", "b.c + 1"}},
+		{"text", "vue", in("", "", "", "x", "some text|"), []string{"text"}},
+		{"no tree", "", "one two|, three\n", []string{"two", "one two, three"}},
+	} {
+		at := strings.Index(tc.text, "|")
+		source := tc.text[:at] + tc.text[at+1:]
+		text := buffer.FromString(source)
+		caret := pos(strings.Count(source[:at], "\n"), at-strings.LastIndex(source[:at], "\n")-1)
+		st := NewStepper(tc.lang, source)
+		r := Span{From: caret, To: caret}
+		var got []string
+		for range tc.want {
+			next, ok := st.Next(r)
+			if !ok {
+				break
+			}
+			r = next
+			got = append(got, text.Slice(r.From, r.To))
+		}
+		st.Close()
+		if strings.Join(got, "\n") != strings.Join(tc.want, "\n") {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
