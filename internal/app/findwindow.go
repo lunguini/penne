@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -15,6 +17,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/search"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // The Find window floats over the frame, as JetBrains' Find in Files
@@ -820,7 +823,7 @@ func (s *State) findWinPanel(frameW, frameH int, g bool, p *theme.Palette) layou
 		content = append(content, line(lead, field(idSearchInclude, "Files to include", "Globs, comma-separated: *.go, cmd"),
 			field(idSearchExclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")), apart)
 	}
-	list, preview := s.findWinList(sh, g), s.findPreviewNode(sh, p)
+	list, preview := s.findWinList(sh, g, p), s.findPreviewNode(sh, p)
 	parts := layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), NoPadding: true}
 	var body layout.Node
 	if sh.beside {
@@ -855,7 +858,7 @@ func findDivider(beside, g bool) layout.Node {
 
 // findWinList is the results, scrolled to the first row shown: those in
 // view, and the room of the rest.
-func (s *State) findWinList(sh findShape, g bool) layout.Node {
+func (s *State) findWinList(sh findShape, g bool, pal *theme.Palette) layout.Node {
 	fw := &s.findWin
 	sr := &fw.search
 	count := fw.count()
@@ -867,9 +870,9 @@ func (s *State) findWinList(sh findShape, g bool) layout.Node {
 	room := func(rows int) layout.Node {
 		return layout.Col{NodeBase: layout.NodeBase{H: layout.Points(points(rows)).Cells(rows), NoPadding: true}}
 	}
-	rows := []layout.Node{room(first)}
+	rows, kinds := []layout.Node{room(first)}, codePaletteOf(pal).kinds
 	for i := first; i < end; i++ {
-		rows = append(rows, s.findWinRow(i, g))
+		rows = append(rows, s.findWinRow(i, g, kinds))
 	}
 	if count == 0 && sr.query.Value != "" && (fw.files && fw.namesFor == sr.query.Value || !fw.files && sr.done.ended) {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.MenuRowSize(), PadLeft: 1, PadRight: 1}, Text: "No results", Style: subtle, Truncate: true})
@@ -898,7 +901,7 @@ func (s *State) findWinList(sh findShape, g bool) layout.Node {
 
 // findWinRow is result row i, a menu's height; a file's folder gives way
 // before its name.
-func (s *State) findWinRow(i int, g bool) layout.Node {
+func (s *State) findWinRow(i int, g bool, kinds map[syntax.Kind]lipgloss.Style) layout.Node {
 	fw := &s.findWin
 	if fw.files {
 		return s.findNameRow(i, g)
@@ -908,7 +911,7 @@ func (s *State) findWinRow(i int, g bool) layout.Node {
 	r.Menu = true
 	switch row := sr.rows[i]; row.kind {
 	case searchHit:
-		return hitRowFit(r, row.hit, func(text string, from, to int) []layout.Run { return sr.hitRuns(i, text, from, to) })
+		return hitRowFit(r, row.hit, func(text string, from, to int) []layout.Run { return s.hitRuns(sr, i, text, from, to, kinds) })
 	case searchFile:
 		return fileRowFit(r, row.label, func(dir string) []layout.Run { return sr.fileRuns(i, dir) })
 	}

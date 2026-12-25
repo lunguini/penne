@@ -1,4 +1,4 @@
- project                                           Search anything…⌃P                        Files   Terminal   Agents
+ project                                           Search anything… ⌃P                       Files   Terminal   Agents
   FILES              +  │                                                                  │  AGENTS
   ▸ build               │                                                                  │  No agent sessions
   ▸ cmd/demo            │                                                                  │
@@ -21,5 +21,5 @@
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
-                                                                ⌃P go to file   ⌃S save   ⌥D changes   Tab: switch pane
+                                                                ⌃P go to file   Tab: switch pane   ⌃S save   ⌥D changes
 [title project — Penne]

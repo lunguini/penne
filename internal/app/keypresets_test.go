@@ -28,10 +28,10 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 	}{
 		{"", mGoToDefinition, []string{"⌘B", "⌃⌥B"}},
 		{"", mFindUsages, []string{"⌥⌘F7", "⌥F7", "⌃⌥F7"}},
-		{"", mGoBack, []string{"⌘[", "⌥⌘←", "⌃-"}},
-		{"", mGoForward, []string{"⌘]", "⌥⌘→", "⌥]"}},
+		{"", mGoBack, []string{"⌘[", "⌥⌘←", "⌃-", "⌃⌥←"}},
+		{"", mGoForward, []string{"⌘]", "⌥⌘→", "⌃⌥→", "⌥]"}},
 		{"", mNextTerm, []string{"⌥."}},
-		{"intellij", mGoBack, []string{"⌘[", "⌥⌘←", "⌃-"}},
+		{"intellij", mGoBack, []string{"⌘[", "⌥⌘←", "⌃-", "⌃⌥←"}},
 		{"", mZoomOut, []string{"⌘-", "⌥-", "⌃⇧-"}},
 		{"intellij", mCommandPalette, []string{"⇧⌘A", "⌥⇧A", "⌃⇧A"}},
 		{"intellij", mGoToFile, []string{"⇧⌘O", "⌥⇧O", "⌃⇧O", "⇧⇧"}}, // ⇧⇧: Search Everywhere
@@ -58,12 +58,12 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"intellij", mNextChange, []string{"⌃⌥⇧↓", "F7"}},
 		{"intellij", mPrevChange, []string{"⌃⌥⇧↑", "⇧F7"}},
 		{"intellij", mNextTerm, []string{"⌥."}},
-		{"intellij", mGoForward, []string{"⌘]", "⌥⌘→", "⌥]"}},
+		{"intellij", mGoForward, []string{"⌘]", "⌥⌘→", "⌃⌥→", "⌥]"}},
 		{"intellij", mGoToSymbol, []string{"⌘O", "⌥⌘O", "⌥⇧S"}},
 		{"intellij", mOpen, []string{"⌃O"}},
 		{"intellij", mOpenFolder, []string{"⌥⇧⌘O", "⌥O"}},
 		{"intellij", mGoToLine, []string{"⌘L", "⌥L"}},
-		{"intellij", mRecentFiles, []string{"⌘E", "⌥E"}},
+		{"intellij", mRecentFiles, []string{"⌘E"}},
 		{"intellij", mRecentLocations, []string{"⇧⌘E", "⌥⇧E"}},
 		{"intellij", mToggleFiles, []string{"⌘1", "⌥1"}},
 		{"intellij", mToggleTerm, []string{"⌥F12"}},
@@ -132,6 +132,26 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 	for _, p := range presets {
 		if p.id == "intellij" && p.label != "IntelliJ IDEA (macOS)" || p.id == "vscode" && p.label != "VS Code (macOS)" {
 			t.Errorf("preset %s is called %q", p.id, p.label)
+		}
+	}
+}
+
+// A terminal has chords it can send for going places, and shows those.
+func TestWaysAroundInATerminal(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	for _, tc := range []struct{ preset, line, recent, back, forward, reopen string }{
+		{"", "⌃G", "⌃E", "⌃⌥←", "⌃⌥→", "⌥⇧W"},
+		{"vscode", "⌃G", "⌃E", "⌃⌥←", "⌃⌥→", "⌥⇧W"},
+		{"intellij", "⌥L", "⌃E", "⌃⌥←", "⌃⌥→", "⌥⇧W"}, // ⌃G adds the next occurrence
+		{"winlinux", "⌃L", "⌃E", "⌃⌥←", "⌃⌥→", "⌥⇧W"},
+	} {
+		s.settings.cfg.Keymap.Preset = tc.preset
+		s.resolveKeys()
+		for id, want := range map[string]string{mGoToLine: tc.line, mRecentFiles: tc.recent, mGoBack: tc.back, mGoForward: tc.forward, mReopenTab: tc.reopen} {
+			if got := s.chord(id); got != want {
+				t.Errorf("%s: %s is at %s, not %s", tc.preset, id, got, want)
+			}
 		}
 	}
 }
@@ -343,7 +363,7 @@ func TestTerminalOnlyChordsRunTheCommand(t *testing.T) {
 		"alt+shift+p": mCommandPalette, "alt+shift+o": mOpenFolder, "alt+shift+f": mFindInFiles,
 		"alt+shift+h": mReplaceInFiles, "f4": mTerminalFocus, "alt+-": mZoomOut,
 		"ctrl+pagedown": mNextTab, "ctrl+pageup": mPrevTab, `alt+\`: mSplitDown,
-		"ctrl+g": mFindNext, "ctrl+alt+q": mShowBookmarks, "ctrl+alt+t": mSurround,
+		"ctrl+g": mGoToLine, "ctrl+alt+g": mFindNext, "ctrl+alt+left": mGoBack, "ctrl+alt+right": mGoForward, "ctrl+alt+q": mShowBookmarks, "ctrl+alt+t": mSurround,
 	} {
 		k, err := parseChord(chord)
 		if err != nil {
@@ -374,6 +394,7 @@ func TestWhatATerminalCanSend(t *testing.T) {
 		{"ctrl shift character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl | flatte.ModShift}, false},
 		{"ctrl grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}, false},
 		{"ctrl alt grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl | flatte.ModAlt}, false},
+		{"ctrl minus", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '-', Mod: flatte.ModCtrl}, false},
 		{"ctrl character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

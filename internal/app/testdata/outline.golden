@@ -1,5 +1,5 @@
- project                                           Search anything…⌃P                        Files   Terminal   Agents
-  FILES              +  │ main.go ✕                                             cmd › demo │  AGENTS
+ project                                           Search anything… ⌃P                       Files   Terminal   Agents
+  FILES              +  │ main.go ✕                                                        │  AGENTS
   ▸ build               │  cmd › demo › main.go › ƒ main                                   │  No agent sessions
   ▾ cmd/demo            │   1   package main                                               │
       main.go           │   2                                                              │  Connect an agent to see
@@ -21,6 +21,6 @@
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
- Ln 6, Col 32   Go                                      ⌃P go to file   ⌃S save   ⌥D changes   F6 language   Esc: files
+ Ln 6, Col 32   Go                                      ⌃P go to file   Esc: files   ⌃S save   ⌥D changes   F6 language
 [cursor 63,8]
 [title cmd/demo/main.go — project]

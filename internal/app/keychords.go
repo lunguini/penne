@@ -93,7 +93,7 @@ func (b keyBinding) usesCmd() bool {
 
 // sendable reports a binding a plain terminal can send: no stroke with ⌘, with
 // Ctrl and Shift on a character (it emits the plain control character), or
-// Ctrl+` (Ctrl+Space) or Ctrl+Tab (Tab) — only a terminal with the kitty
+// Ctrl+` (Ctrl+Space), Ctrl+- (Ctrl+/) or Ctrl+Tab (Tab) — only a terminal with the kitty
 // keyboard protocol can.
 func (b keyBinding) sendable() bool {
 	return !b.tap() && !b.usesCmd() && terminalStrokeSendable(b.first) && (!b.two() || terminalStrokeSendable(b.then))
@@ -110,6 +110,7 @@ var terminalStrokeRules = []terminalStrokeRule{
 	{key: flatte.KeyTab, need: flatte.ModCtrl},
 	{key: flatte.KeyCharacter, need: flatte.ModCtrl | flatte.ModShift},
 	{key: flatte.KeyCharacter, char: '`', need: flatte.ModCtrl},
+	{key: flatte.KeyCharacter, char: '-', need: flatte.ModCtrl}, // it arrives as ⌃/ does, where the terminal does not zoom
 }
 
 func (r terminalStrokeRule) matches(k flatte.KeyEvent) bool {

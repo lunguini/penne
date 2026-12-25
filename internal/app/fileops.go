@@ -817,6 +817,7 @@ func (s *State) closeTrashed(op *treeOperation, fx flatte.Effects[State]) {
 		}
 	}
 	s.recent = slices.DeleteFunc(s.recent, affected)
+	s.closedTabs = slices.DeleteFunc(s.closedTabs, func(c closedTab) bool { return affected(c.path) })
 	for path := range s.jumps {
 		if affected(path) {
 			delete(s.jumps, path)

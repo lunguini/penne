@@ -10,14 +10,18 @@ import (
 	"strings"
 	"sync"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -257,6 +261,7 @@ func (s *State) searchNow(sr *searchState, fx flatte.Effects[State]) {
 		func(s *State, b search.Batch) {
 			if sr := s.searchOf(func(sr *searchState) bool { return sr.scope == scope }); sr != nil { // the window's results may have moved to the pane
 				s.searchArrived(sr, b)
+				s.colorHits(fx)
 				if sr == &s.findWin.search {
 					s.followFindPreview(fx)
 				}
@@ -378,7 +383,7 @@ func (sr *searchState) status() string {
 
 // searchPane is the pane: the query with the toggles, the globs, the
 // status, and the results.
-func (s *State) searchPane(frameW int, g bool) layout.Node {
+func (s *State) searchPane(frameW int, g bool, pal *theme.Palette) layout.Node {
 	sr := &s.search
 	focused := s.focused() == PaneSearch
 	h := layout.Fixed(1)
@@ -438,9 +443,9 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	}
 	shown := sr.shown()
 	first, end, per := sr.lines.window(len(shown), sr.scroll.at)
-	rows := []layout.Node{s.listSpacer(first, per)}
+	rows, kinds := []layout.Node{s.listSpacer(first, per)}, codePaletteOf(pal).kinds
 	for _, i := range shown[first:end] {
-		rows = append(rows, s.searchPaneRow(sr, i, focused && sr.field == "", g))
+		rows = append(rows, s.searchPaneRow(sr, i, focused && sr.field == "", g, kinds))
 	}
 	rows = append(rows, s.listSpacer(len(shown)-end, per))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idSearchContent, W: layout.Grow(1)}, Children: rows}
@@ -492,25 +497,33 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 		if sr.replacing && row.excluded {
 			line.Style.Color = layout.ColorDisabled
 		}
-		r.Leading = []layout.Node{line}
+		r.Leading, r.Code = []layout.Node{line}, true
 		r.Trailing = s.searchRowActions(sr, i, row.excluded)
 	}
 	return r
 }
 
-// hitRuns is hit row i's text: its line's preview, the match accented or,
-// while replacing, struck out before its replacement.
-func (sr *searchState) hitRuns(i int, preview string, from, to int) []layout.Run {
-	runs := []layout.Run{{Text: preview[:from], Style: body}}
+// hitRuns is hit row i's text: its line's preview in the editor's font and
+// colors (kinds), the match accented or, while replacing, struck out before
+// its replacement. The picked row is plain on its fill.
+func (s *State) hitRuns(sr *searchState, i int, preview string, from, to int, kinds map[syntax.Kind]lipgloss.Style) []layout.Run {
+	row := sr.rows[i]
+	if i == sr.sel {
+		kinds = nil
+	}
+	at, spans := row.hit.Match.From.Col-from, s.hitColors.lines[row.line()] // preview's start in the line
+	match, gone := matchStyle(), layout.TextStyle{Role: layout.TextCode, Color: layout.ColorSecondary, Strikethrough: true}
+	match.Role = layout.TextCode
+	runs := codeRuns(preview[:from], at, spans, kinds, 0, 0)
 	if with, ok := sr.replacementOf(i); ok {
-		runs = append(runs, layout.Run{Text: preview[from:to], Style: layout.TextStyle{Color: layout.ColorSecondary, Strikethrough: true}})
+		runs = append(runs, layout.Run{Text: preview[from:to], Style: gone})
 		if with != "" {
-			runs = append(runs, layout.Run{Text: with, Style: matchStyle()})
+			runs = append(runs, layout.Run{Text: with, Style: match})
 		}
 	} else {
-		runs = append(runs, layout.Run{Text: preview[from:to], Style: matchStyle()})
+		runs = append(runs, layout.Run{Text: preview[from:to], Style: match})
 	}
-	runs = append(runs, layout.Run{Text: preview[to:], Style: body})
+	runs = append(runs, codeRuns(preview[to:], at+to, spans, kinds, 0, 0)...)
 	if sr.replacing && sr.rows[i].excluded {
 		runs = greyRuns(runs)
 	}
@@ -573,11 +586,11 @@ func (sr *searchState) fileRuns(i int, dir string) []layout.Run {
 // chevron, a folder's hit count, and a file's folder shown as room allows
 // (the whole path, then "…/" and its last folder, then that folder alone,
 // then none; the tooltip has it all).
-func (s *State) searchPaneRow(sr *searchState, i int, focused, g bool) layout.Node {
+func (s *State) searchPaneRow(sr *searchState, i int, focused, g bool, kinds map[syntax.Kind]lipgloss.Style) layout.Node {
 	r := s.searchRow(sr, i, focused, g)
 	row := sr.rows[i]
 	if row.kind == searchHit {
-		return hitRowFit(r, row.hit, func(text string, from, to int) []layout.Run { return sr.hitRuns(i, text, from, to) })
+		return hitRowFit(r, row.hit, func(text string, from, to int) []layout.Run { return s.hitRuns(sr, i, text, from, to, kinds) })
 	}
 	r.Disclosure = kit.DisclosureOpen
 	if sr.folded(i) {

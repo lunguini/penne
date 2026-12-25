@@ -164,6 +164,7 @@ type quickCatalog struct {
 	launched []string            // State.launched
 	current  string              // the current file, for ":" ("": none)
 	lines    int                 // its lines
+	cells    bool                // in a terminal, which has no menus to show the ways around
 }
 
 type quickRank struct {
@@ -290,7 +291,7 @@ func (s *State) closeQuick() {
 }
 
 func (s *State) quickCatalog() quickCatalog {
-	catalog := quickCatalog{launched: slices.Clone(s.launched)}
+	catalog := quickCatalog{launched: slices.Clone(s.launched), cells: !s.inWindow()}
 	if f := s.currentFile(); f.ready() && !isPage(f.path) {
 		catalog.current, catalog.lines = f.path, f.doc.Lines()
 	}

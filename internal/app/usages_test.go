@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -206,8 +207,12 @@ func TestUsagesPopupShowsHalfAWindowOfCode(t *testing.T) {
 				line = windowMetrics.Line
 			}
 			half := float64(height) * line / 2
-			if panel.H > half+1 || panel.H < half*0.75 {
-				t.Errorf("window %v, %d lines: the popover is %v tall, want up to %v", window, height, panel.H, half)
+			row := 1.0
+			if window {
+				row = s.design().Size.Row
+			}
+			if panel.H > half+0.5 || panel.H <= half-row {
+				t.Errorf("window %v, %d lines: the popover is %v tall, want the most rows of %v that fit in %v", window, height, panel.H, row, half)
 			}
 			shown := 0
 			for i := range r.targets {
@@ -223,6 +228,9 @@ func TestUsagesPopupShowsHalfAWindowOfCode(t *testing.T) {
 			if want := s.navigationRows() - 1; shown != want { // and the file's
 				t.Errorf("window %v: %d usages shown, want %d", window, shown, want)
 			}
+			if more, _ := s.navigationMore(); more != "↓ "+strconv.Itoa(len(r.targets)-shown)+" more" || rects[idNavigationMore].H == 0 {
+				t.Errorf("window %v, %d lines: %d usages shown and it says %q at %+v", window, height, shown, more, rects[idNavigationMore])
+			}
 		}
 	}
 	// ↓ to the last one and back up keeps the pick in view, with its file.
@@ -237,6 +245,12 @@ func TestUsagesPopupShowsHalfAWindowOfCode(t *testing.T) {
 	}
 	if s.navigation.top != 0 {
 		t.Fatalf("back at the first, the file's row is out of view: top %d", s.navigation.top)
+	}
+	d.Resize(160, 40) // a press on how many more there are shows them
+	d.Settle()
+	clickID(t, d, idNavigationMore)
+	if s.navigation == nil || s.navigation.top == 0 {
+		t.Fatal("a press on the rest shows none of them")
 	}
 
 	pal := s.termPalette()

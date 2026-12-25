@@ -46,6 +46,9 @@ func (s *State) tabIndex(path string) int {
 // this is a preview too. A terminal the active pane shows stays in view:
 // the file goes to another pane (leaveTerminalPane).
 func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
+	if s.onboard.shown { // what is opened shows, not the welcome over it
+		s.dismissWelcome(fx)
+	}
 	s.leaveTerminalPane(path)
 	if i := s.tabIndex(path); i >= 0 {
 		if keep {
@@ -55,9 +58,12 @@ func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
 		return
 	}
 	t := paneTab{path: path, preview: !keep, live: isMarkdown(path) && !s.settings.cfg.Editor.MarkdownSource}
+	s.reopened(path)
+	s.takeView(&t)
 	switch p := s.previewIndex(); {
 	case !keep && p >= 0:
 		old := s.activeTabs()[p].path
+		s.keepView(s.activePane(), s.activeTabs()[p])
 		s.activeTabs()[p] = t
 		s.dropFile(old, fx)
 	default:
@@ -203,6 +209,8 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 		return
 	}
 	wasShown := s.activePane().shown == i
+	s.keepView(s.activePane(), s.activeTabs()[i])
+	s.noteClosed(i)
 	s.setActiveTabs(append(s.activeTabs()[:i], s.activeTabs()[i+1:]...))
 	s.dropFile(path, fx)
 	if !wasShown {
@@ -493,12 +501,13 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	if hold == nil && len(strip.Tabs) > 0 {
 		strip.Scroll = true // AutoFill uses it only for its equal-width branch.
 	}
-	// After the tabs, in what they leave: in a terminal, the shown file's
-	// folder (a window has it in the status bar); at the strip's far end,
-	// the split action. AutoFill measures the folder with the natural tabs
+	// After the tabs, in what they leave: in a terminal without breadcrumbs,
+	// the shown file's folder (a window has it in the status bar); at the
+	// strip's far end, the split action. AutoFill measures the folder with the natural tabs
 	// and drops it when the filled branch is selected.
 	if t := v.pane.shownTab(); !g && t.terminal == nil && t.path != "" && !crowded {
-		if dir := s.trail(t.path); dir != "" && !isPage(t.path) {
+		above, below := s.crumbsAt()
+		if dir := s.trail(t.path); dir != "" && !isPage(t.path) && !above && !below {
 			strip.Rest = stripFolder(dir, baseName(t.path))
 		}
 	}

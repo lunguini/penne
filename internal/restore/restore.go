@@ -88,6 +88,8 @@ type Workspace struct {
 	TermShown  []int  `json:"termShown,omitempty"`
 
 	Recent []string `json:"recent,omitempty"`
+	// Closed are the files' tabs closed, the last one last.
+	Closed []ClosedTab `json:"closed,omitempty"`
 	// Launched is what the launcher ran or opened besides files (its
 	// entries' keys), most recent first, repeats kept: how often counts.
 	Launched []string `json:"launched,omitempty"`
@@ -203,6 +205,15 @@ type Tab struct {
 	Terminal int    `json:"terminal,omitempty"` // 1-based index in Workspace.Terms
 }
 
+// ClosedTab is a file's tab that was closed, for Reopen Closed Tab: where it
+// was in its pane, and that pane (1-based in Workspace.Panes; 0: it is gone).
+type ClosedTab struct {
+	Path   string `json:"path"`
+	Source bool   `json:"source,omitempty"` // as Tab.Source
+	At     int    `json:"at,omitempty"`
+	Pane   int    `json:"pane,omitempty"`
+}
+
 // Pane is a workspace pane: its tabs, the one shown, and editor view state.
 type Pane struct {
 	Tabs  []Tab `json:"tabs"`
@@ -272,6 +283,10 @@ type View struct {
 	Scroll                int `json:",omitempty"`
 
 	Folds [][2]int `json:"folds,omitempty"`
+
+	// Closed orders the views of files with no tab, the last closed the
+	// highest (0: the file has a tab).
+	Closed int `json:"closed,omitempty"`
 }
 
 // Term is a terminal, reopened as a fresh shell in Dir.

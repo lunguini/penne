@@ -118,9 +118,9 @@ func (s *State) goToFileButton(g bool) layout.Node {
 	box := layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}
 	kids := []layout.Node{}
 	chord := s.chord(mGoToFile)
-	h, w, gap := layout.Fixed(1), 18+ansi.StringWidth(chord), 0
+	h, w, gap := layout.Fixed(1), 19+ansi.StringWidth(chord), 1
 	if g {
-		w, gap = 34, 1
+		w = 34
 		if tap := s.tapChord(mGoToFile); tap != "" && s.focused() != PaneTerminal { // IntelliJ's hint: Search Everywhere is ⇧⇧; a terminal keeps it (tapped)
 			chord = tap
 		}

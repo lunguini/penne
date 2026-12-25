@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -36,6 +37,7 @@ const (
 	idNavigationPanel  = "navigation.panel"
 	idNavigationList   = "navigation.list"
 	idNavigationRow    = "navigation.row:"
+	idNavigationMore   = "navigation.more" // how many more there are; a press shows a page of them
 	navigationLimit    = 2000
 	navigationHistory  = 100 // the places Go Back keeps
 	maxLastEdits       = 30  // the edits Last Edit Location steps back through
@@ -691,18 +693,53 @@ func (n *navigationPopup) listed() []navigationRow {
 }
 
 // navigationRows is how many rows the list shows: as many as half the
-// frame's height holds, whole.
+// frame's height holds, whole, with the head and what stands under the list.
 func (s *State) navigationRows() int {
 	const least = 3
-	n := len(s.navigation.listed())
+	nav := s.navigation
+	n, fit := len(nav.listed()), 9
+	under := len(nav.rows) - n // the row always in sight
 	switch size := s.design().Size; {
 	case s.frameH <= 0:
-		return min(n, 9)
 	case s.line > 0:
-		room := float64(s.frameH)*s.line/2 - 2*size.Control // the head and the insets
-		return min(n, max(least, int(room/size.Row)))
+		head := size.Row
+		if nav.kind == navigationReferences {
+			head = size.Control
+		}
+		fit = int((float64(s.frameH)*s.line/2-head-2*size.MenuInset)/size.Row) - under
+	default:
+		fit = s.frameH/2 - 3 - under // the head and the borders
+		if under > 0 {
+			fit-- // its line
+		}
 	}
-	return min(n, max(least, s.frameH/2-3))
+	if n <= fit {
+		return n
+	}
+	return min(n, max(least, fit-1)) // and the row that says how many more
+}
+
+// navigationMore says how many of the list's places are out of view under it
+// or, at its end, over it ("": they all show), and which way they are.
+func (s *State) navigationMore() (label string, way int) {
+	n := s.navigation
+	listed, visible := n.listed(), s.navigationRows()
+	top := max(min(n.top, len(listed)-visible), 0)
+	places := func(rows []navigationRow) (count int) {
+		for _, r := range rows {
+			if r.target >= 0 {
+				count++
+			}
+		}
+		return count
+	}
+	if below := places(listed[top+visible:]); below > 0 {
+		return "↓ " + strconv.Itoa(below) + " more", 1
+	}
+	if above := places(listed[:top]); above > 0 {
+		return "↑ " + strconv.Itoa(above) + " more", -1
+	}
+	return "", 0
 }
 
 func (s *State) navigationView(frameW int, g bool, pal *theme.Palette) []layout.Node {
@@ -773,6 +810,9 @@ func (s *State) navigationView(frameW int, g bool, pal *theme.Palette) []layout.
 	}
 	children = append(children,
 		layout.Col{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1)}, Children: rows})
+	if more, _ := s.navigationMore(); more != "" {
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{ID: idNavigationMore, H: layout.RowSize(), PadLeft: 1, PadRight: 1, Box: layout.Box{Interactive: true}}, Text: more, Style: layout.TextStyle{Role: layout.TextMeta}})
+	}
 	if len(listed) < len(n.rows) { // always in sight, under the list
 		i := n.rows[len(listed)].target
 		children = append(children, hrule(g), s.navigationRow(n.targets[i], navigationRowID(i), i == n.cursor).Layout())
@@ -892,8 +932,13 @@ func (s *State) navigationMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		return
 	}
-	if m.Target == idUsagesKeep {
+	switch m.Target {
+	case idUsagesKeep:
 		s.keepUsages()
+		return
+	case idNavigationMore:
+		_, way := s.navigationMore()
+		s.moveNavigation(way * s.navigationRows())
 		return
 	}
 	if m.Target == idNavigationPanel || m.Target == idNavigationList {
@@ -1177,9 +1222,23 @@ func (s *State) rememberPlace(p place) {
 	s.navigationForward = nil
 }
 
-// keptPlaces are the lists of places Penne can go to again.
-func (s *State) keptPlaces() [][]place {
-	return [][]place{s.navigationBack, s.navigationForward, s.lastEdits}
+// keptPlaces are the places Penne can go to again: the history's, the last
+// edits' and the closed tabs'.
+func (s *State) keptPlaces() iter.Seq[*place] {
+	return func(yield func(*place) bool) {
+		for _, places := range [][]place{s.navigationBack, s.navigationForward, s.lastEdits} {
+			for i := range places {
+				if !yield(&places[i]) {
+					return
+				}
+			}
+		}
+		for i := range s.closedTabs {
+			if !yield(&s.closedTabs[i].place) {
+				return
+			}
+		}
+	}
 }
 
 // noteEdit remembers p as where text was last changed by hand: a file read
@@ -1339,28 +1398,24 @@ func (s *State) shiftNavigation(f *openFile, c editor.TextChange) {
 // tellPlaces tells of the files Go Back and Go Forward return to, a diff's
 // by its working side.
 func (s *State) tellPlaces(tell func(path string)) {
-	for _, places := range s.keptPlaces() {
-		for _, p := range places {
-			path := p.path
-			if key, ok := diffOf(path); ok {
-				if of, _ := splitDiffKey(key); diffFollows(path, of) {
-					path = of
-				}
+	for p := range s.keptPlaces() {
+		path := p.path
+		if key, ok := diffOf(path); ok {
+			if of, _ := splitDiffKey(key); diffFollows(path, of) {
+				path = of
 			}
-			tell(path)
 		}
+		tell(path)
 	}
 }
 
 // movePlaces is shiftNavigation for the file at path, of so many lines now,
 // open or not.
 func (s *State) movePlaces(path string, hs editor.Hunks, lines int) {
-	for _, places := range s.keptPlaces() {
-		for i := range places {
-			if p := &places[i]; p.line > 0 && (p.path == path || diffFollows(p.path, path)) {
-				at, _ := hs.At(p.line - 1)
-				p.line = min(at, lines-1) + 1
-			}
+	for p := range s.keptPlaces() {
+		if p.line > 0 && (p.path == path || diffFollows(p.path, path)) {
+			at, _ := hs.At(p.line - 1)
+			p.line = min(at, lines-1) + 1
 		}
 	}
 }
@@ -1465,11 +1520,9 @@ func (s *State) goToPlacesPane(p place) {
 // forgetPane drops a closed pane from the history: its ID may be another's
 // next.
 func (s *State) forgetPane(view int) {
-	for _, places := range s.keptPlaces() {
-		for i := range places {
-			if places[i].view == view {
-				places[i].view = 0
-			}
+	for p := range s.keptPlaces() {
+		if p.view == view {
+			p.view = 0
 		}
 	}
 	for _, p := range []*place{&s.navigationWatch.at, &s.navigationWatch.seen} {

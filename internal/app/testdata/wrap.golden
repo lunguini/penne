@@ -1,4 +1,4 @@
- 002                           Search anything…⌃P             Files   Terminal
+ 002                           Search anything… ⌃P            Files   Terminal
   FILES              +  │ w.txt ✕
     w.txt               │  w.txt
                         │   1   func main() {                                  
@@ -9,6 +9,6 @@
                         │
                         │
                         │
- Ln 1, Col 1   Plain Text⌃P go to file   ⌃S save   ⌥D changes   F6 language   …
+ Ln 1, Col 1   Plain Text     ⌃P go to file   Esc: files   ⌃S save   ⌥D changes
 [cursor 32,3]
 [title w.txt — 002]
