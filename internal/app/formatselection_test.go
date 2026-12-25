@@ -143,3 +143,24 @@ func TestReformatSelectionGopls(t *testing.T) {
 	}
 	waitFor(t, d, "word of nothing to do", func(s *State) bool { return s.notice == "Already formatted" })
 }
+
+// A whole document for an answer changes what differs, so the caret stays on
+// its text.
+func TestWholeDocumentFormat(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Formats = true
+	fake.Formatting = func(context.Context, *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) {
+		return []protocol.TextEdit{protoEdit(0, 0, 6, 0, "package main\n\nconst Greeting = \"hello\"\n\nfunc greet(name string) string {\n\treturn Greeting + name\n}\n")}, nil
+	}
+	d := launch(t, languageFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the language server", func(s *State) bool { return f.lspVersion > 0 })
+	view := d.State().currentFile().doc
+	view.SetCursor(buffer.Pos{Line: 3, Col: 7}, false)
+	d.Send(flatte.MenuEvent{ID: mReformat})
+	waitFor(t, d, "the format", func(*State) bool { return f.doc.Line(5) == "\treturn Greeting + name" })
+	if got := view.Cursor(); got != (buffer.Pos{Line: 4, Col: 7}) {
+		t.Fatalf("the caret went to %+v", got)
+	}
+}

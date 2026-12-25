@@ -17,6 +17,7 @@ type Offers struct {
 	TypeDefinition bool
 	Declaration    bool // told from the definition (C, C++, Rust)
 	Highlights     bool
+	Links          bool
 	// RangeFormatting is of the service's own server alone, as formatting is.
 	RangeFormatting bool
 }
@@ -28,6 +29,7 @@ func (o Offers) Or(other Offers) Offers {
 		TypeDefinition:  o.TypeDefinition || other.TypeDefinition,
 		Declaration:     o.Declaration || other.Declaration,
 		Highlights:      o.Highlights || other.Highlights,
+		Links:           o.Links || other.Links,
 	}
 }
 
@@ -37,6 +39,7 @@ func offerCapabilities(cs *protocol.ClientCapabilities) {
 	cs.TextDocument.TypeDefinition = &protocol.TypeDefinitionClientCapabilities{DynamicRegistration: no, LinkSupport: yes}
 	cs.TextDocument.Declaration = &protocol.DeclarationClientCapabilities{DynamicRegistration: no, LinkSupport: yes}
 	cs.TextDocument.RangeFormatting = &protocol.DocumentRangeFormattingClientCapabilities{DynamicRegistration: no}
+	cs.TextDocument.DocumentLink = &protocol.DocumentLinkClientCapabilities{DynamicRegistration: no}
 	cs.TextDocument.DocumentHighlight = &protocol.DocumentHighlightClientCapabilities{DynamicRegistration: no}
 }
 
@@ -47,6 +50,7 @@ func offersOf(cs protocol.ServerCapabilities) Offers {
 		Declaration:     served(cs.DeclarationProvider),
 		RangeFormatting: served(cs.DocumentRangeFormattingProvider),
 		Highlights:      served(cs.DocumentHighlightProvider),
+		Links:           cs.DocumentLinkProvider != nil,
 	}
 }
 
@@ -85,6 +89,29 @@ func (s *Service) Highlights(ctx context.Context, q PositionQuery) ([]Highlight,
 		out := make([]Highlight, len(found))
 		for i, h := range found {
 			out[i] = Highlight{Range: rangeFrom(h.Range), Write: h.Kind == protocol.DocumentHighlightKindWrite}
+		}
+		return out, err
+	})
+}
+
+// Link is a part of a document that leads somewhere: a web address, or a
+// file, whose fragment may name a place in it.
+type Link struct {
+	Range  Range
+	Target string
+}
+
+// Links asks for the links in version of the document at u. One whose target
+// the server would have to be asked for again is left out: no server Penne
+// runs has them.
+func (s *Service) Links(ctx context.Context, u string, version int32) ([]Link, error) {
+	return offered(ctx, s, u, version, func(o Offers) bool { return o.Links }, func(l Link) Range { return l.Range }, func(ctx context.Context, c *client) ([]Link, error) {
+		found, err := callCopied[[]protocol.DocumentLink](ctx, c, protocol.MethodTextDocumentDocumentLink, &protocol.DocumentLinkParams{TextDocument: c.identifier(u)})
+		var out []Link
+		for _, l := range found {
+			if l.Target != nil && *l.Target != "" {
+				out = append(out, Link{Range: rangeFrom(l.Range), Target: string(*l.Target)})
+			}
 		}
 		return out, err
 	})

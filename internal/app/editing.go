@@ -75,6 +75,7 @@ type fileDoc struct {
 	outdated      bool           // stale, as holdStale last saw it
 	diagnostics   diagnostics    // for lspVersion's text
 	tokens        semanticTokens // as the server answered for the visible lines
+	extras        codeExtras     // its links, as the server says (codelinks.go)
 	inlays        inlayHints     // the server's inlay hints for the lines it was asked about (inlay.go)
 	blame         fileBlame      // who last changed each line (blame.go)
 
@@ -708,7 +709,7 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod, fx flatte.Effects[St
 		}
 	}
 	if clicks <= 1 && (mod.Contains(flatte.ModSuper) || mod.Contains(flatte.ModCtrl)) && !mod.Contains(flatte.ModAlt|flatte.ModShift) && x >= s.gutterCols(f.doc.Lines()) {
-		if wordAt(f.doc.Line(p.Line), p.Col) || s.scriptPath(p) {
+		if link, ok := codeLinkAt(f.openFile, p); wordAt(f.doc.Line(p.Line), p.Col) || s.scriptPath(p) || ok && link.leads() {
 			f.doc.SetCursor(p, false)
 			s.goToDefinition(fx)
 			return false

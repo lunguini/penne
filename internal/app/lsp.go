@@ -315,6 +315,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	s.awaitLanguage(fx)
 	s.inlayHintsLater(fx)
 	s.nameMarksLater(fx)
+	s.extrasLater(fx)
 }
 
 // stopGoneFolderServers ends the services of folders no longer in Files
@@ -350,6 +351,7 @@ func (s *State) syncLanguageText(svc *languageService, f *openFile) {
 func forgetLanguage(f *openFile) {
 	f.lspVersion, f.lspDocVersion, f.lspDisk = 0, 0, nil
 	linted := slices.DeleteFunc(f.diagnostics.items, func(d diagnostic) bool { return !strings.HasPrefix(d.origin, lintOrigin("")) })
+	f.extras = codeExtras{}
 	f.diagnostics, f.tokens, f.inlays = diagnostics{items: linted, changes: f.diagnostics.changes + 1}, semanticTokens{}, inlayHints{}
 }
 

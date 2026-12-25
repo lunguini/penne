@@ -71,7 +71,11 @@ func (s *State) reformatLines(svc *languageService, f *openFile, ranges []lineBl
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, replacementsOf(edits, text)...)
+			reps, err := formatEdits(ctx, text, edits)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, reps...)
 		}
 		return out, nil
 	}, func(s *State, reps []editor.Replacement, err error) {
@@ -87,6 +91,37 @@ func (s *State) reformatLines(svc *languageService, f *openFile, ranges []lineBl
 			s.ensureVisible()
 		}
 	})
+}
+
+// formatEdits are a format's edits of text as the editor makes them. A server
+// may answer with the whole document for a few lines of it (Vue's does):
+// that is taken line by line, or carets and marks would lose their places.
+func formatEdits(ctx context.Context, text buffer.Text, edits []lsp.TextEdit) ([]editor.Replacement, error) {
+	if len(edits) != 1 || edits[0].Range.Start.Line == edits[0].Range.End.Line {
+		return replacementsOf(edits, text), ctx.Err()
+	}
+	formatted := applyTextEdits(text, edits)
+	var out []editor.Replacement
+	for _, h := range lineByLine(textHunks(ctx, text, formatted)) {
+		out = append(out, linesReplacement(text, h.A0, h.A1, formatted.LinesRange(nil, h.B0, h.B1)))
+	}
+	return out, ctx.Err()
+}
+
+// lineByLine is hs with those that change as many lines as there were cut
+// into one for each.
+func lineByLine(hs editor.Hunks) editor.Hunks {
+	var out editor.Hunks
+	for _, h := range hs {
+		if h.A1-h.A0 != h.B1-h.B0 {
+			out = append(out, h)
+			continue
+		}
+		for i := range h.A1 - h.A0 {
+			out = append(out, editor.Hunk{A0: h.A0 + i, A1: h.A0 + i + 1, B0: h.B0 + i, B1: h.B0 + i + 1})
+		}
+	}
+	return out
 }
 
 // replacementsOf are a server's edits of text as the editor makes them.
@@ -130,24 +165,14 @@ func formatWithin(ctx context.Context, text, formatted buffer.Text, ranges []lin
 	var out []editor.Replacement
 	was, is := "", ""
 	split := false
-	take := func(h editor.Hunk) {
+	for _, h := range lineByLine(textHunks(ctx, text, formatted)) { // so that a selection may end among them
+		if !in(h.A0, h.A1) {
+			split = split || slices.ContainsFunc(ranges, func(r lineBlock) bool { return h.A0 < r.end && h.A1 > r.from })
+			continue
+		}
 		old, now := text.LinesRange(nil, h.A0, h.A1), formatted.LinesRange(nil, h.B0, h.B1)
 		was, is = was+strings.Join(old, ""), is+strings.Join(now, "")
 		out = append(out, linesReplacement(text, h.A0, h.A1, now))
-	}
-	for _, h := range textHunks(ctx, text, formatted) {
-		switch {
-		case h.A1-h.A0 == h.B1-h.B0: // line by line, so that a selection may end among them
-			for i := range h.A1 - h.A0 {
-				if in(h.A0+i, h.A0+i+1) {
-					take(editor.Hunk{A0: h.A0 + i, A1: h.A0 + i + 1, B0: h.B0 + i, B1: h.B0 + i + 1})
-				}
-			}
-		case in(h.A0, h.A1):
-			take(h)
-		default:
-			split = split || slices.ContainsFunc(ranges, func(r lineBlock) bool { return h.A0 < r.end && h.A1 > r.from })
-		}
 	}
 	if unspaced(was) != unspaced(is) || len(out) == 0 && split {
 		return nil, errWholeOnly

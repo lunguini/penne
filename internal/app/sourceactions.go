@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -44,22 +45,27 @@ func (s *State) reformat(fx flatte.Effects[State]) {
 	version, pane := f.doc.Version(), s.pane
 	query := s.formatQuery(f)
 	service := svc.service
-	flatte.Latest(fx, "edit.format", func(ctx context.Context) ([]lsp.TextEdit, error) {
+	text := f.doc.Text()
+	flatte.Latest(fx, "edit.format", func(ctx context.Context) ([]editor.Replacement, error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
-		return service.Formatting(ctx, query)
-	}, func(s *State, edits []lsp.TextEdit, err error) {
+		edits, err := service.Formatting(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		return formatEdits(ctx, text, edits)
+	}, func(s *State, reps []editor.Replacement, err error) {
 		if err != nil || s.files[f.path] != f || f.doc.Version() != version || s.pane != pane {
 			if err != nil && s.files[f.path] == f {
 				s.notice = "Reformat failed: " + err.Error()
 			}
 			return
 		}
-		if len(edits) == 0 {
+		if len(reps) == 0 {
 			s.notice = "Already formatted"
 			return
 		}
-		s.replaceInFile(f, replacementsOf(edits, f.doc.Text()), fx)
+		s.replaceInFile(f, reps, fx)
 		s.ensureVisible()
 	})
 }

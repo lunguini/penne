@@ -27,6 +27,7 @@ type Features struct {
 	TypeDefinition  func(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error)
 	Highlights      func(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error)
 	RangeFormatting func(ctx context.Context, params *protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error)
+	Links           func(ctx context.Context, params *protocol.DocumentLinkParams) ([]protocol.DocumentLink, error)
 	Declaration     func(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error)
 
 	// DocumentDiagnostics answers textDocument/diagnostic with a document's
@@ -54,6 +55,9 @@ func (f *Features) advertise(caps *protocol.ServerCapabilities) {
 	caps.TypeDefinitionProvider = protocol.Boolean(f.TypeDefinition != nil)
 	caps.DocumentHighlightProvider = protocol.Boolean(f.Highlights != nil)
 	caps.DocumentRangeFormattingProvider = protocol.Boolean(f.RangeFormatting != nil)
+	if f.Links != nil {
+		caps.DocumentLinkProvider = &protocol.DocumentLinkOptions{}
+	}
 	caps.DeclarationProvider = protocol.Boolean(f.Declaration != nil)
 	if f.DocumentDiagnostics != nil || f.WorkspaceDiagnostics != nil {
 		caps.DiagnosticProvider = &protocol.DiagnosticOptions{InterFileDependencies: true, WorkspaceDiagnostics: f.WorkspaceDiagnostics != nil}
@@ -208,6 +212,14 @@ func (h *handler) RangeFormatting(ctx context.Context, params *protocol.Document
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.RangeFormatting(ctx, params)
+}
+
+func (h *handler) DocumentLink(ctx context.Context, params *protocol.DocumentLinkParams) ([]protocol.DocumentLink, error) {
+	h.s.record(protocol.MethodTextDocumentDocumentLink, mustMarshal(params))
+	if h.s.Links == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Links(ctx, params)
 }
 
 // Publish publishes diagnostics for document u to every session's client,

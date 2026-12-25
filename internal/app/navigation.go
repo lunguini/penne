@@ -148,8 +148,16 @@ type placeRequest struct {
 }
 
 // Go to Definition asks the current language server, or uses the project
-// symbol index if no server is configured or available.
+// symbol index if no server is configured or available. On a link it goes
+// where that leads.
 func (s *State) goToDefinition(fx flatte.Effects[State]) {
+	if f := s.currentFile(); f.ready() {
+		if link, ok := codeLinkAt(f.openFile, f.doc.Cursor()); ok && link.leads() {
+			s.closeNavigation()
+			s.openCodeLink(link.target, fx)
+			return
+		}
+	}
 	s.goToPlaces(placeRequest{name: placeDefinition, action: "Go to Definition", unsupported: lsp.ErrDefinitionUnsupported, fallback: true,
 		script: s.scriptAtCaret(), certain: (*scriptAsk).certain, own: (*scriptAsk).definition, mend: (*scriptAsk).mend,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {

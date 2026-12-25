@@ -193,8 +193,8 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 	changes, compare := item(mShowChanges), item(mCompareWith)
 	compare.Keys = nil // its chord is the Files tree's
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
-	var links []flatte.MenuItem // a live Markdown link under the pointer
-	if v.live() {
+	var links []flatte.MenuItem // a link under the pointer
+	if v.file.ready() && !isPage(v.file.path) {
 		// The menu is built before the press reaches Handle: the link is
 		// the one under the press, in the active pane (the caret's
 		// otherwise, as a choice moves the caret there).
@@ -202,7 +202,11 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		if press.Target != "" && v.index == s.pane {
 			at = s.posAt(s.codeCell(press, press.TargetRect))
 		}
-		links = s.linkItems(v, at)
+		if v.live() {
+			links = s.linkItems(v, at)
+		} else {
+			links = s.codeLinkItems(v.file.openFile, at)
+		}
 	}
 	if key, ok := diffOf(v.file.path); ok {
 		changes.Label = "Show File"
@@ -646,6 +650,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		}
 	case actNeedleComment, actNeedleDismiss:
 		s.needleAction(act, arg, fx)
+	case actOpenLink:
+		s.openCodeLink(arg, fx)
 	case actFollowLink:
 		s.followLink(arg, fx)
 	case actProblemOpen, actProblemFixes, actProblemFix, actProblemCopy:
