@@ -248,14 +248,13 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	total := layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary},
 		Text: fmt.Sprintf("%d change%s in %d file%s", n, plural(n), len(p.files), plural(len(p.files)))}
 	header := []layout.Node{
-		layout.Label{Runs: []layout.Run{
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: []layout.Run{
 			{Text: "Rename", Style: layout.TextStyle{Role: layout.TextStrong}},
 			{Text: " "},
 			{Text: p.oldName, Style: layout.TextStyle{Role: layout.TextCode}},
 			{Text: " → ", Style: layout.TextStyle{Role: layout.TextSubtle}},
 			{Text: p.newName, Style: layout.TextStyle{Role: layout.TextCode}},
 		}, Truncate: true},
-		layout.NewSpacer(),
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: "Apply", Default: true},
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true},
 	}
