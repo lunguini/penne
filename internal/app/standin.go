@@ -122,7 +122,8 @@ func inGoPackage(p, dir, from string) bool {
 	return from == "" && in == dir || from != "" && strings.HasSuffix("/"+from, "/"+in)
 }
 
-// lineOf is line i of the file at disk: of the open text, else the disk's.
+// lineOf is line i of the file at disk: of the open text, else the disk's;
+// "Could not read <name>" for one that cannot be read.
 func lineOf(disk string, i int, open map[string]buffer.Text) string {
 	if text, ok := open[disk]; ok {
 		if i < text.Lines() {
@@ -130,7 +131,10 @@ func lineOf(disk string, i int, open map[string]buffer.Text) string {
 		}
 		return ""
 	}
-	b, _ := os.ReadFile(disk)
+	b, err := os.ReadFile(disk)
+	if err != nil {
+		return "Could not read " + filepath.Base(disk)
+	}
 	for line := range strings.Lines(string(b)) {
 		if i == 0 {
 			return strings.TrimRight(line, "\r\n")
