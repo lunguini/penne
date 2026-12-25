@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,7 +104,7 @@ func TestIndentFolds(t *testing.T) {
 		tab          int
 		want         string
 	}{
-		"nested, closers visible": {"go", "a {\n  b {\n    c\n  }\n}\n", 4, "0-3 1-2"},
+		"nested, closers visible": {"", "a {\n  b {\n    c\n  }\n}\n", 4, "0-3 1-2"},
 		"tabs beside spaces":      {"", "a\n\tb\n    c\n", 4, "0-2"},
 		"at a narrow tab":         {"", "a\n\tb\n    c\n", 2, "0-2 1-2"},
 		"blank lines at the end":  {"", "a\n  b\n\n\nc\n", 4, "0-3"},
@@ -113,7 +114,9 @@ func TestIndentFolds(t *testing.T) {
 		"comments at the margin":  {"python", "a:\n  b\n# one\n  c\n# two\nd\n", 4, "0-3"},
 		"a comment that belongs":  {"python", "a:\n  b\n  # one\nd\n", 4, "0-2"},
 		"a comment starts none":   {"python", "# a\n  b\nc\n", 4, ""},
-		"a block comment":         {"go", "a {\n  b\n/* one\ntwo */\n  c\n}\n", 4, "0-4 2-3"},
+		"closers with a query":    {"go", "a {\n  b {\n    c\n  } else {\n    d\n  }\n}\n", 4, "0-6 1-2 3-5"},
+		"a block comment":         {"go", "a {\n  b\n/* one\ntwo */\n  c\n}\n", 4, "0-5 2-3"},
+		"one never closed":        {"go", "a {\n  /* one\n  b\n}\n/* two\ntwo */\nc\n", 4, "0-3 4-5"},
 		"runs and regions":        {"go", "// a\n// b\nx\n// #region One\ny\n// #endregion\n", 4, "0-1 3-5"},
 		"prose that says region":  {"", "region\na\nendregion\n", 4, ""},
 		"nothing":                 {"", "", 4, ""},
@@ -139,7 +142,7 @@ func TestFoldsWithoutATree(t *testing.T) {
 	wantFolds(t, Inspect("", "a\n  b\n", 4).Folds, [2]int{0, 1})
 	big := "package x\n\nfunc f() {\n\ta()\n}\n" + strings.Repeat("// "+strings.Repeat("x", 1000)+"\n", MaxBytes/1000)
 	got := Inspect("go", big, 4)
-	wantFolds(t, got.Folds, [2]int{2, 3})
+	wantFolds(t, got.Folds, [2]int{2, 4})
 	if len(got.Symbols) != 0 {
 		t.Error("a file past the limit was parsed")
 	}
@@ -180,4 +183,69 @@ func TestFoldsOfABranch(t *testing.T) {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, tt.drawn)
 		}
 	}
+}
+
+// TestFoldsOfHalfTypedCode opens a bracket, a quote or a comment in the
+// middle of a file: every other function keeps its arrows and what they
+// hide, and none comes.
+func TestFoldsOfHalfTypedCode(t *testing.T) {
+	t.Parallel()
+	script := []string{"if (x) {", "y(", "const s = \"abc", "a[", "for (;;) {", "const s = `abc", "foo(() => {", "/* note", "}", "const x = {"}
+	for lang, tt := range map[string]struct {
+		before string // the line typed before
+		typed  []string
+	}{
+		"go":         {"\tswitch a {", []string{"if x {", "y(", "s := \"abc", "a[", "for {", "s := `abc", "foo(func() {", "/* note", "}", "x := T{"}},
+		"typescript": {"  try {", script},
+		"python":     {"    for x in a:", []string{"if x:", "y(", "s = \"abc", "a[", "x = {", "for x in", "def f(", "else:", "class A(", "x = ("}},
+		"vue":        {"  if (id > 6) {", script},
+	} {
+		lines := strings.Split(longSource(lang, 300), "\n")
+		var at []int
+		for i, l := range lines {
+			if l == tt.before {
+				at = append(at, i)
+			}
+		}
+		place := at[len(at)/2]
+		top, end := place, place
+		for ; lines[top] != ""; top-- {
+		}
+		for ; lines[end] != ""; end++ {
+		}
+		good := foldEnds(Inspect(lang, strings.Join(lines, "\n"), 4).Folds)
+		indent := tt.before[:len(tt.before)-len(strings.TrimLeft(tt.before, " \t"))]
+		for _, typed := range tt.typed {
+			text := slices.Insert(slices.Clone(lines), place, indent+typed)
+			got := foldEnds(Inspect(lang, strings.Join(text, "\n"), 4).Folds)
+			for i := range lines {
+				if i >= top && i < end && lang != "vue" || lang == "vue" && (i == 0 || i >= top && i < end) {
+					continue // the function typed in
+				}
+				now, want := i, good[i]
+				if i >= place {
+					now++
+				}
+				if want > place {
+					want++
+				}
+				if got[now] != want {
+					t.Errorf("%s, %q typed on line %d: line %d (%s) folds to %d, want %d", lang, typed, place+1, now+1, lines[i], got[now]+1, want+1)
+				}
+			}
+		}
+	}
+
+	// What is typed folds by its indentation.
+	wantFolds(t, Inspect("go", "package a\n\nfunc a() {\n\tif x {\n\t\ty(\n", 4).Folds, [2]int{2, 4}, [2]int{3, 4})
+	wantFolds(t, Inspect("python", "def a(x):\n    if x:\n        y(\n", 4).Folds, [2]int{0, 2}, [2]int{1, 2})
+}
+
+// foldEnds is the last line each range hides, by its first.
+func foldEnds(folds []Fold) map[int]int {
+	ends := map[int]int{}
+	for _, f := range folds {
+		ends[f.Start] = f.End
+	}
+	return ends
 }

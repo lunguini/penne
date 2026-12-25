@@ -39,20 +39,27 @@ func Inspect(lang, source string, tab int) Structure {
 // captures (syntax.FoldQuery), or without one what the indentation shows.
 // Everywhere a run of imports folds, one of line comments, a block comment,
 // and what is between a region's markers. A start line keeps its widest
-// range, so a chevron folds the construct that begins there.
-func foldables(tree *gotreesitter.Tree, entry *grammars.LangEntry, source []byte, tab int) []Fold {
+// range, so a chevron folds the construct that begins there. In a tree with
+// errors the indentation helps the query out, but not for inner, an
+// expression in a template.
+func foldables(tree *gotreesitter.Tree, entry *grammars.LangEntry, source []byte, tab int, inner bool) []Fold {
 	root, lang := tree.RootNode(), entry.Language()
 	if root == nil {
 		return indentFolds(entry.Name, source, tab)
 	}
-	t := newFoldText(source, tab)
+	t, offside := newFoldText(entry.Name, source, tab), syntax.Offside(entry.Name)
+	t.broken = root.HasErrorOrMissing()
 	folds := t.asides(root, lang)
-	if q := foldQuery(entry); q != nil && !root.IsError() {
-		folds = append(folds, t.captured(q, root, lang, syntax.Offside(entry.Name))...)
-	} else {
-		folds = append(folds, t.indented(syntax.Offside(entry.Name))...)
+	q := foldQuery(entry)
+	if q == nil {
+		return settled(append(folds, t.indented(offside)...))
 	}
-	return settled(t.branches(folds))
+	found := t.branches(t.captured(q, root, lang, offside))
+	if t.broken && !inner {
+		folds = append(folds, t.scanned(entry.Name)...)
+		found = t.mended(found, offside)
+	}
+	return settled(append(folds, found...))
 }
 
 // foldQueries are those compiled so far, by language: nil for a language
@@ -132,11 +139,15 @@ func (t *foldText) asides(root *gotreesitter.Node, lang *gotreesitter.Language) 
 			if !strings.Contains(kind, "comment") {
 				end = start // C#'s #endregion counts the blank lines after it in
 			}
+			text := n.Text(t.source)
+			if t.runsOn(start, end, text) {
+				t.broken = true
+				return
+			}
 			own := int(n.StartPoint().Column) == firstNonSpace(t.source, t.starts, start)
 			if own {
 				t.comment(start, end)
 			}
-			text := n.Text(t.source)
 			if regionMarker.MatchString(text) {
 				marks, markText = append(marks, Fold{Start: start, End: end}), append(markText, text)
 				return
@@ -146,6 +157,11 @@ func (t *foldText) asides(root *gotreesitter.Node, lang *gotreesitter.Language) 
 				comments = append(comments, Fold{Start: start, End: end}) // a line comment on its own line
 			}
 			return
+		}
+		if t.broken && strings.Contains(kind, "string") && !n.HasErrorOrMissing() {
+			if start, end := rows(n); end > start {
+				t.quote(start, end)
+			}
 		}
 		imports := -1 // where the run of imports the children are in starts
 		last := 0

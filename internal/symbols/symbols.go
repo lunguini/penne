@@ -151,8 +151,7 @@ const (
 // inspect is Extract and Inspect: one parse, its definitions, and with
 // folds, the ranges a fold can hide.
 func inspect(lang, source string, mode inspectMode, tab int) Structure {
-	folds := mode != inspectSymbols
-	st, read := inspectTree(lang, source, folds, tab)
+	st, read := inspectTree(lang, source, mode, tab)
 	if !read && mode == inspectFolds {
 		st.Folds = indentFolds(lang, []byte(source), tab)
 	}
@@ -161,7 +160,8 @@ func inspect(lang, source string, mode inspectMode, tab int) Structure {
 
 // inspectTree is inspect by lang's grammar, and whether it could read
 // source: plain text has none, and a parse may be given up.
-func inspectTree(lang, source string, folds bool, tab int) (st Structure, read bool) {
+func inspectTree(lang, source string, mode inspectMode, tab int) (st Structure, read bool) {
+	folds := mode != inspectSymbols
 	if len(source) > MaxBytes {
 		return Structure{}, false
 	}
@@ -197,7 +197,7 @@ func inspectTree(lang, source string, folds bool, tab int) (st Structure, read b
 		}
 	}
 	if folds {
-		st.Folds = foldables(tree, entry, []byte(source), tab)
+		st.Folds = foldables(tree, entry, []byte(source), tab, mode == inspectInner)
 	}
 	return st, true
 }
