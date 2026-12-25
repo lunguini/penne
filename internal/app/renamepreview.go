@@ -15,7 +15,9 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -25,6 +27,9 @@ const (
 	idRenamePreviewCancel = "rename.preview.cancel"
 	idRenamePreviewVue    = "rename.preview.vue"
 	renamePreviewRows     = 10
+	renameColumns         = 90 // the panel's width, at most
+	renamePoints          = 680
+	renameLead            = 32 // how much of a line is shown before its change
 	renameFileRowPrefix   = "rename.preview.file:"
 	renameFileCheckPrefix = "rename.preview.file.check:"
 	renameOccRowPrefix    = "rename.preview.occ:"
@@ -225,9 +230,13 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	if p == nil || !p.open || len(p.rows) == 0 {
 		return nil
 	}
-	anchor, over := "", false
+	anchor, over, room := "", false, frameW-8
 	if p.pane >= 0 && p.pane < len(s.panes) {
-		anchor, over = s.paneView(p.pane).id(idEditorBody), true
+		v := s.paneView(p.pane)
+		anchor, over = v.id(idEditorBody), true
+		if v.body.W > 0 {
+			room = min(room, v.body.W-2) // within the code view
+		}
 	}
 	end := min(p.top+renamePreviewRows, len(p.rows))
 	rows := make([]kit.ListRow, 0, end-p.top)
@@ -255,7 +264,7 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 		notes = append(notes, kit.ListRow{ID: idRenamePreviewVue, Title: strconv.Itoa(p.unseen) + " .vue " + pluralWord(p.unseen, "file keeps", "files keep") + " the old name",
 			Meta: applyKeys(s.inWindow()), Tooltip: "Find them  " + applyKeys(s.inWindow()), Active: true, Plain: true}.Layout())
 	}
-	width := panelWidth(frameW, true, 48, 360) // a bound in points, which a terminal does not have
+	width := panelWidth(room+8, true, renameColumns, renamePoints) // a bound in points, which a terminal does not have
 	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header, Children: notes,
 		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer}.Layout()
 	return []layout.Node{panel}
@@ -279,21 +288,19 @@ func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
 	}
 	occurrence := file.occurrences[row.occurrence]
 	toggle := p.checkNode(index)
-	trimmed := strings.TrimLeft(occurrence.oldLine, " \t")
-	indent := len(occurrence.oldLine) - len(trimmed)
-	start := min(max(occurrence.from.Col-indent, 0), len(trimmed))
-	end := min(max(occurrence.to.Col-indent, start), len(trimmed))
+	hit := search.Hit{Text: occurrence.oldLine, Match: editor.Match{From: occurrence.from, To: occurrence.to}}
+	shown, start, end := hit.Preview(renameLead) // what changes in view, however long the line
 	runs := []layout.Run{{Text: "L" + strconv.Itoa(occurrence.line+1) + "  ", Style: layout.TextStyle{Role: layout.TextMeta}}}
-	if prefix := trimmed[:start]; prefix != "" {
+	if prefix := shown[:start]; prefix != "" {
 		runs = append(runs, layout.Run{Text: prefix})
 	}
-	if old := trimmed[start:end]; old != "" {
+	if old := shown[start:end]; old != "" {
 		runs = append(runs, layout.Run{Text: old, Style: layout.TextStyle{Color: layout.ColorDanger, Strikethrough: true}})
 	}
 	if replacement := occurrence.edit.NewText; replacement != "" {
 		runs = append(runs, layout.Run{Text: replacement, Style: layout.TextStyle{Color: layout.ColorSuccess}})
 	}
-	if suffix := trimmed[end:]; suffix != "" {
+	if suffix := shown[end:]; suffix != "" {
 		runs = append(runs, layout.Run{Text: suffix})
 	}
 	return kit.ListRow{ID: renameOccurrenceRowID(row.file, row.occurrence), Leading: []layout.Node{toggle}, Runs: runs, Code: true,

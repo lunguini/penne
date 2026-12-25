@@ -32,6 +32,8 @@ type moduleRead struct {
 	tagged  bool // tags are read
 	events  symbols.Events
 	evented bool // events are
+
+	members map[buffer.Pos]bool // what its functions give back (GivenBack; nil: not read)
 }
 
 func (r *Resolver) module(file string) *moduleRead {

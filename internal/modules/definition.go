@@ -134,6 +134,37 @@ func (r *Resolver) Declared(p Place) (Place, bool) {
 	return Place{File: p.File, At: at}, true
 }
 
+// Shorthand reports p on an object's property that takes its name from a
+// variable: { login }.
+func (r *Resolver) Shorthand(p Place) bool {
+	m := r.module(p.File)
+	if !m.ok {
+		return false
+	}
+	_, ok := symbols.Shorthand(m.lang, m.text, p.At)
+	return ok
+}
+
+// GivenBack reports p on a name that a function is there to give back (a
+// store's state, a composable's names: symbols.Symbol.Member), where it is
+// declared or in the object returned.
+func (r *Resolver) GivenBack(p Place) bool {
+	m := r.module(p.File)
+	if !m.ok {
+		return false
+	}
+	if m.members == nil {
+		m.members = map[buffer.Pos]bool{}
+		for _, s := range symbols.Extract(m.lang, m.text) {
+			if s.Member {
+				m.members[buffer.Pos{Line: s.Line, Col: s.Col}] = true
+			}
+		}
+	}
+	at, ok := symbols.Shorthand(m.lang, m.text, p.At)
+	return m.members[p.At] || ok && m.members[at]
+}
+
 // wordAt is the word around col of line, "$" a letter of it.
 func wordAt(line string, col int) (start, end int) {
 	word := func(b byte) bool { return b >= 0x80 || b == '$' || buffer.WordRune(rune(b)) }
@@ -182,7 +213,7 @@ func (m *moduleRead) allTags() []syntax.Tag {
 // componentPlace is where the component tag names in file is: one the file
 // imports, or one the project has everywhere (GlobalComponents).
 func (r *Resolver) componentPlace(file, tag string) (Place, bool) {
-	names := []string{tag, camel(tag, false), camel(tag, true)}
+	names := []string{tag, Camel(tag, false), Camel(tag, true)}
 	m := r.module(file)
 	for _, name := range names {
 		if i, ok := m.Import(name); ok {
@@ -206,8 +237,8 @@ func (r *Resolver) componentFile(file, tag string) (string, bool) {
 	return p.File, ok && component(p.File)
 }
 
-// camel is a tag's name in a script: my-card is myCard, or MyCard (upper).
-func camel(tag string, upper bool) string {
+// Camel is a tag's name in a script: my-card is myCard, or MyCard (upper).
+func Camel(tag string, upper bool) string {
 	var b strings.Builder
 	for i, part := range strings.Split(tag, "-") {
 		if part != "" && (i > 0 || upper) {
@@ -285,31 +316,41 @@ func (r *Resolver) declaredEvent(file, name string) (Place, bool) {
 	return Place{}, false
 }
 
-// EventUsages are the places of the component's event at pos in file: where
-// it is declared, and where it is sent and the templates of files listen to
-// it. ok is false where pos is at no component's event.
-func (r *Resolver) EventUsages(file string, pos buffer.Pos, files []string) (declared, used []Place, ok bool) {
+// EventPlaces are where a component's event is written: declared, and used:
+// sent, or listened to in a template. Unsure are listeners to an event of
+// that name on a component whose file is not known. Name is the event in one
+// spelling (symbols.SameEvent).
+type EventPlaces struct {
+	Name                   string
+	Declared, Used, Unsure []Place
+}
+
+// EventUsages are the places of the component's event at pos in file, its
+// listeners those in the templates of files. ok is false where pos is at no
+// component's event.
+func (r *Resolver) EventUsages(file string, pos buffer.Pos, files []string) (out EventPlaces, ok bool) {
 	child, name, ok := r.event(file, pos)
 	if !ok {
-		return nil, nil, false
+		return EventPlaces{}, false
 	}
+	out.Name = name
 	e := r.events(child)
 	for _, n := range e.Declared {
 		if symbols.SameEvent(n.Name) == name {
-			declared = append(declared, Place{File: child, At: n.At})
+			out.Declared = append(out.Declared, Place{File: child, At: n.At})
 		}
 	}
 	for _, n := range e.Sent {
 		if symbols.SameEvent(n.Name) == name {
-			used = append(used, Place{File: child, At: n.At})
+			out.Used = append(out.Used, Place{File: child, At: n.At})
 		}
 	}
-	if len(declared)+len(used) == 0 {
-		return nil, nil, false // a DOM event the component passes on
+	if len(out.Declared)+len(out.Used) == 0 {
+		return EventPlaces{}, false // a DOM event the component passes on
 	}
 	for _, f := range files {
 		if r.Stop != nil && r.Stop() {
-			return nil, nil, false
+			return EventPlaces{}, false
 		}
 		text, ok := r.text(f)
 		if low := strings.ToLower(text); !ok || !strings.Contains(low, "@"+name) && !strings.Contains(low, "@"+strings.ReplaceAll(name, "-", "")) &&
@@ -321,14 +362,16 @@ func (r *Resolver) EventUsages(file string, pos buffer.Pos, files []string) (dec
 				if n, ok := symbols.EventName(a.Name); !ok || n != name {
 					continue
 				}
-				if to, ok := r.componentFile(f, t.Name); ok && to == child {
-					skip := strings.IndexAny(a.Name, "@:") + 1
-					used = append(used, Place{File: f, At: buffer.Pos{Line: a.At.Line, Col: a.At.Col + skip}})
+				at := Place{File: f, At: buffer.Pos{Line: a.At.Line, Col: a.At.Col + strings.IndexAny(a.Name, "@:") + 1}}
+				if to, ok := r.componentPlace(f, t.Name); ok && to.File == child {
+					out.Used = append(out.Used, at)
+				} else if !ok && (t.Name == "component" || t.Name != strings.ToLower(t.Name) || strings.Contains(t.Name, "-")) {
+					out.Unsure = append(out.Unsure, at)
 				}
 			}
 		}
 	}
-	return declared, used, true
+	return out, true
 }
 
 // compiled ends a package's file that only declares its types.

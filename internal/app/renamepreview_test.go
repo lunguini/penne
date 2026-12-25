@@ -134,24 +134,15 @@ func TestRenamePreviewFitsInsideEditorPane(t *testing.T) {
 	t.Parallel()
 	d, _ := renamePreviewFixture(t, true, "")
 	s := d.State()
-	ctx := flatte.RenderContext{Width: 120, Height: 40, Graphical: true}
-	root := View(s, ctx).Root
-	scene := layout.LayoutScene(root, 120*windowMetrics.Column, 40*windowMetrics.Line, windowMetrics)
 	bodyID := s.paneView(s.renamePreview.pane).id(idEditorBody)
-	body, ok := scene.Rects[bodyID]
-	if !ok {
-		t.Fatalf("editor body %q is not in the layout", bodyID)
-	}
-	panel, ok := scene.Rects[idRenamePreview]
-	if !ok {
-		t.Fatal("rename preview is not in the layout")
-	}
-	left, right := panel.X-body.X, body.X+body.W-panel.X-panel.W
-	if left < 2*windowMetrics.Column || right < 2*windowMetrics.Column {
-		t.Fatalf("rename preview has pane margins %.1fpt and %.1fpt: pane=%+v preview=%+v", left, right, body, panel)
-	}
-	if panel.W > 420 {
-		t.Fatalf("rename preview width %.1fpt exceeds its 420pt cap", panel.W)
+	for _, width := range []int{200, 120, 80} {
+		d.Resize(width, 40)
+		d.Settle()
+		rects := frameLayout(d).Rects
+		body, panel := rects[bodyID], rects[idRenamePreview]
+		if panel.W == 0 || panel.X <= body.X || panel.X+panel.W >= body.X+body.W || panel.W > renameColumns {
+			t.Errorf("at %d columns the preview %+v is not inside the code view %+v", width, panel, body)
+		}
 	}
 }
 

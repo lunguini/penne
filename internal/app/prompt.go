@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/modules"
 	"github.com/lunguini/penne/internal/restore"
 )
 
@@ -51,6 +53,12 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 		return
 	}
 	word, at, ok := wordUnderCaret(f.doc)
+	if f.lang == langVue {
+		line, caret := f.doc.Line(f.doc.Cursor().Line), f.doc.Cursor()
+		if from, to, is := hyphened(line, caret.Col); is { // an event's: change-lang
+			word, at, ok = line[from:to], buffer.Pos{Line: caret.Line, Col: from}, true
+		}
+	}
 	if !ok {
 		s.notice = "Place the caret on a name"
 		return
@@ -131,11 +139,12 @@ func (s *State) promptAccept(fx flatte.Effects[State]) {
 // fix's are.
 func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	name := strings.TrimSpace(p.query.Value)
-	if !isName(name) {
+	f := s.files[p.path]
+	hyphens := f != nil && f.lang == langVue && strings.Contains(name, "-") // an event may have them, nothing else
+	if !isName(name) && (!hyphens || !isName(modules.Camel(name, false))) {
 		s.notice = "Not a name: " + strconv.Quote(name)
 		return
 	}
-	f := s.files[p.path]
 	svc := s.servingService(f)
 	if f == nil || !f.ready() || svc == nil {
 		s.notice = s.needsServer("Rename")
@@ -147,25 +156,10 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	root, pane := s.root, s.pane
 	query := lsp.RenameQuery{PositionQuery: lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), p.name)}, NewName: name}
 	service := svc.service
-	var script *scriptAsk // to look for the name in .vue files the server does not know
-	line := f.doc.Line(p.name.Line)
-	start, end, _ := wordRange(line, p.name.Col)
-	word := line[start:end]
-	if s.blindToVue(f) {
-		script = s.scriptAsk(f, p.name)
-	}
-	type renamed struct {
-		lsp.WorkspaceEdit
-		unseen int
-	}
-	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (out renamed, err error) {
-		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
-		defer cancel()
-		if out.WorkspaceEdit, err = service.Rename(ctx, query); err == nil && script != nil {
-			out.unseen = script.naming(ctx, word)
-			err = ctx.Err()
-		}
-		return out, err
+	script := s.scriptAsk(f, p.name)
+	word, blind := p.old, s.blindToVue(f)
+	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (renamed, error) {
+		return renameEverywhere(ctx, service, query, script, word, blind)
 	}, func(s *State, out renamed, err error) {
 		edit := out.WorkspaceEdit
 		if s.root != root || s.pane != pane || s.files[p.path] != f || f.doc.Version() != version {
@@ -179,21 +173,56 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 			s.notice = "Nothing to rename"
 			return
 		}
-		old := p.old
-		if old == "" {
-			old = word
-		}
 		if out.unseen > 0 || s.previewRename(edit, p.path) { // a file left with the old name is said, whatever the setting
-			s.prepareRenamePreview(edit, base, old, name, out.unseen, fx)
+			s.prepareRenamePreview(edit, base, word, name, out.unseen, fx)
 			return
 		}
-		base.label = "Rename " + old + " → " + name
+		base.label = "Rename " + word + " → " + name
 		s.applyWorkspaceEdit(edit, base, fx, func(s *State, applied bool, reason string) {
-			if !applied {
+			switch {
+			case !applied:
 				s.notice = "Rename was not applied: " + reason
+			case out.kept > 0:
+				s.notice = strconv.Itoa(out.kept) + " " + pluralWord(out.kept, "place keeps ", "places keep ") + word + " beside the new name"
 			}
 		})
 	})
+}
+
+// renamed is a rename's edit and what it leaves: the .vue files that go on
+// with the old name, and the places that say it beside the new one.
+type renamed struct {
+	lsp.WorkspaceEdit
+	unseen, kept int
+}
+
+// renameEverywhere asks for the rename of word: a component's event in the
+// files themselves, any other name of the server, with what goes along with
+// it in a script. blind: the server says nothing of .vue files.
+func renameEverywhere(ctx context.Context, service *lsp.Service, query lsp.RenameQuery, script *scriptAsk, word string, blind bool) (out renamed, err error) {
+	if script != nil {
+		edit, unsure, ok, err := script.under(ctx).eventEdit(query.NewName)
+		if ok || err != nil {
+			return renamed{WorkspaceEdit: edit, unseen: unsure}, err
+		}
+	}
+	if !isName(query.NewName) {
+		return out, errors.New("only an event's name has hyphens")
+	}
+	asking, cancel := context.WithTimeout(ctx, quickFixTimeout)
+	defer cancel()
+	if out.WorkspaceEdit, err = service.Rename(asking, query); err != nil || script == nil {
+		return out, err
+	}
+	widening, cancel := context.WithTimeout(ctx, widenTimeout)
+	defer cancel()
+	if out.WorkspaceEdit, out.kept, err = script.widen(widening, service, out.WorkspaceEdit, query.NewName); err != nil {
+		return out, err
+	}
+	if blind {
+		out.unseen = script.naming(ctx, word)
+	}
+	return out, ctx.Err()
 }
 
 // isName reports whether s can name a symbol: word characters, not
@@ -227,8 +256,7 @@ func (s *State) promptHint() string {
 	if f == nil || !f.ready() || s.prompt.name.Line >= f.doc.Lines() {
 		return ""
 	}
-	line := f.doc.Line(s.prompt.name.Line)
-	return "Renames " + line[s.prompt.name.Col:wordEnd(line, s.prompt.name.Col)] + " everywhere it is used"
+	return "Renames " + s.prompt.old + " everywhere it is used"
 }
 
 // promptPanel is the prompt: its field, and the hint under it.

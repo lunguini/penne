@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -303,5 +304,62 @@ func TestStoresStateIsInTheOutlineAndSearch(t *testing.T) {
 	d.State().quick.query.InsertText("total")
 	if r := d.State().snapshotQuickRank(); len(r.entries) != 2 || r.entries[0].symbol.Name != "total" || r.entries[1].kind != quickEntryText {
 		t.Fatalf("#total finds %+v", r.entries)
+	}
+}
+
+// A component's event is renamed where Find Usages finds it: where it is
+// declared, sent and listened to, each as it was spelled; on a component
+// that is not known, it is said to stay.
+func TestRenameOfAnEvent(t *testing.T) {
+	t.Parallel()
+	files := maps.Clone(vueShop)
+	files["node_modules/vue/package.json"], files["node_modules/@vue/language-server/package.json"] = `{"version":"3.5.0"}`, `{"version":"3.4.4"}`
+	files["src/ItemCard.vue"] = "<script setup lang=\"ts\">\nconst emit = defineEmits<{ changeLang: [id: number]; 'update:open': [] }>()\nemit('changeLang', 1)\nemit('change-lang', 2)\n</script>\n"
+	files["src/App.vue"] = strings.ReplaceAll(files["src/App.vue"], "@pick=", "v-on:changeLang.once=\"x\" @update:open=\"y\" @change-lang=")
+	files["src/Far.vue"] = "<template>\n  <LostCard @change-lang=\"x\" />\n  <p @change-lang=\"y\" />\n</template>\n"
+	for _, c := range []struct{ path, mark, old string }{
+		{"src/ItemCard.vue", "{ change|Lang:", "changeLang"},
+		{"src/ItemCard.vue", "'change-|lang'", "change-lang"},
+		{"src/App.vue", "@cha|nge-lang", "change-lang"},
+	} {
+		t.Run(c.mark, func(t *testing.T) {
+			t.Parallel()
+			root := restoreRoot(t, files)
+			ts := lsptest.New()
+			ts.Renames = true
+			d := launch(t, root, withVueServers(lsptest.New(), ts, "node", serverTS))
+			s := d.State()
+			openAll(t, d, c.path)
+			waitServed(t, d)
+			markCaret(t, d, c.mark)
+			d.Send(shift(flatte.KeyF6))
+			d.Settle()
+			if s.prompt.query.Value != c.old {
+				t.Fatalf("asks for a new name of %q", s.prompt.query.Value)
+			}
+			typeText(d, "pickOne")
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil || s.notice != "" })
+			if s.renamePreview == nil {
+				t.Fatalf("no preview: %q", s.notice)
+			}
+			if frame := frameText(d.Frame()); !strings.Contains(frame, "1 .vue file keeps the old name") {
+				t.Errorf("the file that keeps it is not said:\n%s", frame)
+			}
+			d.Send(key(flatte.KeyEnter))
+			waitFor(t, d, "the rename", func(s *State) bool { return s.renamePreview == nil && s.shared().changing() == "" })
+			for path, want := range map[string][]string{
+				"src/ItemCard.vue": {"{ pickOne: [id: number]; 'update:open'", "emit('pickOne', 1)", "emit('pick-one', 2)"},
+				"src/App.vue":      {"v-on:pickOne.once=", "@pick-one=", "@update:open="},
+				"src/Far.vue":      {"<LostCard @change-lang=", "<p @change-lang="},
+			} {
+				text := readFile(t, root, path)
+				for _, w := range want {
+					if !strings.Contains(text, w) {
+						t.Errorf("%s has no %q:\n%s", path, w, text)
+					}
+				}
+			}
+		})
 	}
 }

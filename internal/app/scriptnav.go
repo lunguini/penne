@@ -128,7 +128,7 @@ func (a *scriptAsk) one(p modules.Place, ok bool) (navigationResult, bool) {
 }
 
 // eventWord is a name, or an event's in its quotes: "update:open".
-var eventWord = regexp.MustCompile(`^[\w$:-]*`)
+var eventWord = regexp.MustCompile(`^[\w$-]*(?::[\w$-]+)*`)
 
 // gone is the module that the caret's path or name is from, when no file is
 // found for it.
@@ -136,17 +136,22 @@ func (a *scriptAsk) gone() string { return a.r.Unresolved(a.file, a.at) }
 
 // events are the usages of the component's event at the caret.
 func (a *scriptAsk) events() (navigationResult, bool) {
+	places, ok := a.eventPlaces()
+	if !ok {
+		return navigationResult{}, false
+	}
+	declared, used := a.targets(places.Declared), a.targets(places.Used)
+	return navigationResult{targets: sortNavigationTargets(slices.Concat(declared, used)), total: len(declared) + len(used), declared: declared}, true
+}
+
+// eventPlaces are where the component's event at the caret is written.
+func (a *scriptAsk) eventPlaces() (modules.EventPlaces, bool) {
 	files := make([]string, len(a.vue))
 	for i, f := range a.vue {
 		files[i] = f.Path
 	}
 	slices.Sort(files)
-	declared, used, ok := a.r.EventUsages(a.file, a.at, files)
-	if !ok {
-		return navigationResult{}, false
-	}
-	all := append(a.targets(declared), a.targets(used)...)
-	return navigationResult{targets: sortNavigationTargets(all), total: len(declared) + len(used), declared: a.targets(declared)}, true
+	return a.r.EventUsages(a.file, a.at, files)
 }
 
 // typeAlias is a declaration that only gives a value another's type, as
