@@ -17,14 +17,17 @@ type Offers struct {
 	TypeDefinition bool
 	Declaration    bool // told from the definition (C, C++, Rust)
 	Highlights     bool
+	// RangeFormatting is of the service's own server alone, as formatting is.
+	RangeFormatting bool
 }
 
-// Or is what one of two servers for a document offers.
+// Or is what a document's own server (o) or the one beside it offers.
 func (o Offers) Or(other Offers) Offers {
 	return Offers{
-		TypeDefinition: o.TypeDefinition || other.TypeDefinition,
-		Declaration:    o.Declaration || other.Declaration,
-		Highlights:     o.Highlights || other.Highlights,
+		RangeFormatting: o.RangeFormatting,
+		TypeDefinition:  o.TypeDefinition || other.TypeDefinition,
+		Declaration:     o.Declaration || other.Declaration,
+		Highlights:      o.Highlights || other.Highlights,
 	}
 }
 
@@ -33,15 +36,17 @@ func offerCapabilities(cs *protocol.ClientCapabilities) {
 	no, yes := boolPointer(false), boolPointer(true)
 	cs.TextDocument.TypeDefinition = &protocol.TypeDefinitionClientCapabilities{DynamicRegistration: no, LinkSupport: yes}
 	cs.TextDocument.Declaration = &protocol.DeclarationClientCapabilities{DynamicRegistration: no, LinkSupport: yes}
+	cs.TextDocument.RangeFormatting = &protocol.DocumentRangeFormattingClientCapabilities{DynamicRegistration: no}
 	cs.TextDocument.DocumentHighlight = &protocol.DocumentHighlightClientCapabilities{DynamicRegistration: no}
 }
 
 // offersOf reads them from a server's capabilities.
 func offersOf(cs protocol.ServerCapabilities) Offers {
 	return Offers{
-		TypeDefinition: served(cs.TypeDefinitionProvider),
-		Declaration:    served(cs.DeclarationProvider),
-		Highlights:     served(cs.DocumentHighlightProvider),
+		TypeDefinition:  served(cs.TypeDefinitionProvider),
+		Declaration:     served(cs.DeclarationProvider),
+		RangeFormatting: served(cs.DocumentRangeFormattingProvider),
+		Highlights:      served(cs.DocumentHighlightProvider),
 	}
 }
 

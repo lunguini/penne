@@ -24,9 +24,10 @@ type Features struct {
 
 	InlayHints func(ctx context.Context, params *protocol.InlayHintParams) ([]protocol.InlayHint, error)
 
-	TypeDefinition func(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error)
-	Highlights     func(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error)
-	Declaration    func(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error)
+	TypeDefinition  func(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error)
+	Highlights      func(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error)
+	RangeFormatting func(ctx context.Context, params *protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error)
+	Declaration     func(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error)
 
 	// DocumentDiagnostics answers textDocument/diagnostic with a document's
 	// problems; WorkspaceDiagnostics answers workspace/diagnostic with
@@ -52,6 +53,7 @@ func (f *Features) advertise(caps *protocol.ServerCapabilities) {
 	}
 	caps.TypeDefinitionProvider = protocol.Boolean(f.TypeDefinition != nil)
 	caps.DocumentHighlightProvider = protocol.Boolean(f.Highlights != nil)
+	caps.DocumentRangeFormattingProvider = protocol.Boolean(f.RangeFormatting != nil)
 	caps.DeclarationProvider = protocol.Boolean(f.Declaration != nil)
 	if f.DocumentDiagnostics != nil || f.WorkspaceDiagnostics != nil {
 		caps.DiagnosticProvider = &protocol.DiagnosticOptions{InterFileDependencies: true, WorkspaceDiagnostics: f.WorkspaceDiagnostics != nil}
@@ -198,6 +200,14 @@ func (h *handler) DocumentHighlight(ctx context.Context, params *protocol.Docume
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.Highlights(ctx, params)
+}
+
+func (h *handler) RangeFormatting(ctx context.Context, params *protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error) {
+	h.s.record(protocol.MethodTextDocumentRangeFormatting, mustMarshal(params))
+	if h.s.RangeFormatting == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.RangeFormatting(ctx, params)
 }
 
 // Publish publishes diagnostics for document u to every session's client,

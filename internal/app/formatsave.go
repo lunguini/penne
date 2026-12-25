@@ -8,7 +8,6 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
-	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 )
 
@@ -106,12 +105,7 @@ func (s *State) formatForSave(f *openFile, deadline time.Time, fx flatte.Effects
 		case f.doc.Version() != version || len(edits) == 0:
 			done(s, "") // typed in meanwhile, or already formatted
 		default:
-			text := f.doc.Text()
-			reps := make([]editor.Replacement, len(edits))
-			for i, te := range edits {
-				reps[i] = editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText}
-			}
-			s.replaceInFile(f, reps, fx)
+			s.replaceInFile(f, replacementsOf(edits, f.doc.Text()), fx)
 			done(s, "")
 		}
 	})

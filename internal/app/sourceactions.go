@@ -11,7 +11,6 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
-	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -25,7 +24,8 @@ const organizeImports = string(protocol.CodeActionKindSourceOrganizeImports)
 
 // reformat asks the language server to format the whole file with the
 // editor's tab size and spaces, and applies what it answers (IntelliJ's
-// ⌥⌘L): one undo step, the carets where their text moved.
+// ⌥⌘L): one undo step, the carets where their text moved. With a selection
+// it formats the lines of that alone (formatselection.go).
 func (s *State) reformat(fx flatte.Effects[State]) {
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() {
@@ -34,6 +34,10 @@ func (s *State) reformat(fx flatte.Effects[State]) {
 	svc := s.servingService(f)
 	if svc == nil {
 		s.notice = s.needsServer("Reformat")
+		return
+	}
+	if ranges := selectedBlocks(s.currentFile().doc); len(ranges) > 0 {
+		s.reformatLines(svc, f, ranges, fx)
 		return
 	}
 	s.syncLanguageText(svc, f)
@@ -55,12 +59,7 @@ func (s *State) reformat(fx flatte.Effects[State]) {
 			s.notice = "Already formatted"
 			return
 		}
-		text := f.doc.Text()
-		reps := make([]editor.Replacement, len(edits))
-		for i, te := range edits {
-			reps[i] = editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText}
-		}
-		s.replaceInFile(f, reps, fx)
+		s.replaceInFile(f, replacementsOf(edits, f.doc.Text()), fx)
 		s.ensureVisible()
 	})
 }

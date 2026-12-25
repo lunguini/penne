@@ -26,7 +26,7 @@ func TestGoToTypeDefinitionAndDeclaration(t *testing.T) {
 	fake := lsptest.New()
 	fake.TypeDefinition = func(_ context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error) {
 		if params.Position.Line == 4 {
-			return nil, nil
+			return protocol.LocationSlice{}, nil
 		}
 		return protocol.LocationSlice{{URI: here, Range: appRange(3, 5, 3, 10)}}, nil
 	}

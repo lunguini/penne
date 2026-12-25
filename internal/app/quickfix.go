@@ -634,10 +634,7 @@ func (s *State) planFileEdit(fe lsp.FileEdit, base editBase, fx flatte.Effects[S
 		return st, file, name + " " + stale
 	}
 	text := f.doc.Text()
-	reps := make([]editor.Replacement, 0, len(fe.Edits))
-	for _, te := range fe.Edits {
-		reps = append(reps, editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText})
-	}
+	reps := replacementsOf(fe.Edits, text)
 	file.before, file.beforeVer, file.newFinal = text, f.doc.Version(), f.newFinal
 	st.win, st.file, st.version = w, f, f.doc.Version()
 	st.edit = func(w hubWindow, f *openFile) { w.s.replaceInFile(f, reps, w.fx) }
