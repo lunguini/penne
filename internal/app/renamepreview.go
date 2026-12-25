@@ -26,6 +26,8 @@ const (
 	idRenamePreviewApply  = "rename.preview.apply"
 	idRenamePreviewCancel = "rename.preview.cancel"
 	idRenamePreviewVue    = "rename.preview.vue"
+	idRenamePreviewAlso   = "rename.preview.also"
+	idRenameAlsoCheck     = "rename.preview.also.check"
 	renamePreviewRows     = 10
 	renameColumns         = 90 // the panel's width, at most
 	renamePoints          = 680
@@ -47,7 +49,9 @@ type renamePreviewState struct {
 	newName       string
 	files         []renamePreviewFile
 	rows          []renamePreviewRow
-	unseen        int // the .vue files with the name that the server does not know: they stay as they are
+	unseen        int      // the .vue files with the name that the server does not know: they stay as they are
+	also          []string // the methods the server left out, whose changes are ticked together
+	outside       []string // the packages' methods that go with it and keep the name
 	listScroll
 }
 
@@ -70,10 +74,11 @@ type renamePreviewOccurrence struct {
 	oldLine  string
 	newLine  string
 	included bool
+	also     bool // brought by one of renamePreviewState.also
 }
 
 type renamePreviewRow struct {
-	file       int
+	file       int // -1 is the row of the methods that go along
 	occurrence int // -1 is the file checkbox row
 }
 
@@ -109,7 +114,8 @@ func (s *State) previewRename(edit lsp.WorkspaceEdit, current string) bool {
 	return false
 }
 
-func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, oldName, newName string, unseen int, fx flatte.Effects[State]) {
+func (s *State) prepareRenamePreview(out renamed, asked editBase, oldName, newName string, fx flatte.Effects[State]) {
+	edit := out.WorkspaceEdit
 	origin, version := asked.file, asked.version
 	s.closeRenamePreview()
 	s.closeQuickFix()
@@ -158,6 +164,10 @@ func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, old
 				reads[i].file.disk, reads[i].diskVersion, reads[i].diskTarget = true, file.Version, file.Target
 			}
 			reads[i].file.occurrences = renameOccurrences(reads[i].text, input.edit.Edits)
+			for j := range reads[i].file.occurrences {
+				o := &reads[i].file.occurrences[j]
+				o.also = out.methods.added[input.edit.URI][o.edit.Range]
+			}
 		}
 		return reads, nil
 	}, func(s *State, reads []renamePreviewRead, err error) {
@@ -170,6 +180,9 @@ func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, old
 		}
 		files := make([]renamePreviewFile, len(reads))
 		var rows []renamePreviewRow
+		if len(out.methods.also) > 0 {
+			rows = append(rows, renamePreviewRow{file: -1, occurrence: -1})
+		}
 		for i, read := range reads {
 			file := read.file
 			file.diskVersion, file.diskTarget = read.diskVersion, read.diskTarget
@@ -190,7 +203,8 @@ func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, old
 		}
 		s.renamePreview = &renamePreviewState{
 			open: true, root: root, pane: pane, origin: origin, originVersion: version, writes: asked.writes,
-			oldName: oldName, newName: newName, files: files, rows: rows, unseen: unseen,
+			oldName: oldName, newName: newName, files: files, rows: rows, unseen: out.unseen,
+			also: out.methods.also, outside: out.methods.outside,
 		}
 	})
 }
@@ -244,7 +258,10 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 		rows = append(rows, s.renamePreviewRow(i, p.rows[i]))
 	}
 	// The total on a line of its own: beside the names it would not fit.
-	n := len(p.rows) - len(p.files)
+	n := 0
+	for _, f := range p.files {
+		n += len(f.occurrences)
+	}
 	total := layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary},
 		Text: fmt.Sprintf("%d change%s in %d file%s", n, plural(n), len(p.files), plural(len(p.files)))}
 	header := []layout.Node{
@@ -259,6 +276,11 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true},
 	}
 	footer, notes := "↵ Apply · Esc Cancel · Space Toggle", []layout.Node{total}
+	if len(p.outside) > 0 {
+		note := total
+		note.Text, note.Truncate = "Outside the project, "+sentenceList(p.outside, 2)+" "+pluralWord(len(p.outside), "keeps its name", "keep their names"), true
+		notes = append(notes, note)
+	}
 	if p.unseen > 0 {
 		notes = append(notes, kit.ListRow{ID: idRenamePreviewVue, Title: strconv.Itoa(p.unseen) + " .vue " + pluralWord(p.unseen, "file keeps", "files keep") + " the old name",
 			Meta: applyKeys(s.inWindow()), Tooltip: "Find them  " + applyKeys(s.inWindow()), Active: true, Plain: true}.Layout())
@@ -271,8 +293,15 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 
 func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
 	p := s.renamePreview
-	file := p.files[row.file]
 	selected := index == p.cursor
+	if row.file < 0 {
+		names, n := strings.Join(p.also, ", "), 0
+		p.eachAlso(func(*renamePreviewOccurrence) { n++ })
+		return kit.ListRow{ID: idRenamePreviewAlso, Leading: []layout.Node{p.checkNode(index)},
+			Runs: []layout.Run{{Text: "Also "}, {Text: sentenceList(p.also, 3), Style: layout.TextStyle{Role: layout.TextCode}}},
+			Meta: strconv.Itoa(n) + " " + pluralWord(n, "change", "changes"), Selected: selected, Active: true, Strong: true, Tooltip: names}
+	}
+	file := p.files[row.file]
 	if row.occurrence < 0 {
 		count := strconv.Itoa(len(file.occurrences)) + " " + pluralWord(len(file.occurrences), "change", "changes")
 		toggle := p.checkNode(index)
@@ -358,7 +387,7 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 		return true
 	}
 	if isWheel(m.Button) {
-		if m.Target == idRenamePreview || strings.HasPrefix(m.Target, renameFileRowPrefix) || strings.HasPrefix(m.Target, renameOccRowPrefix) {
+		if m.Target == idRenamePreview || m.Target == idRenamePreviewAlso || strings.HasPrefix(m.Target, renameFileRowPrefix) || strings.HasPrefix(m.Target, renameOccRowPrefix) {
 			p.wheel(m, len(p.rows), renamePreviewRows)
 			return true
 		}
@@ -366,7 +395,9 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 	for i, row := range p.rows {
 		check, _, _ := p.check(i)
 		rowID := renameFileRowID(row.file)
-		if row.occurrence >= 0 {
+		if row.file < 0 {
+			rowID = idRenamePreviewAlso
+		} else if row.occurrence >= 0 {
 			rowID = renameOccurrenceRowID(row.file, row.occurrence)
 		}
 		if m.Target == rowID || m.Target == check {
@@ -397,6 +428,13 @@ func (p *renamePreviewState) check(i int) (id string, on bool, set func(bool)) {
 		return "", false, func(bool) {}
 	}
 	row := p.rows[i]
+	if row.file < 0 {
+		on := true
+		p.eachAlso(func(o *renamePreviewOccurrence) { on = on && o.included })
+		return idRenameAlsoCheck, on, func(on bool) {
+			p.eachAlso(func(o *renamePreviewOccurrence) { o.included = on })
+		}
+	}
 	occ := p.files[row.file].occurrences
 	if row.occurrence < 0 {
 		return renameFileCheckID(row.file), p.fileIncluded(row.file), func(on bool) {
@@ -406,6 +444,17 @@ func (p *renamePreviewState) check(i int) (id string, on bool, set func(bool)) {
 		}
 	}
 	return renameOccurrenceCheckID(row.file, row.occurrence), occ[row.occurrence].included, func(on bool) { occ[row.occurrence].included = on }
+}
+
+// eachAlso does do with each change of the methods that go along.
+func (p *renamePreviewState) eachAlso(do func(*renamePreviewOccurrence)) {
+	for i := range p.files {
+		for j := range p.files[i].occurrences {
+			if o := &p.files[i].occurrences[j]; o.also {
+				do(o)
+			}
+		}
+	}
 }
 
 // checkNode is row i's checkbox, drawn by flatui.Toggle.

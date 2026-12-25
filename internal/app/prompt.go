@@ -162,23 +162,52 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	service := svc.service
 	script := s.scriptAsk(f, p.name)
 	word, blind := p.old, s.blindToVue(f)
+	methods := s.methodAsk(f, service, query, p.old)
+	asked := make(map[string]uint64, len(s.files))
+	for path, f := range s.files {
+		if f.ready() {
+			asked[path] = f.doc.Version()
+		}
+	}
 	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (renamed, error) {
+		if methods != nil {
+			ctx, cancel := context.WithTimeout(ctx, widenTimeout)
+			defer cancel()
+			if out, ok, err := methods.rename(ctx); ok || err != nil {
+				return renamed{WorkspaceEdit: out.edit, methods: out}, err
+			}
+		}
 		return renameEverywhere(ctx, service, query, script, word, blind)
 	}, func(s *State, out renamed, err error) {
 		edit := out.WorkspaceEdit
 		if s.root != root || s.pane != pane || s.files[p.path] != f || f.doc.Version() != version {
 			return
 		}
+		if refused := (errNotRenamed{}); errors.As(err, &refused) {
+			s.notice = "Nothing renamed: " + refused.Error()
+			return
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			s.notice = "Nothing renamed: the language server did not answer in time"
+			return
+		}
 		if err != nil {
 			s.notice = "Rename failed: " + err.Error()
 			return
+		}
+		for _, file := range edit.Files {
+			path := s.uriPath(file.URI)
+			if open := s.files[path]; open != nil && open.ready() && open.doc.Version() != asked[path] {
+				s.notice = "Nothing renamed: " + s.tabName(path) + " changed meanwhile"
+				return
+			}
 		}
 		if len(edit.Files) == 0 {
 			s.notice = "Nothing to rename"
 			return
 		}
-		if out.unseen > 0 || s.previewRename(edit, p.path) { // a file left with the old name is said, whatever the setting
-			s.prepareRenamePreview(edit, base, word, name, out.unseen, fx)
+		if out.unseen > 0 || len(out.methods.also)+len(out.methods.outside) > 0 || s.previewRename(edit, p.path) { // what is left with the old name, or taken along, is said whatever the setting
+			s.prepareRenamePreview(out, base, word, name, fx)
 			return
 		}
 		base.label = "Rename " + word + " → " + name
@@ -198,6 +227,7 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 type renamed struct {
 	lsp.WorkspaceEdit
 	unseen, kept int
+	methods      methodRename // a Go method's
 }
 
 // renameEverywhere asks for the rename of word: a component's event in the
