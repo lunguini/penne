@@ -150,8 +150,8 @@ func (a *scriptAsk) gone() string { return a.r.Unresolved(a.file, a.at) }
 
 // events are the usages of the component's event at the caret.
 func (a *scriptAsk) events() (navigationResult, bool) {
-	places, ok := a.eventPlaces()
-	if !ok {
+	places, err := a.eventPlaces()
+	if err != nil {
 		return navigationResult{}, false
 	}
 	declared, used := a.targets(places.Declared), a.targets(places.Used)
@@ -159,18 +159,27 @@ func (a *scriptAsk) events() (navigationResult, bool) {
 }
 
 // eventPlaces are where the component's event at the caret is written.
-func (a *scriptAsk) eventPlaces() (modules.EventPlaces, bool) {
+func (a *scriptAsk) eventPlaces() (modules.EventPlaces, error) {
 	return a.usagesOf(modules.Place{File: a.file, At: a.at})
 }
 
-// usagesOf are where the component's event at p is written.
-func (a *scriptAsk) usagesOf(p modules.Place) (modules.EventPlaces, bool) {
+// usagesOf are where the component's event at p is written: errModelEvent
+// where the caret is at no component's event, the deadline's error where the
+// request was given up on the way.
+func (a *scriptAsk) usagesOf(p modules.Place) (modules.EventPlaces, error) {
 	files := make([]string, len(a.vue))
 	for i, f := range a.vue {
 		files[i] = f.Path
 	}
 	slices.Sort(files)
-	return a.r.EventUsages(p.File, p.At, files)
+	places, ok := a.r.EventUsages(p.File, p.At, files)
+	if ok {
+		return places, nil
+	}
+	if stop := a.r.Stop; stop != nil && stop() {
+		return modules.EventPlaces{}, context.DeadlineExceeded
+	}
+	return modules.EventPlaces{}, errModelEvent
 }
 
 // typeAlias is a declaration that only gives a value another's type, as
