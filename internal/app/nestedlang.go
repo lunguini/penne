@@ -9,13 +9,12 @@ import (
 
 // langAt is the language at a caret at pos: in a file that holds others (a
 // component's script, style and expressions) the one there, else the
-// file's. What typing, commenting and completing do goes by it.
+// file's. What typing, commenting and completing do goes by it. The file's
+// colors answer for their own language; made for another, they are not
+// asked.
 func (f *openFile) langAt(pos buffer.Pos) string {
-	if n, ok := f.nestedAt(pos); ok {
-		if n.Lang == "" {
-			return syntax.PlainText
-		}
-		return n.Lang
+	if f.colors != nil && f.colors.Language() == f.lang {
+		return f.colors.LanguageAt(pos)
 	}
 	return f.lang
 }

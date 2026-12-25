@@ -220,7 +220,10 @@ func partRanges(lang string, p part, base int) []gotreesitter.HighlightRange {
 		return nil
 	}
 	if h := hosts[name]; h != nil {
-		lines := strings.Split(string(p.text), "\n")
+		// The host reads src, so its lines are split as src holds them, what
+		// was put before and after with the part: else its ranges land
+		// before the part.
+		lines := strings.Split(string(code[:len(code)-1]), "\n")
 		rs = h.highlight(hl, code, lines, h.start())
 	} else {
 		rs = hl.ranges(name, code)

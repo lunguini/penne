@@ -536,6 +536,14 @@ const notRefreshed = "Could not refresh"
 // reviewLeft is how much of a session's changes is left to review ("" while
 // that is not known, and on other lists).
 func (s *State) reviewLeft(cl *changeList) string {
+	text, _ := s.reviewHeading(cl)
+	return text
+}
+
+// reviewHeading is reviewLeft, and in fewer words what the round brought
+// when the round is what it says ("" else): the page's heading has both
+// from one count of the rows.
+func (s *State) reviewHeading(cl *changeList) (text, short string) {
 	var sum tally
 	for i := range cl.rows {
 		if cl.rows[i].more && !cl.moreOpen {
@@ -546,34 +554,34 @@ func (s *State) reviewLeft(cl *changeList) string {
 	}
 	not := s.notReviewed(cl, cl.moreOpen)
 	changes := func(n int) string { return pluralWord(n, " change", " changes") }
-	round, _ := s.roundLeft(cl)
+	round, few := s.roundLeft(cl)
 	switch {
 	case !cl.isReview():
-		return ""
+		return "", ""
 	case cl.loaded && cl.err != nil:
-		return notRefreshed
+		return notRefreshed, ""
 	case cl.own() == 0 && !cl.moreOpen || cl.reviews == nil || not.unread > 0 && sum.left() == 0:
-		return ""
+		return "", ""
 	case round != "":
-		return round
+		return round, few
 	case sum.judge > 0 && sum.mechanical > 0:
-		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left + " + strconv.Itoa(sum.mechanical) + " mechanical"
+		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left + " + strconv.Itoa(sum.mechanical) + " mechanical", ""
 	case sum.judge > 0:
-		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left"
+		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left", ""
 	case sum.mechanical > 0:
-		return strconv.Itoa(sum.mechanical) + " mechanical" + changes(sum.mechanical) + " left"
+		return strconv.Itoa(sum.mechanical) + " mechanical" + changes(sum.mechanical) + " left", ""
 	case not.under > 0:
-		return strconv.Itoa(not.under) + " " + pluralWord(not.under, "file differs", "files differ") + " on disk"
+		return strconv.Itoa(not.under) + " " + pluralWord(not.under, "file differs", "files differ") + " on disk", ""
 	case not.uncompared > 0:
-		return strconv.Itoa(not.uncompared) + " " + pluralWord(not.uncompared, "file", "files") + " not compared"
+		return strconv.Itoa(not.uncompared) + " " + pluralWord(not.uncompared, "file", "files") + " not compared", ""
 	}
 	switch listed := len(cl.rows) - cl.own(); {
 	case cl.moreTotal > 0 && !cl.moreOpen:
-		return "All its edits reviewed"
+		return "All its edits reviewed", ""
 	case cl.moreTotal > listed || cl.unlisted > 0:
-		return "All listed files reviewed"
+		return "All listed files reviewed", ""
 	}
-	return "All reviewed"
+	return "All reviewed", ""
 }
 
 // mechanicalTip says what the word means.

@@ -61,6 +61,13 @@ type Text struct {
 	lines  []string
 	hashes []uint64
 	sums   []uint64 // sums[i] is the rolling hash of the first i lines
+	where  map[uint64]lineWhere
+}
+
+// lineWhere is where a line's hash is in a Text: how many times, and where
+// the last of them is (the one there is, when n is 1).
+type lineWhere struct {
+	n, at int
 }
 
 // Lines are the text's lines from to to.

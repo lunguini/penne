@@ -1,6 +1,7 @@
 package anchor
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,26 @@ func TestFateOfLinesAlike(t *testing.T) {
 	brace := strings.Split(strings.Repeat("}\n", 200), "\n")
 	if got, _ := Read(brace[:150]).Fate(Read(brace).Trace(90, 1)); got != Untold {
 		t.Fatalf("told %d", got)
+	}
+}
+
+// Fate reads where each line is from an index a Text makes once, not
+// through its lines again: twins of the neighbours it asked of, come since,
+// change nothing (a look again could tell nothing then). A Text's lines
+// do not change; the test adds to the hashes to tell the two apart.
+func TestFateIndexesTheLinesOnce(t *testing.T) {
+	lines := make([]string, 1000)
+	for i := range lines {
+		lines[i] = "line " + strconv.Itoa(i)
+	}
+	now := Read(lines)
+	tr := now.Trace(0, 1)
+	if fate, at := now.Fate(tr); fate != Same || at != (Span{Here, 0, 1}) {
+		t.Fatalf("as it was: %d at %+v", fate, at)
+	}
+	now.hashes = append(now.hashes, now.hashes[1:traceAround+1]...) // a twin of each line it could ask of
+	if fate, at := now.Fate(tr); fate != Same || at != (Span{Here, 0, 1}) {
+		t.Fatalf("looked through the lines again: %d at %+v, want %d at {Here 0 1}", fate, at, Same)
 	}
 }
 

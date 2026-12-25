@@ -145,14 +145,16 @@ func (s *State) follow(path string) {
 }
 
 // followOpened is follow for a file that came to show some other way (the
-// next tab, another pane, a closed tab's neighbour).
+// next tab, another pane, a closed tab's neighbour). While a filter shows
+// the tree is left alone, and the file is not counted as followed: run
+// after each event, this follows it as the filter ends.
 func (s *State) followOpened() {
 	id := s.openedID()
-	if id == s.treeShown || s.scanning {
+	if id == s.treeShown || s.scanning || s.treeFind.active && id != "" {
 		return
 	}
 	s.treeShown = id
-	if id != "" && !s.treeFind.active && s.tree.CursorID() != id {
+	if id != "" && s.tree.CursorID() != id {
 		s.follow(id)
 	}
 }

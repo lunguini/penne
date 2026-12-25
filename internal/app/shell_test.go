@@ -339,6 +339,55 @@ func TestShellReopenAndRestore(t *testing.T) {
 	}
 }
 
+// A workspace knows its own window: the shell asks it, and does not look
+// through its windows for it, as a frame does several times. A closed one
+// has none.
+func TestAWorkspaceKnowsItsWindow(t *testing.T) {
+	t.Parallel()
+	d, sh, ws := openTabs(t, "penne", "vue", "flatte")
+	had := sh.windows
+	sh.windows = nil // nothing left to look through
+	got, none := sh.windowOf(ws[1].s), sh.windowOf(nil)
+	sh.windows = had
+	if got != ws[1] {
+		t.Fatalf("windowOf gave %v, want the workspace's own %v", got, ws[1])
+	}
+	if none != nil {
+		t.Fatalf("windowOf(nil) gave %v", none)
+	}
+	pressTab(d, ws[1], workTabClose, flatte.MouseLeft)
+	if got := sh.windowOf(ws[1].s); got != nil {
+		t.Fatalf("a closed workspace still has %v", got)
+	}
+}
+
+// A quit that cannot keep which windows were open stays open and says so,
+// once: at the next launch every window's tabs would be gone, unsaid.
+func TestShellQuitStaysWhenTheWindowsCannotBeKept(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	d, sh := launchShell(t, copyFixture(t), stateAt(dir))
+	openFolderIn(t, d, copyFixture(t))
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	d.Send(flatte.QuitRequest{})
+	d.Settle()
+	if d.Quit() || sh.quitting {
+		t.Fatalf("quit %v, quitting %v: the windows open were not kept", d.Quit(), sh.quitting)
+	}
+	key := sh.keyWindow().s
+	if !strings.HasPrefix(key.notice, "Stayed open: ") || !strings.Contains(frameText(d.Frame()), "Stayed open: ") {
+		t.Fatalf("not said:\n%s", frameText(d.Frame()))
+	}
+	d.Send(flatte.QuitRequest{})
+	d.Settle()
+	if !d.Quit() {
+		t.Fatal("the second quit did not go on")
+	}
+}
+
 func TestShellSecondaryWindowsTakeTheirSizeFromTheLayout(t *testing.T) {
 	t.Parallel()
 	a, b := copyFixture(t), copyFixture(t)
