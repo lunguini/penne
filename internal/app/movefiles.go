@@ -631,7 +631,7 @@ func (s *State) mendImports(op *treeOperation, m *fileMove, fx flatte.Effects[St
 				s.notice = "Moved " + pathBase(op.from) + " → " + op.target()
 			}
 		case len(steps) > 0:
-			s.notice += "; some imports were not updated: " + missed
+			s.notice += "; some imports may not be updated: " + missed
 		default:
 			s.notice = strings.TrimSuffix(op.verb(), "e") + "ed " + pathBase(op.from) + "; imports were not updated: " + missed
 		}
