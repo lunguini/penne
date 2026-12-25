@@ -179,16 +179,26 @@ func TestRailCountStaysOffTheEdge(t *testing.T) {
 	t.Fatal("no count on the Agents button")
 }
 
-// The find bar's arrows and cross are the kit's, the size of every bar's.
-func TestFindBarIconsAreTheKitsSize(t *testing.T) {
+// The find bar's arrows and cross have icons the size of every bar's, and
+// the toggles beside them their room: people click them over and over. A
+// terminal's are as wide as the narrowest toggle at least.
+func TestFindBarStepsHaveTheTogglesRoom(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	d.Send(cmdKey('f'))
 	sc := windowScene(d.State())
-	split := sc.Rects[idEditorSplit]
+	word, term := sc.Rects[idFindWord], onScreen(d)
 	for _, id := range []string{idFindPrev, idFindNext, idFindClose} {
-		if r := sc.Rects[id]; r.W == 0 || math.Abs(r.W-split.W) > .5 {
-			t.Errorf("%s is %v wide, the split button %v", id, r.W, split.W)
+		if r := sc.Rects[id]; math.Abs(r.W-word.W) > .5 || math.Abs(r.H-word.H) > .5 {
+			t.Errorf("%s is %vx%v, the toggle beside it %vx%v", id, r.W, r.H, word.W, word.H)
+		}
+		if r := term[id]; r.W < term[idFindWord].W || r.H != 1 {
+			t.Errorf("in a terminal %s is %+v, the toggle beside it %+v", id, r, term[idFindWord])
+		}
+	}
+	for _, op := range sc.Ops {
+		if x, ok := op.(layout.ControlOp); ok && (x.ID == idFindPrev || x.ID == idFindNext || x.ID == idFindClose) {
+			t.Errorf("%s draws an icon half its size", x.ID)
 		}
 	}
 }
