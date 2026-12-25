@@ -72,12 +72,12 @@ func TestATerminalsMenuOpensTheLinkUnderIt(t *testing.T) {
 		return flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseRight, Action: flatte.MousePress, Target: paneTarget(s, s.terminalPane(s.terms.current()), idTermBody)}
 	}
 	if items := ContextMenuAt(s, press("line 59").Target, press("line 59")); strings.HasPrefix(items[0].Label, "Open") {
-		t.Fatalf("a link where there is none: %q", labelsOnly(items))
+		t.Fatalf("a link where there is none: %+v", items)
 	}
 	at := press("b.txt:2: wrong")
 	items := ContextMenuAt(s, at.Target, at)
 	if items[0].Label != "Open sub/b.txt:2" {
-		t.Fatalf("menu %q", labelsOnly(items))
+		t.Fatalf("menu %+v", items)
 	}
 	s.terms.current().feed([]byte("more\r\nmore\r\n")) // the output goes on under the menu
 	d.Send(flatte.MenuEvent{ID: items[0].ID, Target: at.Target})

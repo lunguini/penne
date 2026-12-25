@@ -1110,6 +1110,8 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {
 		switch {
+		case r.Outside:
+			out = append(out, d.fold(r))
 		case r.Kind == diff.Note:
 			out = append(out, d.note(r, top+i))
 		case r.Kind == diff.Remark:

@@ -658,6 +658,16 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		if c := commitOf(rev); c != "" {
 			return name + " @ " + shortRev(c)
 		}
+		_, plain, reviewed := branchRevOf(rev)
+		switch from, to, pair := revPair(rev); { // versions compared (history.go, compare.go)
+		case reviewed:
+		case pair:
+			return name + " @ " + shortRev(from) + " ↔ " + shortRev(to)
+		case strings.HasPrefix(plain, "refs/"):
+			return name + " ↔ " + shortRef(plain)
+		case len(plain) >= 40 && !strings.ContainsAny(plain, ":/") && !s.listedAgainst(plain):
+			return name + " ↔ " + shortRev(plain)
+		}
 		if t, _, ok := localOf(rev); ok {
 			return name + " · Local " + t.Local().Format("15:04")
 		}

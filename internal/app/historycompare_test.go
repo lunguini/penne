@@ -77,6 +77,9 @@ func TestHistoryRowsCompare(t *testing.T) {
 	}
 	pick(t, d, row(2), "Compare Selected Commits")
 	diffCompared(t, d)
+	if name := s.tabNameAt(s.currentPath(), s.activeTabs()); !strings.Contains(name, " @ ") || !strings.Contains(name, " ↔ ") {
+		t.Fatalf("the tab is %q", name)
+	}
 	sides(t, d, "one", "three", " ↔ "+shortRev(s.histories["a.txt"].commits[0].Hash))
 
 	// And with ⇧ and the arrows, by Enter.
