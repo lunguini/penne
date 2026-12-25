@@ -70,7 +70,7 @@ func longLists(s *State) map[string]longList {
 			}
 		}, func() []string { return ids(len(s.gitLog.commits), logRowPrefix) }, &s.gitLog.scroll, &s.gitLog.lines, ""},
 		"Git Log's branches": {idLogTreeView, idLogTreeContent, func(n int) {
-			s.gitLog.open = true
+			s.gitLog.open, s.gitLog.tree.open = true, new(true) // kept where the messages would take its room
 			info := vcs.BranchState{Top: "/r", Branch: "main"}
 			for i := range n {
 				info.Local = append(info.Local, vcs.Branch{Name: fmt.Sprintf("b%d", i)})
