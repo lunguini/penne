@@ -47,6 +47,19 @@ func (t *Text) Trace(line, n int) Trace {
 	return Trace{Lines: append([]uint64(nil), t.hashes[from:to]...), At: line - from, N: n, Top: from == 0, End: to == len(t.hashes)}
 }
 
+// index is where each line is, made the first time Fate asks: a text's
+// lines do not change, and Fate is asked of each comment at each refresh.
+func (t *Text) index() {
+	if t.where != nil {
+		return
+	}
+	t.where = make(map[uint64]lineWhere, len(t.hashes))
+	for i, h := range t.hashes {
+		w := t.where[h]
+		t.where[h] = lineWhere{w.n + 1, i}
+	}
+}
+
 // Fate is what became in t of the lines tr is of, and where that is.
 func (t *Text) Fate(tr Trace) (Fate, Span) {
 	if len(tr.Lines) == 0 || tr.N < 0 || tr.At < 0 || tr.At+tr.N > len(tr.Lines) {
@@ -60,22 +73,15 @@ func (t *Text) Fate(tr Trace) (Fate, Span) {
 	}
 	// Lines there are once in both, the nearest around them in one order,
 	// bound where to look.
-	count, at := map[uint64]int{}, map[uint64]int{}
-	for _, h := range tr.Lines {
-		count[h] = 0
-	}
-	for i, h := range t.hashes {
-		if n, ok := count[h]; ok {
-			count[h], at[h] = n+1, i
-		}
-	}
+	t.index()
 	once := map[uint64]int{}
 	for _, h := range tr.Lines {
 		once[h]++
 	}
 	known := func(i int) (int, bool) {
 		h := tr.Lines[i]
-		return at[h], once[h] == 1 && count[h] == 1
+		w := t.where[h]
+		return w.at, once[h] == 1 && w.n == 1
 	}
 	from, to, lo, hi, found := 0, len(tr.Lines), 0, len(t.hashes), false
 	better := func(f, e, l, h int) {
