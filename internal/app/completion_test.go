@@ -350,7 +350,7 @@ func TestSuggestAsksAgainWhenTypingRanAhead(t *testing.T) {
 			}
 			d := launch(t, languageFixture(t), withLanguageServer(fake))
 			f := openMain(t, d)
-			waitFor(t, d, "the language server", func(s *State) bool { return f.lspVersion > 0 })
+			waitFor(t, d, "a server that completes", func(s *State) bool { return s.completingService(f) != nil })
 			s := d.State()
 			s.currentFile().doc.SetCursor(buffer.Pos{Line: f.doc.Lines() - 1, Col: len(f.doc.Line(f.doc.Lines() - 1))}, false)
 			d.Send(key(flatte.KeyEnter))
