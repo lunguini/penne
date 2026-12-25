@@ -239,13 +239,20 @@ func (s *State) chevronCol(cols int) int {
 	return cols - 2
 }
 
+// filePaneView is the pane that shows currentFile: with a terminal in the
+// active one, the editor's beside it.
+func (s *State) filePaneView() paneView {
+	i, _, _ := s.currentTab()
+	return s.paneView(i)
+}
+
 // fold folds the narrowest range around the caret not folded yet.
 func (s *State) fold() {
 	f := s.currentFile()
 	if !f.ready() {
 		return
 	}
-	v := s.paneView(s.pane)
+	v := s.filePaneView()
 	if r, ok := v.innerRegion(f.doc.Cursor().Line); ok {
 		f.doc.ToggleFold(r)
 		v.caretOutOfFolds()
@@ -295,7 +302,7 @@ func (s *State) foldTree() {
 	if !f.ready() {
 		return
 	}
-	v, line := s.paneView(s.pane), f.doc.Cursor().Line
+	v, line := s.filePaneView(), f.doc.Cursor().Line
 	r, ok := f.doc.FoldAt(line)
 	if !ok {
 		if r, ok = v.innerRegion(line); !ok {
@@ -313,7 +320,7 @@ func (s *State) unfoldTree() {
 	}
 	r, ok := f.doc.FoldAt(f.doc.Cursor().Line)
 	if !ok {
-		if r, ok = s.paneView(s.pane).regionAt(f.doc.Cursor().Line); !ok {
+		if r, ok = s.filePaneView().regionAt(f.doc.Cursor().Line); !ok {
 			return
 		}
 	}
@@ -354,7 +361,7 @@ func rangesIn(folds []editor.Fold, r editor.Fold) []editor.Fold {
 // setFolds makes folds the current view's, the caret kept in sight.
 func (s *State) setFolds(folds []editor.Fold) {
 	s.currentFile().doc.SetFolds(folds)
-	s.paneView(s.pane).caretOutOfFolds()
+	s.filePaneView().caretOutOfFolds()
 	s.clampScroll()
 }
 

@@ -569,3 +569,32 @@ func TestFoldAllRightAfterOpeningOrTyping(t *testing.T) {
 		}
 	}
 }
+
+// A fold command that waited for the parse runs on the file it was given
+// for, though a terminal has the keyboard by then.
+func TestFoldsWaitWhileATerminalTakesTheKeyboard(t *testing.T) {
+	t.Parallel()
+	for name, run := range map[string]func(*State){
+		"fold": (*State).fold, "fold all": (*State).foldAll, "recursively": (*State).foldTree,
+		"to a level": func(s *State) { s.foldToLevel(1) }, "unfold recursively": (*State).unfoldTree,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d, _ := editing(t, "cmd/demo/main.go")
+			s := d.State()
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 5}, false)
+			s.structureArrived(f.openFile, flatte.Effects[State]{}) // the parse is there
+			f.structure.folding = run
+			d.Send(flatte.MenuEvent{ID: mNewTerm})
+			if s.panes[s.pane].terminal() == nil || s.currentFile().openFile != f.openFile {
+				t.Fatalf("pane %d is no terminal's beside the file", s.pane)
+			}
+			s.structureArrived(f.openFile, flatte.Effects[State]{})
+			if folded := f.doc.HasFolds(); folded != (name != "unfold recursively") {
+				t.Fatalf("folded: %v", folded)
+			}
+			d.Frame()
+		})
+	}
+}

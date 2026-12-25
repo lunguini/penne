@@ -435,6 +435,7 @@ var pathsHeld = map[string]string{
 	"restore.Workspace.Path":         "as the disk has it: written anew from the state",
 	"restore.Workspace.Root":         "as the disk has it: written anew from the state",
 	"restore.editorState.Path":       "as the disk has it: written anew from the state",
+	"app.State.statusFiles":          "read again after a rename, a working tree at a time",
 	"app.State.accepted":             "not by path",
 	"app.State.commitMessages":       "not by path",
 	"app.State.pointRects":           "not by path",
