@@ -291,6 +291,7 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, error) {
 	root, store := s.root, s.localStore()
 	old := s.renamedFrom(path, rev)
+	was, _, _ := namesOf(rev)
 	_, rev, _ = branchRevOf(rev)
 	id, fallback, session := sessionOf(rev)
 	var firstTool time.Time
@@ -306,7 +307,7 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		var err error
 		from, _, pair := revPair(rev)
 		_, _, twoFiles := filesOf(rev)
-		file := onDisk(root, cmp.Or(old, path)) // as rev calls it
+		file := onDisk(root, cmp.Or(was, old, path)) // as rev calls it
 		switch {
 		case session && old != "":
 			return renamedBase(ctx, store, root, path, old, id, fallback, firstTool, toolChanged(root, path, files) || toolChanged(root, old, files))
@@ -362,7 +363,8 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			if _, gone, ok := filesOf(rev); ok && gone {
 				l.disk = diffDisk{gone: true}
 			} else if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
-				l.disk, err = revSide(ctx, file, path, lang, to)
+				_, now, _ := namesOf(rev)
+				l.disk, err = revSide(ctx, onDisk(root, cmp.Or(now, path)), path, lang, to)
 			} else {
 				l.disk, err = readDiffDisk(root, path, lang)
 			}

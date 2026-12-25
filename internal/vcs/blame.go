@@ -3,6 +3,7 @@ package vcs
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -21,6 +22,9 @@ type CommitInfo struct {
 	// Lines is, in a history of some lines, where those were before the
 	// commit and in it (zero: not known).
 	Lines [2]LineSpan
+	// Names is, in a file's history, the file (an absolute path) as it was
+	// called before the commit and in it, where not as now ("": as now).
+	Names [2]string
 }
 
 // LineSpan is N lines from From on (1-based).
@@ -183,30 +187,80 @@ func History(ctx context.Context, file string, from, to, limit int) ([]CommitInf
 			to = min(to, n)
 		}
 	}
-	args := []string{"log", "--no-color", "--no-ext-diff", "--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%s", fmt.Sprintf("-n%d", limit)}
+	format := []string{"--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%s", fmt.Sprintf("-n%d", limit)}
+	args, end := append([]string{"log", "-z", "--follow", "--name-status"}, append(format, "--", rel)...), "\x00"
 	if to > 0 { // its patches say where the lines were
-		args = append(args, fmt.Sprintf("-L%d,%d:%s", from, to, rel))
-	} else {
-		args = append(args, "--follow", "--", rel)
+		args = append([]string{"-c", "core.quotePath=off", "log", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"}, format...)
+		args, end = append(args, fmt.Sprintf("-L%d,%d:%s", from, to, rel)), "\n" // a patch's own lines have a sign before them
 	}
 	out, err := branchGit(ctx, top, args...)
 	if err != nil {
 		return nil, err
 	}
+	base := top // as the caller names it
+	if at, ok := strings.CutSuffix(filepath.ToSlash(file), "/"+rel); ok {
+		base = filepath.FromSlash(at)
+	}
+	name = rel // what the file is called, going back
 	var commits []CommitInfo
-	for rec := range strings.SplitSeq("\n"+string(out), "\n\x1e") { // a patch's own lines have a sign before them
-		head, patch, _ := strings.Cut(rec, "\n")
+	for rec := range strings.SplitSeq(end+string(out), end+"\x1e") {
+		head, rest, _ := strings.Cut(rec, end)
 		parts := strings.Split(head, "\x1f")
 		if len(parts) != 5 {
 			continue
 		}
-		c := CommitInfo{Hash: parts[0], Author: parts[1], Email: parts[2], Summary: parts[4], Lines: hunkSpans(patch)}
+		c := CommitInfo{Hash: parts[0], Author: parts[1], Email: parts[2], Summary: parts[4], Lines: hunkSpans(rest)}
 		if n, err := strconv.ParseInt(parts[3], 10, 64); err == nil {
 			c.When = time.Unix(n, 0)
 		}
+		before, after := changedNames(rest, to > 0)
+		after = cmp.Or(after, name) // a merge says none
+		before = cmp.Or(before, after)
+		for i, n := range [2]string{before, after} {
+			if n != rel {
+				c.Names[i] = filepath.Join(base, filepath.FromSlash(n))
+			}
+		}
+		name = before
 		commits = append(commits, c)
 	}
 	return commits, nil
+}
+
+// changedNames are a file's names before and after a commit, of what git log
+// -z --name-status says of it, or (patch) of its patch: "" where it says none.
+func changedNames(said string, patch bool) (before, after string) {
+	if !patch {
+		f := strings.Split(strings.TrimPrefix(said, "\n"), "\x00")
+		switch {
+		case len(f) >= 3 && f[0] != "" && (f[0][0] == 'R' || f[0][0] == 'C'):
+			return f[1], f[2]
+		case len(f) >= 2:
+			return f[1], f[1]
+		}
+		return "", ""
+	}
+	of := func(line, prefix string) string {
+		name := strings.TrimRight(line, "\t\n") // a tab ends a name with a space
+		if quoted, err := strconv.Unquote(name); err == nil {
+			name = quoted
+		}
+		name, ok := strings.CutPrefix(name, prefix)
+		if !ok { // /dev/null
+			return ""
+		}
+		return name
+	}
+	for line := range strings.Lines(said) {
+		if rest, ok := strings.CutPrefix(line, "--- "); ok {
+			before = of(rest, "a/")
+		} else if rest, ok := strings.CutPrefix(line, "+++ "); ok {
+			after = of(rest, "b/")
+		} else if strings.HasPrefix(line, "@@ ") {
+			break
+		}
+	}
+	return before, after
 }
 
 // hunkSpans are the lines patch's first hunk is about, on each side.

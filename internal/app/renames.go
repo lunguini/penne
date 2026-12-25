@@ -1,10 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -42,6 +44,64 @@ func renamedPath(from, to string) string {
 		return from + " → " + path.Base(to)
 	}
 	return from + " → " + to
+}
+
+// namedRevPrefix starts a revision at which the file was called otherwise:
+// "named:<left name>\x00<right name>\x00<revision>", the names as tabs have
+// them ("": the tab's own). They are in the revision for a tab opened again to
+// be read by them.
+const namedRevPrefix = "named:"
+
+func namedRev(left, right, rev string) string {
+	if left == "" && right == "" {
+		return rev
+	}
+	return namedRevPrefix + left + "\x00" + right + "\x00" + rev
+}
+
+// namesOf is a revision's names, and the revision as git has it.
+func namesOf(rev string) (left, right, plain string) {
+	if rest, ok := strings.CutPrefix(rev, namedRevPrefix); ok {
+		if f := strings.SplitN(rest, "\x00", 3); len(f) == 3 {
+			return f[0], f[1], f[2]
+		}
+	}
+	return "", "", rev
+}
+
+// fileHistory is vcs.History with the names as tabs have them. It runs off
+// the loop.
+func fileHistory(ctx context.Context, root, file string, from, to, limit int) ([]vcs.CommitInfo, error) {
+	commits, err := vcs.History(ctx, file, from, to, limit)
+	for i := range commits {
+		for k, name := range commits[i].Names {
+			if name != "" {
+				commits[i].Names[k] = nameIn(root, name)
+			}
+		}
+	}
+	return commits, err
+}
+
+// commitChange is the revision of what c, of a file's history, did to the
+// file; commitVersion of the file as c has it, against the working copy.
+func commitChange(c vcs.CommitInfo) string {
+	return namedRev(c.Names[0], c.Names[1], commitRev(c.Hash))
+}
+
+func commitVersion(c vcs.CommitInfo) string { return namedRev(c.Names[1], "", c.Hash) }
+
+// diffNames are dv's file's names on its two sides, when they are two
+// (old "": one name).
+func (s *State) diffNames(dv *diffView) (old, now string) {
+	if left, right, _ := namesOf(dv.rev); left != "" || right != "" {
+		left, right = cmp.Or(left, dv.path), cmp.Or(right, dv.path)
+		if left == right {
+			left = ""
+		}
+		return left, right
+	}
+	return s.renamedFrom(dv.path, dv.rev), dv.path
 }
 
 // setRenames keeps the renamed files of a listing against rev, by what they

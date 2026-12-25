@@ -123,7 +123,7 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		base = "Branch start " + shortRev(rev)
 	}
 	id, _, branch := branchRevOf(dv.rev)
-	old := s.renamedFrom(dv.path, dv.rev)
+	old, now := s.diffNames(dv)
 	from, to, pair := revPair(dv.rev)
 	what := base + " ↔ Working copy"
 	left, _, twoFiles := filesOf(dv.rev)
@@ -186,8 +186,8 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	}
 	tip := ""
 	if old != "" { // the names say more than what is compared
-		if what, tip = old+" → "+dv.path, what; parentPath(old) == parentPath(dv.path) {
-			what = baseName(old) + " → " + baseName(dv.path)
+		if what, tip = old+" → "+now, what; parentPath(old) == parentPath(now) {
+			what = baseName(old) + " → " + baseName(now)
 		}
 	}
 	// The counts matter most, then what is compared, then the summary: when
@@ -222,10 +222,11 @@ func (s *State) diffCounts(dv *diffView, p *theme.Palette) []layout.Run {
 	}
 	if !dv.loading && dv.err == nil {
 		del, ins := dv.removed, dv.added
+		old, _ := s.diffNames(dv)
 		switch {
 		case dv.pending != nil:
 			runs = append(runs, layout.Run{Text: "  ·  Comparing…", Style: subtle})
-		case del+ins == 0 && dv.endings == "" && s.renamedFrom(dv.path, dv.rev) != "":
+		case del+ins == 0 && dv.endings == "" && old != "":
 			runs = append(runs, layout.Run{Text: "  ·  Only its name changed", Style: subtle})
 		case del+ins == 0 && dv.endings == "":
 			runs = append(runs, layout.Run{Text: "  ·  No changes", Style: subtle})

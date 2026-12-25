@@ -258,10 +258,10 @@ func (s *State) pickCompared(path string, fx flatte.Effects[State]) {
 	q.catalog = quickCatalog{actions: s.comparedBranches(path)}
 	q.candidates = func() []quickCandidate { return candidates }
 	q.ranked(rankQuickEntries(candidates, q.catalog, "", true), "")
-	file, generation := onDisk(s.root, path), q.generation
+	root, file, generation := s.root, onDisk(s.root, path), q.generation
 	flatte.Latest(fx, "compare.commits",
 		func(ctx context.Context) ([]vcs.CommitInfo, error) {
-			return vcs.History(ctx, file, 0, 0, comparedCommits)
+			return fileHistory(ctx, root, file, 0, 0, comparedCommits)
 		},
 		func(s *State, commits []vcs.CommitInfo, _ error) { // no repository, no commits
 			q := &s.quick
@@ -272,7 +272,7 @@ func (s *State) pickCompared(path string, fx flatte.Effects[State]) {
 			for _, c := range commits {
 				detail := c.Short() + " · " + c.Author + " · " + c.When.Format(time.DateOnly)
 				actions = append(actions, quickAction{
-					kind: quickEntryRevision, group: "Commits", id: c.Hash, label: c.Summary, detail: detail,
+					kind: quickEntryRevision, group: "Commits", id: commitVersion(c), label: c.Summary, detail: detail,
 					text: quickDisplayText(c.Summary, detail, ""), icon: layout.IconClock,
 				})
 			}
