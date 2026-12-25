@@ -173,12 +173,12 @@ func TestSettingsPageScrolls(t *testing.T) {
 }
 
 // TestEscapeOnPagesGoesBackToTheFiles: pages have no buffer; Escape there
-// (it crashed on Settings) hands focus to the files.
+// hands focus to the files. (Settings closes: TestSettingsOpensInItsSearch.)
 func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
 	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
 	d := openWorkspace(t, root, 160)
-	for _, open := range []flatte.KeyEvent{cmdKey(','), changedFilesKey} {
+	for _, open := range []flatte.KeyEvent{changedFilesKey} {
 		d.Send(open)
 		d.Settle()
 		if d.State().focused() != PaneEditor {
@@ -190,7 +190,6 @@ func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
 		}
 	}
 	// A diff tab, and an editor with nothing open, the same.
-	d.Send(cmdKey('w'))
 	d.Send(cmdKey('w'))
 	d.State().focus.Select(int(PaneTree))
 	selectPath(t, d, "a.txt")
@@ -263,10 +262,10 @@ func TestSettingsSearchFindsAcrossGroups(t *testing.T) {
 		t.Fatalf("no empty state:\n%s", frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEscape))
-	if s.settings.query.Value != "" || s.settings.field != "" {
-		t.Fatal("Esc did not end the search")
+	if s.settings.query.Value != "" || !s.settingsShown() {
+		t.Fatal("Esc did not clear the search")
 	}
-	// ↑/↓ move through the groups while no field has focus.
+	// ↑/↓ move through the groups from the empty search.
 	d.Send(key(flatte.KeyDown))
 	if s.settings.shownGroup() != "editor" {
 		t.Fatalf("↓ showed %q", s.settings.shownGroup())

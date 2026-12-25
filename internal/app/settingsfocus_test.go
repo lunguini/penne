@@ -58,8 +58,9 @@ func TestSettingsTabFocusAndActivate(t *testing.T) {
 		t.Fatalf("Shift-Tab focused %q", st.tabTarget)
 	}
 	d.Send(key(flatte.KeyEscape))
-	if st.tabTarget != "" || s.focused() != PaneEditor {
-		t.Fatal("Escape didn't return to group navigation")
+	d.Settle()
+	if s.tabbed(settingsTab) || s.focused() != PaneEditor {
+		t.Fatal("Escape didn't close the page")
 	}
 }
 

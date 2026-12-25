@@ -101,9 +101,12 @@ func TestSettingsSearchLaysOutWhatIsInView(t *testing.T) {
 	if n := laid(); n != first {
 		t.Fatalf("%d rows laid out back at the top, want %d", n, first)
 	}
-	// The search is the first stop: back from it is the last control.
-	send(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift})
-	show()
+	// The search is the first stop: back from it, past the groups and the
+	// file's rows, is the last control.
+	for range 4 {
+		send(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift})
+		show()
+	}
 	if !strings.HasPrefix(st.tabTarget, setPrefix) || !inView(st.tabTarget) {
 		t.Fatalf("Shift-Tab went to %q, not in view", st.tabTarget)
 	}

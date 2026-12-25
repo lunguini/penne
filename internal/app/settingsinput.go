@@ -69,7 +69,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		if st.field != keySettingsSearch {
 			s.commitField(fx)
 		}
-		st.field = keySettingsSearch
+		st.field, st.tabTarget = keySettingsSearch, keySettingsSearch
 		s.focus.Select(int(PaneEditor))
 		s.inputEvent(m, fx)
 		return true
@@ -85,6 +85,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return false
 	}
 	key, option, _ := strings.Cut(key, ":") // a control's part: key:part
+	if key == "row" && switchField(&st.cfg, option) != nil {
+		key, option = option, "" // a switch's name and description are its label
+	}
 	if (option != "" || !s.flipSetting(key)) && !s.valueSettingClick(key, option, m, fx) {
 		return true
 	}
@@ -288,6 +291,21 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if s.settingsTabKey(k, fx) || s.choiceEvent(k, fx) || s.glassKey(k, fx) {
 		return true
 	}
+	if k.Key == flatte.KeyEscape && k.Mod == 0 && s.activeOverlay() == overlayNone {
+		s.settingsEscape(fx)
+		return true
+	}
+	if st.field == keySettingsSearch && k.Mod == 0 && (k.Key == flatte.KeyDown || k.Key == flatte.KeyUp) && s.activeOverlay() == overlayNone {
+		// On from the search: to what it found, or through the groups.
+		if strings.TrimSpace(st.query.Value) != "" {
+			if k.Key == flatte.KeyDown {
+				s.tabSettings(false, fx)
+			}
+			return true
+		}
+		s.takeSettingsStop(settingsStop{id: idSettingsGroups}, fx)
+		st.field = ""
+	}
 	if st.tabTarget == "" && st.field == "" && st.query.Value == "" && st.shownGroup() == "keyboard" && k.Mod == 0 && s.activeOverlay() == overlayNone {
 		s.ensureShortcutTree()
 		if s.shortcutTreeKey(k) { // over the commands, ↑ ↓ ← → Enter are the tree's
@@ -313,13 +331,8 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 		return false
 	}
-	if st.field == keySettingsSearch && k.Key == flatte.KeyEscape {
-		s.cancelFieldPaste(&st.query)
-		st.query, st.field = flatui.TextField{}, "" // Esc ends the search
-		return true
-	}
 	switch {
-	case k.Key == flatte.KeyEnter, k.Key == flatte.KeyEscape, k.Key == flatte.KeyTab:
+	case k.Key == flatte.KeyEnter, k.Key == flatte.KeyTab:
 		field := st.field
 		s.commitField(fx)
 		if k.Key == flatte.KeyEnter && st.tabTarget != "" {

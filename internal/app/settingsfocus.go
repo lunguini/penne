@@ -70,12 +70,17 @@ func (s *State) settingSelect(d settingDef) bool {
 
 // settingsStops follows the form's section order and includes only controls
 // that are present and enabled. The group list and shortcuts outline each
-// take one stop: arrows navigate inside them.
+// take one stop: arrows navigate inside them. What a search found comes
+// right after it.
 func (s *State) settingsStops() []settingsStop {
 	st := &s.settings
-	stops := []settingsStop{{keySettingsSearch, true}, {idSettingsGroups, false}}
+	search, rest := settingsStop{keySettingsSearch, true}, []settingsStop{{idSettingsGroups, false}}
 	if _, ok := s.rects[idSettingsOpenFile]; ok {
-		stops = append(stops, settingsStop{idSettingsOpenFile, false}, settingsStop{idSettingsRevealFile, false})
+		rest = append(rest, settingsStop{idSettingsOpenFile, false}, settingsStop{idSettingsRevealFile, false})
+	}
+	stops, searching := []settingsStop{search}, strings.TrimSpace(st.query.Value) != ""
+	if !searching {
+		stops = append(stops, rest...)
 	}
 	for _, section := range st.shownSections(s.settingDefinitions()) {
 		for _, d := range section.defs {
@@ -98,6 +103,9 @@ func (s *State) settingsStops() []settingsStop {
 				stops = append(stops, settingsStop{setPrefix + row.ID + resetSuffix, false})
 			}
 		}
+	}
+	if searching {
+		stops = append(stops, rest...)
 	}
 	return stops
 }
@@ -177,6 +185,23 @@ func (s *State) revealSettingsFocus() {
 	st.scroll.at = s.clampGlide(revealSpan(st.scroll.at, float64(r.Y-content.Y), float64(r.Y+r.H-content.Y), float64(view.H), true), idSettingsView, idSettingsContent)
 }
 
+// settingsEscape is Escape on the page: it leaves the field of a setting,
+// clears the search, then closes the page.
+func (s *State) settingsEscape(fx flatte.Effects[State]) {
+	st := &s.settings
+	switch {
+	case st.field != "" && st.field != keySettingsSearch:
+		s.commitField(fx)
+		st.tabTarget = ""
+	case st.query.Value != "":
+		s.cancelFieldPaste(&st.query)
+		st.query = flatui.TextField{}
+		s.focusSettingsSearch(fx)
+	default:
+		s.closeSettings(fx)
+	}
+}
+
 // settingsTabKey handles the non-text controls whose focus was given by
 // Tab. An open Select retains its own keys and Escape.
 func (s *State) settingsTabKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
@@ -189,8 +214,7 @@ func (s *State) settingsTabKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool
 		return false
 	}
 	if k.Key == flatte.KeyEscape {
-		st.tabTarget, st.control = "", ""
-		return st.field == "" // fields still commit (or end the search)
+		return false // settingsEscape's
 	}
 	if st.field != "" {
 		return false

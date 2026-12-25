@@ -303,7 +303,6 @@ func TestFindBarWaitsOutPages(t *testing.T) {
 	d.Send(cmdKey(','))
 	d.Send(key(flatte.KeyEnter))
 	d.Send(cmdKey('g'))
-	d.Send(key(flatte.KeyEscape))
 	d.Settle()
 	if strings.Contains(frameText(d.Frame()), "Replace") || d.State().findShown() {
 		t.Fatalf("the find bar shows on Settings:\n%s", frameText(d.Frame()))
