@@ -110,6 +110,9 @@ func TestParameterInfoAndQuickDocumentation(t *testing.T) {
 	if s.docInfo.open {
 		t.Fatal("Escape left the documentation shown")
 	}
+	if s.focused() != PaneEditor {
+		t.Fatal("Escape on the documentation left the editor too")
+	}
 }
 
 // Documentation taller than the room beside the caret scrolls under the

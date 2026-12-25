@@ -63,8 +63,8 @@ func casedLetters(word, target string, pos []int) int {
 	return n
 }
 
-// rankCompletion ranks items by word (their order is the source's), with
-// accepted the language's history of chosen labels, most recent first.
+// rankCompletion ranks items by word (their order is the source's), each by
+// what of it the item would replace (completionItem.skip), with accepted the language's history of chosen labels, most recent first.
 // It reads only its arguments, so it runs off the loop.
 func rankCompletion(items []completionItem, word string, accepted []string) []fuzzy.Hit {
 	type ranked struct {
@@ -73,9 +73,20 @@ func rankCompletion(items []completionItem, word string, accepted []string) []fu
 		preselect, private               bool
 	}
 	out := make([]ranked, 0, len(items))
-	for i, it := range items {
-		target := orLabel(it.filter, it)
-		score, pos, ok := fuzzy.Match(word, target)
+	matchers := map[int]*fuzzy.Matcher{} // by skip: one, or few
+	all := word
+	for i := range items {
+		it := &items[i]
+		if it.skip > len(all) {
+			continue // the caret went back before what it replaces
+		}
+		word, m := all[it.skip:], matchers[it.skip]
+		if m == nil {
+			m = fuzzy.NewMatcher(word)
+			matchers[it.skip] = m
+		}
+		target := orLabel(it.filter, *it)
+		score, pos, ok := m.Match(target)
 		if !ok {
 			continue
 		}
@@ -175,7 +186,7 @@ func (s *State) rememberAccepted(lang, label string) {
 	if s.accepted == nil {
 		s.accepted = map[string][]string{}
 	}
-	h := slices.Insert(s.accepted[lang], 0, label)
+	h := slices.Insert(s.accepted[lang], 0, strings.Clone(label)) // its own: the item's is a part of the server's whole answer
 	s.accepted[lang] = h[:min(len(h), acceptedLimit)]
 }
 

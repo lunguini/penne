@@ -30,11 +30,24 @@ const (
 // ignoring case, with a score (higher is better) and the matched rune
 // indexes into target. An empty query matches everything with score 0.
 func Match(query, target string) (score int, pos []int, ok bool) {
-	if query == "" {
+	return NewMatcher(query).Match(target)
+}
+
+// Matcher matches one query against many targets.
+type Matcher struct {
+	q []rune
+	m matcher
+}
+
+// NewMatcher returns the Matcher of query.
+func NewMatcher(query string) *Matcher { return &Matcher{q: foldRunes(query)} }
+
+// Match is Match of the matcher's query.
+func (m *Matcher) Match(target string) (score int, pos []int, ok bool) {
+	if len(m.q) == 0 {
 		return 0, nil, true
 	}
-	var m matcher
-	return m.match(foldRunes(query), target)
+	return m.m.match(m.q, target)
 }
 
 // Words reports whether each word of query is in target as one run of

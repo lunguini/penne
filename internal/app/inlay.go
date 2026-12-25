@@ -186,14 +186,20 @@ func (v paneView) drawHints(i int, dl livemd.Display, st codeStyle) (livemd.Disp
 		if h.swatch == nil || k >= len(dl.Inserts) {
 			continue
 		}
-		shown := theme.Over(*h.swatch, st.ground)
-		if out[k] = fg(shown); theme.Contrast(shown, st.ground) < swatchSeen {
+		shown, seen := swatchColor(*h.swatch, st.ground)
+		if out[k] = fg(shown); !seen {
 			out[k] = st.ring
 			at := dl.Inserts[k][0]
 			dl.Text = dl.Text[:at] + swatchRing + dl.Text[at+len(swatchMark):]
 		}
 	}
 	return dl, out
+}
+
+// swatchColor is c as it shows on ground, and whether it is seen there.
+func swatchColor(c, ground color.NRGBA) (shown color.NRGBA, seen bool) {
+	shown = theme.Over(c, ground)
+	return shown, theme.Contrast(shown, ground) >= swatchSeen
 }
 
 // swatchSeen is the least contrast with the code's ground at which a color is

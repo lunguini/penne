@@ -317,7 +317,7 @@ func workbenchColors(colors map[string]string) found {
 			continue
 		}
 		for _, v := range vals {
-			c, ok := parseColor(v)
+			c, ok := ParseColor(v)
 			f.set(r.role, c, ok)
 		}
 	}

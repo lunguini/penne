@@ -970,6 +970,28 @@ func designSurfaces() []designSurface {
 			snapshotCompletion(t, s, l)
 			return s
 		}},
+		{"class-completion", func(t *testing.T) *State { // Tailwind's classes, a color's swatch in the mark's place
+			root := copyFixture(t)
+			if err := os.WriteFile(filepath.Join(root, "box.tsx"), []byte("export const box = <div className=\"bg-e\">hi</div>\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s := testScannedState(t, root, "box.tsx")
+			s.focus.Select(int(PaneEditor))
+			f := s.currentFile()
+			cur := buffer.Pos{Col: strings.Index(f.doc.Line(0), "bg-e") + len("bg-e")}
+			f.doc.SetCursor(cur, false)
+			var l completionList
+			for _, c := range []struct{ label, color string }{{"bg-emerald-50", "#ecfdf5"}, {"bg-emerald-500", "#00bc7d"}, {"bg-emerald-950", "#002c22"}, {"bg-emerald-500/50", "#00bc7d80"}, {"bg-ellipse", ""}} {
+				it := completionItem{label: c.label, server: true, edit: textEdit{from: buffer.Pos{Col: cur.Col - len("bg-e")}, to: cur, text: c.label}}
+				if v, ok := extension.ParseColor(c.color); ok {
+					it.kind, it.swatch = kindColor, v
+				}
+				l.items = append(l.items, it)
+			}
+			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Col: cur.Col - len("bg-e")}, back: len("bg-"), joins: "-", asked: cur, prefix: "bg-e"}
+			snapshotCompletion(t, s, l)
+			return s
+		}},
 		{"markdown-link-completion", func(t *testing.T) *State {
 			root := copyFixture(t)
 			for name, text := range map[string]string{
@@ -1321,7 +1343,7 @@ func snapshotPacks(t *testing.T, s *State, packs ...extension.Built) {
 func snapshotCompletion(t *testing.T, s *State, l completionList) {
 	c := &s.completion
 	c.ranking = noRanking
-	s.completionAnswered(c.seq, completionAnswer{list: l, word: c.prefix, hits: rankCompletion(l.items, c.prefix, nil)}, nil, flatte.Effects[State]{})
+	s.completionAnswered(c.seq, completionAnswer{list: l, start: c.start.Col, joins: c.joins, word: c.prefix, hits: rankCompletion(l.items, c.prefix, nil)}, nil, flatte.Effects[State]{})
 	if c.cursor < len(c.hits) {
 		item := c.hits[c.cursor].Index
 		c.panel = completionPanelOf(t.Context(), c.items[item])

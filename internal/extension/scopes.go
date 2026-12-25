@@ -72,5 +72,5 @@ func matchScope(rules []tokenRule, scope string) (color.NRGBA, bool) {
 	if at < 0 {
 		return color.NRGBA{}, false
 	}
-	return parseColor(rules[at].fg)
+	return ParseColor(rules[at].fg)
 }

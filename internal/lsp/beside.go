@@ -319,9 +319,15 @@ func (s *Service) from(origin *Service) *Service {
 func mergeCompletions(answers []CompletionList) CompletionList {
 	type name struct{ label, text string }
 	var out CompletionList
+	some := slices.DeleteFunc(slices.Clone(answers), func(l CompletionList) bool {
+		out.Incomplete = out.Incomplete || l.Incomplete
+		return len(l.Items) == 0
+	})
+	if len(some) == 1 { // the most there are (Tailwind's 23,000) come alone
+		return CompletionList{Items: some[0].Items, Incomplete: out.Incomplete}
+	}
 	seen := map[name]bool{}
-	for _, list := range answers {
-		out.Incomplete = out.Incomplete || list.Incomplete
+	for _, list := range some {
 		for _, item := range list.Items {
 			if k := (name{item.Label, item.Edit.NewText}); !seen[k] {
 				seen[k] = true

@@ -992,6 +992,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 	if s.docInfo.open && !s.is(k, mParameterInfo) && !s.is(k, mQuickDoc) {
 		s.closeDocInfo() // any other key ends the answer at the caret
+		if k.Key == flatte.KeyEscape && k.Mod == 0 && !s.completion.open {
+			return // and Esc does only that: the caret stays in the code
+		}
 	}
 	if s.chordWait.on { // a sequence's second stroke is the sequence's
 		s.secondStroke(k, fx)
