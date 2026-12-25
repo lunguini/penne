@@ -168,6 +168,11 @@ func (s *State) revealSettingsFocus() {
 	if _, ok := s.rects[id+":track"]; ok {
 		id += ":track"
 	}
+	if top, bottom, ok := s.shortcutSpan(id); ok { // its row may be out of view, so not laid out
+		st.revealDue = false
+		st.scroll.at = s.clampGlide(revealSpan(st.scroll.at, top, bottom, st.viewLines, false), idSettingsView, idSettingsContent)
+		return
+	}
 	view, haveView := s.rects[idSettingsView]
 	content := s.rects[idSettingsContent]
 	r, ok := s.rects[id]

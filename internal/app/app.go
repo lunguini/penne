@@ -763,6 +763,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	}
 	if s.settingsShown() && s.line > 0 {
 		s.settings.viewLines = points[idSettingsView].H / s.line
+		s.measureShortcuts(points)
 		if s.settings.revealDue {
 			s.revealSettingsFocus()
 		}

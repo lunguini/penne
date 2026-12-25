@@ -202,19 +202,33 @@ func (s *State) chooseLanguage(always bool, fx flatte.Effects[State]) {
 		s.closeLanguage()
 		return
 	}
-	item := q.items[q.hits[q.cursor].Index]
-	lang := item.name
+	lang := q.items[q.hits[q.cursor].Index].name
 	if always {
-		if ext := filepath.Ext(q.path); ext != "" {
-			if lang == "" {
-				lang, _ = s.languageFor(q.path)
-			}
-			s.setLanguage(q.path, lang, true, fx)
+		always, ok := s.alwaysLanguage()
+		if !ok {
+			return // the button is off too: the list stays, to choose in
 		}
+		s.setLanguage(q.path, always, true, fx)
 	} else {
 		s.setLanguage(q.path, lang, false, fx)
 	}
 	s.closeLanguage()
+}
+
+// alwaysLanguage is the language the picker's row would give every file with
+// the open one's extension, and whether that changes anything: a file with no
+// extension has none to give, and the language its extension has already is
+// not to be fixed by a press before one was picked.
+func (s *State) alwaysLanguage() (lang string, ok bool) {
+	q := &s.language
+	if q.cursor < 0 || q.cursor >= len(q.hits) {
+		return "", false
+	}
+	current, source := s.languageFor(q.path)
+	if lang = q.items[q.hits[q.cursor].Index].name; lang == "" {
+		lang = current
+	}
+	return lang, filepath.Ext(q.path) != "" && (lang != current || source == "file")
 }
 
 func (s *State) setLanguage(path, lang string, always bool, fx flatte.Effects[State]) {
@@ -362,7 +376,12 @@ func (s *State) languagePanel(frameW int, g bool, _ *theme.Palette) layout.Node 
 	}
 	var header []layout.Node
 	if ext := filepath.Ext(q.path); ext != "" && q.ext == "" {
-		header = []layout.Node{layout.NewSpacer(), layout.Button{NodeBase: layout.NodeBase{ID: idLanguageAlways}, Label: "Always for " + strings.ToLower(ext), Disabled: len(q.hits) == 0}}
+		label := "Always for " + strings.ToLower(ext)
+		lang, ok := s.alwaysLanguage()
+		if ok {
+			label = "Always " + syntax.DisplayName(lang) + " for " + strings.ToLower(ext)
+		}
+		header = []layout.Node{layout.NewSpacer(), layout.Button{NodeBase: layout.NodeBase{ID: idLanguageAlways}, Label: label, Disabled: !ok}}
 	}
 	return kit.Popover{ID: idLanguagePanel, Anchor: anchor, Width: pickerWidth(frameW, g), Header: header, Field: in, FieldIcon: layout.IconSearch,
 		Rows: rows, Empty: "No matching languages"}.Layout()
