@@ -127,7 +127,7 @@ func (s *State) languageServiceFor(key serviceKey, dir string, fx flatte.Effects
 	}
 	server, ok := s.languageServerFor(lang)
 	if !s.userLanguageServer(lang) && s.settings.cfg.LanguageServerChoices[lang] == "" {
-		builtin, hasBuiltin := lsp.Servers[lang]
+		builtin, hasBuiltin := lsp.ConfigFor(lang)
 		if !ok && !hasBuiltin || ok && hasBuiltin && server.Command == builtin.Command {
 			if legacy, exists := s.installedLegacyServerOption(lang); exists {
 				server, ok = legacy.Server, true

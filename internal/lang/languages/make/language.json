@@ -1,0 +1,7 @@
+{
+	"name": "Makefile",
+	"extensions": [".mk", ".mak"],
+	"filenames": ["makefile", "gnumakefile"],
+	"comments": {"lineComment": "#"},
+	"indent": {"tabsOnly": true}
+}

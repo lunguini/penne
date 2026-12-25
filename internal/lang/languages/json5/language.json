@@ -1,0 +1,5 @@
+{
+	"name": "JSON5",
+	"extensions": [".json5"],
+	"comments": {"lineComment": "//", "blockComment": ["/*", "*/"]}
+}

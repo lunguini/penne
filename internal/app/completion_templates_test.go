@@ -190,26 +190,6 @@ func TestUserTemplates(t *testing.T) {
 	}
 }
 
-func TestValidTemplate(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		key, body string
-		ok        bool
-	}{
-		{"fori", "for $1 {}", true},
-		{"x_1", "${1:a} \\${ ${2:b}", true},
-		{"", "x", false},
-		{"9x", "x", false},
-		{"a-b", "x", false},
-		{"ok", "  ", false},
-		{"ok", "${1:open", false},
-	} {
-		if err := validTemplate(c.key, c.body); (err == nil) != c.ok {
-			t.Errorf("validTemplate(%q, %q) = %v", c.key, c.body, err)
-		}
-	}
-}
-
 // Bodies take the line's indentation and the file's indent unit; an
 // expression stands for itself, snippet characters and all.
 func TestExpandTemplate(t *testing.T) {
@@ -220,12 +200,6 @@ func TestExpandTemplate(t *testing.T) {
 	}
 	if len(stops) != 1 || stops[0].n != 0 || text[:stops[0].from] != "if (a.b(\"$x}\")) {\n    " {
 		t.Fatalf("stops %+v", stops)
-	}
-	if got := templateLanguage("tsx"); got != "typescript" {
-		t.Fatalf("tsx templates are %q's", got)
-	}
-	if _, ok := postfixTemplates[templateLanguage("javascript")]; !ok {
-		t.Fatal("javascript has no postfix templates")
 	}
 }
 

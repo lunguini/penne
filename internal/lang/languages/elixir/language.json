@@ -1,0 +1,4 @@
+{
+	"name": "Elixir",
+	"extensions": [".ex", ".exs"]
+}

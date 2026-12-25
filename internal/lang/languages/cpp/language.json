@@ -1,0 +1,15 @@
+{
+	"name": "C++",
+	"extensions": [".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"],
+	"extends": "_braces",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"strings": {"endOnLine": true, "multiline": ["R\""], "preprocessor": true},
+	"server": {"command": "clangd", "install": "xcode-select --install"},
+	"testFiles": ["*_test.cc", "*_unittest.cc", "*_test.cpp", "*_unittest.cpp"]
+}

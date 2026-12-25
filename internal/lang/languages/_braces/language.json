@@ -1,0 +1,6 @@
+// What the languages with C's comments and switch share.
+{
+	"comments": {"lineComment": "//", "blockComment": ["/*", "*/"]},
+	// The labels of a switch, over the brackets.
+	"indentationRules": {"increaseIndentPattern": "^\\s*(case .*|default.*):$"}
+}

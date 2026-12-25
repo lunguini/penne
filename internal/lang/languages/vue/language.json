@@ -1,0 +1,14 @@
+{
+	"name": "Vue",
+	"extensions": [".vue"],
+	"extends": "_component",
+	"server": {
+		"command": "vue-language-server",
+		"args": ["--stdio"],
+		"install": "npm i -D @vue/language-server",
+		"needsNode": true,
+		"sectionedSettings": true
+	},
+	"node": true,
+	"testFiles": ["*.test.vue", "*.spec.vue"]
+}

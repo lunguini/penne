@@ -1,9 +1,7 @@
 package app
 
 import (
-	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -394,7 +392,7 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 // for each language a built-in server serves.
 func (s *State) formatSettings() (rows []settingDef) {
 	e := &s.settings.cfg.Editor
-	for _, lang := range formatLanguages() {
+	for _, lang := range lsp.Languages() {
 		key := keyFormatOnSave + ":" + lang
 		_, own := e.FormatOnSaveLanguages[lang]
 		rows = append(rows, settingDef{key: key, group: "languages", section: "Format on save", name: syntax.DisplayName(lang),
@@ -406,19 +404,11 @@ func (s *State) formatSettings() (rows []settingDef) {
 	return rows
 }
 
-// formatLanguages are the languages Format on save lists: the ones the
-// built-in servers serve, by name.
-func formatLanguages() []string {
-	langs := slices.Collect(maps.Keys(lsp.Servers))
-	sort.Strings(langs)
-	return langs
-}
-
 // flipFormatLanguage turns Format on save on or off for language alone; a
 // choice that is the setting's own is no choice, so it is dropped.
 func (s *State) flipFormatLanguage(language string) {
 	e := &s.settings.cfg.Editor
-	if _, known := lsp.Servers[language]; !known {
+	if _, known := lsp.ConfigFor(language); !known {
 		return
 	}
 	want := !e.FormatsOnSave(language)

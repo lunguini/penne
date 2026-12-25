@@ -1,0 +1,13 @@
+{
+	"name": "Swift",
+	"extensions": [".swift"],
+	"extends": "_braces",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"testFiles": ["*Test.swift", "*Tests.swift"]
+}

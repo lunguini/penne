@@ -1,0 +1,20 @@
+{
+	"name": "Rust",
+	"extensions": [".rs"],
+	"comments": {"lineComment": "//", "blockComment": ["/*", "*/"]},
+	// An apostrophe is a lifetime as often as a quote.
+	"autoClosingPairs": [["{", "}"], ["[", "]"], ["(", ")"], {"open": "\"", "close": "\"", "notIn": ["string"]}],
+	"server": {"command": "rust-analyzer", "install": "rustup component add rust-analyzer", "needsProject": true},
+	"postfixTemplates": {
+		"if": "if $EXPR {\n\t$0\n}",
+		"match": "match $EXPR {\n\t$0\n}",
+		"let": "let ${1:v} = $EXPR;$0",
+		"return": "return $EXPR;$0"
+	},
+	"surroundTemplates": [
+		{"label": "if…", "body": "if ${1:condition} {\n\t$EXPR\n}$0"},
+		{"label": "loop", "body": "loop {\n\t$EXPR\n}$0"},
+		{"label": "block {}", "body": "{\n\t$EXPR\n}$0"}
+	],
+	"testFiles": ["*_test.rs", "tests.rs"]
+}

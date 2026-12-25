@@ -1,0 +1,5 @@
+{
+	"name": "C#",
+	"extensions": [".cs"],
+	"testFiles": ["*Test.cs", "*Tests.cs"]
+}

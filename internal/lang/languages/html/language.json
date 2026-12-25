@@ -1,0 +1,14 @@
+{
+	"name": "HTML",
+	"aliases": ["htm"],
+	"extensions": [".html", ".htm"],
+	"comments": {"blockComment": ["<!--", "-->"]},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"tags": true
+}

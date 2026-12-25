@@ -1,0 +1,15 @@
+{
+	"name": "C",
+	"extensions": [".c", ".h"],
+	"extends": "_braces",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"strings": {"endOnLine": true, "multiline": ["R\""], "preprocessor": true},
+	"server": {"command": "clangd", "install": "xcode-select --install"},
+	"testFiles": ["*_test.c", "test_*.c"]
+}

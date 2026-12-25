@@ -1,0 +1,7 @@
+{
+	"name": "PHP",
+	"extensions": [".php"],
+	"indentationRules": {"increaseIndentPattern": "^\\s*(case .*|default.*):$"},
+	"strings": {"single": true},
+	"testFiles": ["*Test.php"]
+}

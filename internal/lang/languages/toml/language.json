@@ -1,0 +1,13 @@
+{
+	"name": "TOML",
+	"extensions": [".toml"],
+	"comments": {"lineComment": "#"},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"server": {"command": "tombi", "args": ["lsp", "--quiet"], "install": "brew install tombi"}
+}

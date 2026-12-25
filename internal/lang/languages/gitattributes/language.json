@@ -1,0 +1,5 @@
+{
+	"name": "Git Attributes",
+	"filenames": [".gitattributes"],
+	"comments": {"lineComment": "#"}
+}

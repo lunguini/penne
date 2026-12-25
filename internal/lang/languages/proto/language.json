@@ -1,0 +1,4 @@
+{
+	"name": "Protocol Buffers",
+	"extensions": [".proto"]
+}

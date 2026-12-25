@@ -1,0 +1,5 @@
+{
+	"name": "Zig",
+	"extensions": [".zig"],
+	"server": {"command": "zls", "install": "brew install zls"}
+}

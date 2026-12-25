@@ -1,0 +1,30 @@
+go: x_test
+py: x_test test_x conftest
+pyi: 
+js: x.test x.spec vitest.setup vitestSetup setupTests jest.setup
+jsx: x.test x.spec
+mjs: x.test x.spec vitest.setup
+cjs: x.test x.spec jest.setup
+ts: x.test x.spec vitest.setup vitestSetup setupTests jest.setup
+tsx: x.test x.spec setupTests
+mts: 
+cts: 
+vue: x.test x.spec
+svelte: 
+rs: x_test tests
+java: xTest xTests xIT setupTests
+kt: xTest xTests setupTests
+kts: 
+cs: xTest xTests setupTests
+swift: xTest xTests setupTests
+php: xTest
+rb: x_test x_spec test_x
+c: x_test test_x
+cc: x_test x_unittest
+cpp: x_test x_unittest
+cxx: 
+h: 
+hpp: 
+lua: 
+ex: 
+GO: 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/lsp"
 )
 
@@ -47,7 +48,7 @@ func (s *State) formatThenSave(f *openFile, fx flatte.Effects[State]) {
 	format := func(s *State, notice string) {
 		s.formatForSave(f, deadline, fx, func(s *State, more string) { finish(s, firstNotice(notice, more)) })
 	}
-	if f.lang == "go" {
+	if server := lang.For(f.lang).Server; server != nil && server.OrganizeImportsOnSave {
 		s.organizeForSave(f, deadline, fx, format)
 		return
 	}

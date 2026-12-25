@@ -1,0 +1,22 @@
+{
+	"name": "JSON",
+	"aliases": ["jsonc"],
+	"extensions": [
+		".json",
+		".jsonc",
+		".ndjson",
+		".tmlanguage",
+		".sublime-settings",
+		".sublime-commands",
+		".code-workspace",
+		".code-snippets"
+	],
+	"filenames": [".babelrc", ".eslintrc", ".jsfmtrc", ".jshintrc", ".prettierrc", ".swcrc"],
+	"autoClosingPairs": [["{", "}"], ["[", "]"], ["(", ")"], {"open": "\"", "close": "\"", "notIn": ["string"]}],
+	"server": {
+		"command": "vscode-json-language-server",
+		"args": ["--stdio"],
+		"install": "npm i -g vscode-langservers-extracted",
+		"needsNode": true
+	}
+}

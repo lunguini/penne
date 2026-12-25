@@ -1,0 +1,13 @@
+{
+	"name": "CSS",
+	"aliases": ["postcss", "pcss"],
+	"extensions": [".css"],
+	"comments": {"blockComment": ["/*", "*/"]},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	]
+}

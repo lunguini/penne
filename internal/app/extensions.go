@@ -18,6 +18,7 @@ import (
 
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/extension"
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -239,13 +240,13 @@ func (st *settingsState) knownTheme(name string) bool {
 func (st *settingsState) packTemplates() map[string][]codeTemplate {
 	out := map[string][]codeTemplate{}
 	for _, p := range st.enabledPacks() {
-		for lang, set := range p.Contributes.Snippets {
+		for id, set := range p.Contributes.Snippets {
 			for _, key := range slices.Sorted(maps.Keys(set)) {
 				body := set[key].Body
-				if validTemplate(key, body) != nil {
+				if lang.ValidTemplate(key, body) != nil {
 					continue
 				}
-				out[lang] = putTemplate(out[lang], codeTemplate{key: key, body: body})
+				out[id] = putTemplate(out[id], codeTemplate{key: key, body: body})
 			}
 		}
 	}

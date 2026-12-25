@@ -1,0 +1,48 @@
+{
+	"name": "Python",
+	"extensions": [".py", ".pyi", ".pyw"],
+	"comments": {"lineComment": "#"},
+	"indentationRules": {"increaseIndentPattern": ":$"},
+	"strings": {"endOnLine": true, "multiline": ["\"\"\"", "'''"], "single": true},
+	"server": {
+		"label": "ty (Rust)",
+		"command": "ty",
+		"args": ["server"],
+		"install": "curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh",
+		"addCalls": true
+	},
+	"serverChoices": {
+		"about": "ty is a native Rust type checker with a full language server. Pyright is the previous Node-based server.",
+		"others": [
+			{
+				"id": "pyright-langserver",
+				"label": "Pyright (Node)",
+				"legacy": true,
+				"server": {"command": "pyright-langserver", "args": ["--stdio"], "install": "npm i -g pyright", "needsNode": true}
+			}
+		]
+	},
+	"templates": {
+		"main": "if __name__ == \"__main__\":\n\t${1:main()}$0",
+		"def": "def ${1:name}($2):\n\t${0:pass}"
+	},
+	"postfixTemplates": {
+		"if": "if $EXPR:\n\t$0",
+		"not": "not $EXPR$0",
+		"for": "for ${1:item} in $EXPR:\n\t$0",
+		"print": "print($EXPR)$0",
+		"return": "return $EXPR$0"
+	},
+	"surroundTemplates": [
+		{"label": "if…", "body": "if ${1:condition}:\n\t$EXPR\n$0"},
+		{"label": "try / except", "body": "try:\n\t$EXPR\nexcept ${1:Exception} as ${2:error}:\n\t$0"},
+		{"label": "with…", "body": "with ${1:context}:\n\t$EXPR\n$0"},
+		{"label": "for…", "body": "for ${1:item} in ${2:items}:\n\t$EXPR\n$0"}
+	],
+	"keywords": [
+		"and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else",
+		"except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not",
+		"or", "pass", "raise", "return", "try", "while", "with", "yield"
+	],
+	"testFiles": ["test_*.py", "*_test.py", "conftest.py"]
+}
