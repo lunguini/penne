@@ -57,8 +57,10 @@ func branchRev(id, fork, tip string) string {
 	return id + "\x00" + fork + ".." + tip
 }
 
-// branchRevOf is a branchRev's review, and its revisions as git has them.
+// branchRevOf is a branchRev's review, and its revisions as git has them
+// (of any other revision too: a namedRev's without the names).
 func branchRevOf(rev string) (id, revs string, ok bool) {
+	_, _, rev = namesOf(rev)
 	if !restore.IsBranchReview(rev) {
 		return "", rev, false
 	}

@@ -118,7 +118,7 @@ func (s *State) openHistory(path string, from, to int, fx flatte.Effects[State])
 	root, file := s.root, onDisk(s.root, path)
 	flatte.Latest(fx, "history:"+key,
 		func(ctx context.Context) ([]vcs.CommitInfo, error) {
-			return vcs.History(ctx, file, from, to, historyLimit)
+			return fileHistory(ctx, root, file, from, to, historyLimit)
 		},
 		func(s *State, commits []vcs.CommitInfo, err error) {
 			if s.root != root || s.histories[key] != hl {
@@ -160,8 +160,8 @@ func (s *State) openHistoryRow(hl *historyList, i int, fx flatte.Effects[State])
 	}
 	hl.list.Select(i)
 	c := hl.commits[i]
-	s.openDiff(hl.path, commitRev(c.Hash), false, fx)
-	dv := s.diffs[diffKey(hl.path, commitRev(c.Hash))]
+	s.openDiff(hl.path, commitChange(c), false, fx)
+	dv := s.diffs[diffKey(hl.path, commitChange(c))]
 	if dv == nil {
 		return
 	}
@@ -205,7 +205,8 @@ func (hl *historyList) chosenTwo() string {
 	if hl.local || len(two) != 2 || two[1] >= len(hl.commits) {
 		return ""
 	}
-	return hl.commits[two[1]].Hash + ".." + hl.commits[two[0]].Hash
+	older, newer := hl.commits[two[1]], hl.commits[two[0]]
+	return namedRev(older.Names[1], newer.Names[1], older.Hash+".."+newer.Hash)
 }
 
 // historyMenu is row i's menu, or the two selected rows'.
@@ -213,15 +214,15 @@ func historyMenu(hl *historyList, i int) []flatte.MenuItem {
 	if hl == nil || hl.local || i >= len(hl.commits) {
 		return nil
 	}
-	hash := hl.commits[i].Hash
+	c := hl.commits[i]
 	if two := hl.chosenTwo(); two != "" && hl.list.IsSelected(i) {
 		return []flatte.MenuItem{action(actHistoryCompare, hl.path+"\n"+two, "Compare Selected Commits")}
 	}
-	copyHash := action(actHistoryCopy, hash, "Copy Hash")
+	copyHash := action(actHistoryCopy, c.Hash, "Copy Hash")
 	copyHash.Keys = []flatte.KeyEvent{copyHashKey}
 	return []flatte.MenuItem{
-		action(actHistoryOpen, hl.path+"\n"+commitRev(hash), "Compare with Previous"),
-		action(actHistoryCompare, hl.path+"\n"+hash, "Compare with Working Copy"),
+		action(actHistoryOpen, hl.path+"\n"+commitChange(c), "Compare with Previous"),
+		action(actHistoryCompare, hl.path+"\n"+commitVersion(c), "Compare with Working Copy"),
 		menuSep, copyHash,
 	}
 }
@@ -233,7 +234,7 @@ func (s *State) historyAction(act, arg string, fx flatte.Effects[State]) {
 	}
 	path, rev, _ := strings.Cut(arg, "\n")
 	if hl := s.shownHistory(); act == actHistoryOpen && hl != nil && hl.path == path {
-		if i := slices.IndexFunc(hl.commits, func(c vcs.CommitInfo) bool { return commitRev(c.Hash) == rev }); i >= 0 {
+		if i := slices.IndexFunc(hl.commits, func(c vcs.CommitInfo) bool { return commitChange(c) == rev }); i >= 0 {
 			s.openHistoryRow(hl, i, fx) // at the history's lines
 			return
 		}
@@ -246,7 +247,7 @@ func (s *State) historyAction(act, arg string, fx flatte.Effects[State]) {
 func (s *State) compareChosen(hl *historyList, fx flatte.Effects[State]) {
 	rev := hl.chosenTwo()
 	if i := hl.list.Cursor(); rev == "" && i < len(hl.commits) {
-		rev = hl.commits[i].Hash
+		rev = commitVersion(hl.commits[i])
 	}
 	if rev != "" {
 		s.openDiff(hl.path, rev, false, fx)
