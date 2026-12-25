@@ -476,11 +476,11 @@ func TestSetSelsClampsAndCopies(t *testing.T) {
 	}
 }
 
-func TestInsertSpacesToTabLinesUpEachCursor(t *testing.T) {
+func TestInsertSpacesToLinesUpEachCursor(t *testing.T) {
 	d := doc("ab\nabcde")
 	d.SetCursor(buffer.Pos{Line: 0, Col: 2}, false)
 	d.AddCursor(buffer.Pos{Line: 1, Col: 5})
-	d.InsertSpacesToTab()
+	d.InsertSpacesTo(4)
 	if d.Line(0) != "ab  " || d.Line(1) != "abcde   " {
 		t.Fatalf("lines %q %q", d.Line(0), d.Line(1))
 	}

@@ -139,10 +139,11 @@ func (s *State) showParameters(fx flatte.Effects[State]) {
 	}
 }
 
-// indentSnippet is a snippet's lines indented as the line it goes in.
-func indentSnippet(snippet string, text buffer.Text, at buffer.Pos) string {
+// indentSnippet is a snippet's lines indented as the line it goes in, its
+// tabs (a level, in a server's snippet) written as unit.
+func indentSnippet(snippet string, text buffer.Text, at buffer.Pos, unit string) string {
 	if !strings.Contains(snippet, "\n") || at.Line >= text.Lines() {
 		return snippet
 	}
-	return strings.ReplaceAll(snippet, "\n", "\n"+editor.Indent(text.Line(at.Line), at.Col))
+	return strings.ReplaceAll(reindentText(snippet, "\t", unit), "\n", "\n"+editor.Indent(text.Line(at.Line), at.Col))
 }

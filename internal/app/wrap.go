@@ -309,7 +309,7 @@ func (v paneView) atRowCell(r vrow, c int) buffer.Pos {
 	if k > 0 {
 		c -= indent
 	}
-	return buffer.Pos{Line: r.line, Col: v.toSrc(r.line, v.state.tabStops().ColInRow(v.lineText(r.line), rows, k, c))}
+	return buffer.Pos{Line: r.line, Col: v.toSrc(r.line, v.file.doc.Tabs().ColInRow(v.lineText(r.line), rows, k, c))}
 }
 
 // vertical moves the cursors n rows down (up when negative), keeping their
@@ -540,7 +540,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 	top, shown := v.top(), v.shownRows()
 	pal := codePaletteOf(p)
 	lp := livePaletteOf(p)
-	st := v.state.codeStyleOf(p, pal)
+	st := v.codeStyleOf(p, pal)
 	sels := v.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
 	cols := v.state.gutterCols(f.doc.Lines())
 	blank := strings.Repeat(" ", cols)

@@ -142,6 +142,7 @@ func pathFollowers() []pathFollower {
 		{name: "kept state", window: func(s *State, m *windowMove) {
 			r := &s.restore
 			r.views, r.unsaved, r.languages = moveKeys(r.views, m.names), moveKeys(r.unsaved, m.names), moveKeys(r.languages, m.names)
+			r.indents = moveKeys(r.indents, m.names)
 			r.last = nil
 		}},
 		{name: "find", window: func(s *State, m *windowMove) {

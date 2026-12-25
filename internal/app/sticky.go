@@ -111,7 +111,7 @@ func (v paneView) stickyNode(p *theme.Palette, g bool) layout.Node {
 	}
 	s, f := v.state, v.file
 	pal, lp := codePaletteOf(p), livePaletteOf(p)
-	st := s.codeStyleOf(p, pal)
+	st := v.codeStyleOf(p, pal)
 	cols := s.gutterCols(f.doc.Lines())
 	kids := make([]layout.Node, 0, len(scopes)+1)
 	for _, i := range scopes {

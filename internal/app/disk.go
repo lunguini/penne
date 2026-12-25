@@ -13,6 +13,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/codestyle"
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/vcs"
@@ -205,6 +206,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 		version  uint64
 		dirty    bool
 		found    diskChange // what is there now
+		style    codestyle.Style
 	}
 	type checkResult struct {
 		looks       []look
@@ -238,11 +240,13 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 	s.checking = true
 	flatte.Go(fx, "files.compare",
 		func(ctx context.Context) (checkResult, error) {
+			styles := codestyle.NewReader()
 			for i := range looks {
 				if ctx.Err() != nil {
 					return checkResult{}, ctx.Err()
 				}
 				l := &looks[i]
+				l.style = styles.For(paths[i])
 				if l.now, l.err = workspace.Current(paths[i], l.was); l.err != nil || l.now.Gone || l.now.Same(l.was) {
 					continue
 				}
@@ -297,6 +301,9 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 			for _, l := range out.looks {
 				f, found := l.f, l.found
 				found.ver = l.now
+				if s.files[l.path] == f && f.ready() {
+					s.setStyle(f, l.style)
+				}
 				if l.err != nil || f.path != l.path || s.files[l.path] != f || f.saving || f.ver != l.was {
 					continue // closed, saved or chosen meanwhile
 				}

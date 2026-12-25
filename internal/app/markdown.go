@@ -195,7 +195,7 @@ func (s *State) breaks(d *editor.View, sels []editor.Sel) []editor.Replacement {
 		s.parseSmall(f) // the item lines as typed so far
 	}
 	doc := d.Text()
-	unit := func(base string) string { return s.indentUnit(d, base) }
+	unit := func(base string) string { return s.indentAt(f, base) }
 	own := make([]editor.Replacement, len(sels))
 	for k, sel := range sels {
 		rules := syntax.Indent{}

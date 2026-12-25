@@ -335,7 +335,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	left := statusRuns(append([][]layout.Run{caret}, news...))
 	hints := []string{s.chord(mGoToFile) + " go to file", s.chord(mSave) + " save", s.chord(mShowChanges) + " changes"}
 	if f := s.currentFile(); f.ready() {
-		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + f.modeLabel(), Style: subtle})
+		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + "   " + indentLabel(s.indentOf(f.openFile)) + f.modeLabel(), Style: subtle})
 		if s.focused() != PaneTerminal {
 			hints = append(hints, s.chord(mLanguage)+" language")
 		}
@@ -411,6 +411,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 		}
 		file = layout.Row{NodeBase: layout.NodeBase{ID: idStatusFile, PadRight: 2}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang), Chevron: layout.IconChevronDown, Plain: true, Style: subtle},
+			layout.Button{NodeBase: layout.NodeBase{ID: idIndentStatus, Tooltip: s.tip("Choose indentation", mIndentation)}, Label: indentLabel(s.indentOf(f.openFile)), Chevron: layout.IconChevronDown, Plain: true, Style: subtle},
 			layout.Label{Text: f.modeLabel() + "   " + eol + "   UTF-8", Style: subtle},
 		}}
 	}

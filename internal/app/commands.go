@@ -119,6 +119,7 @@ const (
 	mShowWelcome          = "view.welcome"
 	mTerminalFocus        = "view.terminalFocus"
 	mLanguage             = "view.language"
+	mIndentation          = "view.indentation"
 	mSoftWrap             = "view.softWrap"
 	mMarkdownPreview      = "view.markdownPreview"
 	mZoomIn               = "view.zoomIn"
@@ -387,6 +388,7 @@ var commands = []command{
 	{id: mPane3, label: "Pane 3", keys: []string{"cmd+3", "alt+3"}},
 	{id: mPane4, label: "Pane 4", keys: []string{"cmd+4", "alt+4"}},
 	{id: mLanguage, label: "Language…", keys: []string{"cmd+shift+l", "f6", "ctrl+shift+l"}},
+	{id: mIndentation, label: "Indentation…", also: "tabs spaces indent size"},
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
 	{id: mMarkdownPreview, label: "Markdown Live", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
 	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}},

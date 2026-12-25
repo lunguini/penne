@@ -38,7 +38,7 @@ func (s *State) reformat(fx flatte.Effects[State]) {
 	}
 	s.syncLanguageText(svc, f)
 	version, pane := f.doc.Version(), s.pane
-	query := lsp.DocumentQuery{URI: s.fileURI(f.path), Version: f.lspVersion, TabSize: uint32(s.tabStops().Width()), InsertSpaces: s.settings.cfg.Editor.SpacesForTab}
+	query := s.formatQuery(f)
 	service := svc.service
 	flatte.Latest(fx, "edit.format", func(ctx context.Context) ([]lsp.TextEdit, error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)

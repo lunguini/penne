@@ -12,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/codestyle"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
@@ -48,7 +49,9 @@ type fileDoc struct {
 	coloring  bool           // a highlighting pass is running for this file
 	lang      string
 	structure structureCache
-	err       error // load error
+	style     codestyle.Style // what the project says of it (.editorconfig)
+	own       ownIndent       // what its lines do (indent.go)
+	err       error           // load error
 	loading   bool
 
 	ver    workspace.Version    // what the buffer was read from or saved as
@@ -112,6 +115,7 @@ type loaded struct {
 	colors *syntax.Colors
 	large  bool       // past a limit of large-file mode: no colors
 	origin vcs.Origin // not the workspace's own file: whose it is
+	style  codestyle.Style
 }
 
 // passLines is about how many lines one highlighting pass parses (~15 ms),
@@ -123,11 +127,12 @@ const passLines = 600
 // file, the chunks near the view in a huge one). Highlighting is best
 // effort: an unknown language opens as plain text.
 func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
+	style := codestyle.NewReader().For(onDisk(root, path))
 	f, err := readIn(root, path)
 	if err != nil {
-		return loaded{}, err
+		return loaded{style: style}, err // a new file's, when it is one
 	}
-	l := loaded{file: f, text: textOf(f), lang: lang, origin: originIn(ctx, root, path)}
+	l := loaded{file: f, text: textOf(f), lang: lang, origin: originIn(ctx, root, path), style: style}
 	if l.large = largeText(l.text); !l.large {
 		l.colors = colorsFor(path, l.text, lang)
 	}
@@ -138,13 +143,14 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 	return l, nil
 }
 
-func (l loaded) openFile(path string, err error, tabs editor.Tabs) *openFile {
+func (s *State) openedFile(l loaded, path string, err error) *openFile {
 	o := failedFile(path, err)
 	if err != nil {
 		return o
 	}
 	o.doc = editor.New(l.text)
-	o.doc.SetTabs(tabs)
+	o.style = l.style
+	o.doc.SetTabs(s.tabsOf(o))
 	o.ver, o.target = l.file.Version, l.file.Target
 	o.newFinal = !o.ver.Known() && l.file.FinalNewline
 	o.lang, o.colors, o.origin, o.large = l.lang, l.colors, l.origin, l.large
@@ -190,10 +196,12 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 				}
 			}
 			if errors.Is(err, fs.ErrNotExist) && s.command.fresh[path] {
+				style := l.style
 				l, err = freshFile(lang), nil
+				l.style = style
 				delete(s.command.fresh, path)
 			}
-			f := l.openFile(path, err, s.tabStops())
+			f := s.openedFile(l, path, err)
 			if now := s.files[path]; now != nil && now.ready() && now.doc.Dirty() {
 				f, err = now, nil // restored meanwhile, unsaved edits and all
 			} else if err != nil {
@@ -352,14 +360,16 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.end(extend)
 	case k.Key == flatte.KeyEnter:
 		s.afterEdit(s.newline(d), fx)
-	case k.Key == flatte.KeyTab && k.Mod == flatte.ModShift && multilineSelection(d):
-		s.afterEdit(s.indentLines(d, true), fx)
+	case k.Key == flatte.KeyTab && k.Mod == flatte.ModShift:
+		s.afterEdit(s.indentLines(f.openFile, d, true), fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0 && multilineSelection(d):
-		s.afterEdit(s.indentLines(d, false), fx)
-	case k.Key == flatte.KeyTab && k.Mod == 0 && s.settings.cfg.Editor.SpacesForTab:
-		s.afterEdit(d.InsertSpacesToTab(), fx)
+		s.afterEdit(s.indentLines(f.openFile, d, false), fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0:
-		s.afterEdit(d.Insert("\t"), fx)
+		if unit := s.indentOf(f.openFile); unit == "\t" {
+			s.afterEdit(d.Insert(unit), fx)
+		} else {
+			s.afterEdit(d.InsertSpacesTo(len(unit)), fx)
+		}
 	case k.Key == flatte.KeyBackspace:
 		if e, ok := s.backspace(f.openFile, d); ok {
 			s.afterEdit(e, fx)

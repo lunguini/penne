@@ -535,7 +535,7 @@ func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
 	s := d.State()
 	s.setActiveTabs([]paneTab{{path: "a.txt"}})
 	l, err := loadFile(t.Context(), root, "a.txt", "")
-	s.files["a.txt"] = l.openFile("a.txt", err, editor.DefaultTabs)
+	s.files["a.txt"] = s.openedFile(l, "a.txt", err)
 	s.setCurrentFile(s.files["a.txt"])
 	d.Settle()
 	if f := d.State().currentFile(); !f.ready() || lineText(f.openFile, 0) != "PRECIOUS" {

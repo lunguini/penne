@@ -259,42 +259,6 @@ func (s *State) breakAt(f *openFile, doc buffer.Text, sel editor.Sel, rules synt
 	return rep
 }
 
-// indentUnit is one level of indentation for the file d shows: base's own
-// kind when it has any, else the file's (the first indented lines), else
-// the settings'.
-func (s *State) indentUnit(d *editor.View, base string) string {
-	units := s.indentUnits()
-	if base != "" {
-		return units.of(base)
-	}
-	return fileIndentUnit(d.Text(), units)
-}
-
-// fileIndentUnit is the indentation step of the lines of doc: a tab when
-// the first indented line has one, else the least step between consecutive
-// indented lines (2 spaces in a file that nests by 2), else the settings'.
-func fileIndentUnit(doc buffer.Text, units indentUnits) string {
-	step, prev := 0, 0
-	for i := 0; i < min(doc.Lines(), 400); i++ {
-		line := doc.Line(i)
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		indent := editor.Indent(line, len(line))
-		if strings.HasPrefix(indent, "\t") {
-			return "\t"
-		}
-		if n := len(indent); n > prev && (step == 0 || n-prev < step) && strings.Trim(indent, " ") == "" {
-			step = n - prev
-		}
-		prev = len(indent)
-	}
-	if step > 0 {
-		return strings.Repeat(" ", step)
-	}
-	return units.setting
-}
-
 // reindentPaste is pasted text moved to the indentation of the place it
 // lands: target, the whitespace the caret's line has before it. The text's
 // own common indentation goes and each following line takes target, so the
@@ -363,6 +327,7 @@ func (s *State) pasteIndented(f *openFile, d *editor.View, text string) (string,
 		return "", false
 	}
 	doc := d.Text()
+	text = reindentText(text, fileIndentUnit(buffer.FromString(text), f.lang), s.indentOf(f))
 	from, _ := sels[0].Range()
 	line := doc.Line(from.Line)
 	before := line[:from.Col]
@@ -383,7 +348,7 @@ func (s *State) pasteIndented(f *openFile, d *editor.View, text string) (string,
 		}
 		target := editor.Indent(prev, len(prev))
 		if opens, _ := s.opensBlock(f, doc, buffer.Pos{Line: i, Col: len(prev)}, rules); opens {
-			target += s.indentUnit(d, target)
+			target += s.indentAt(f, target)
 		}
 		return reindentPaste(text, target, true), true
 	}

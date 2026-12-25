@@ -143,7 +143,7 @@ func (s *State) applySurround(f *paneFileView, template surroundTemplate, select
 		prefixIndent = line == ""
 	}
 	indent := s.surroundIndent(f.openFile, from.Line)
-	unit := s.indentUnits().of(indent)
+	unit := s.indentAt(f.openFile, indent)
 	if template.indentExpr {
 		expr = indentSurroundExpr(expr, indent, unit)
 	}
@@ -182,7 +182,7 @@ func (s *State) surroundIndent(f *openFile, line int) string {
 	}
 	parent := f.doc.Line(best.Start)
 	parentIndent := editor.Indent(parent, len(parent))
-	return parentIndent + s.indentUnits().of(parentIndent)
+	return parentIndent + s.indentAt(f, parentIndent)
 }
 
 func indentSurroundExpr(expr, indent, unit string) string {

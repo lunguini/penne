@@ -52,27 +52,29 @@ func replaceLineRanges(d *editor.View, replacements []editor.Replacement) editor
 	return d.ReplaceRanges(matches, texts, true)
 }
 
-func (s *State) indentLines(d *editor.View, outdent bool) editor.Edit {
+// indentLines moves d's selected lines, f's, a level in or out; one with
+// nothing on it stays empty.
+func (s *State) indentLines(f *openFile, d *editor.View, outdent bool) editor.Edit {
 	lines := selectedLines(d)
-	width := s.tabStops().Width()
-	unit := s.indentUnits().setting
+	unit := s.indentOf(f)
+	width := indentWidth(unit, d.Tabs())
 	replacements := make([]editor.Replacement, 0, len(lines))
 	for _, lineNo := range lines {
 		line := d.Line(lineNo)
+		if line == "" && len(lines) > 1 {
+			continue
+		}
 		if !outdent {
 			replacements = append(replacements, editor.Replacement{
 				From: buffer.Pos{Line: lineNo}, To: buffer.Pos{Line: lineNo}, Text: unit,
 			})
 			continue
 		}
-		if line == "" {
-			continue
-		}
 		remove := 0
-		switch line[0] {
-		case '\t':
+		switch {
+		case strings.HasPrefix(line, "\t"):
 			remove = 1
-		case ' ':
+		default:
 			for remove < width && remove < len(line) && line[remove] == ' ' {
 				remove++
 			}

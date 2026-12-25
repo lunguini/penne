@@ -933,14 +933,14 @@ func (d *View) before(p buffer.Pos, n int) buffer.Pos {
 	return p
 }
 
-// InsertSpacesToTab replaces each selection with spaces up to the next
-// tab stop from where it starts (a soft tab), so cursors at different
-// columns each line up.
-func (d *View) InsertSpacesToTab() Edit {
+// InsertSpacesTo replaces each selection with spaces up to the next
+// multiple of width columns from where it starts (a soft tab), so cursors
+// at different columns each line up.
+func (d *View) InsertSpacesTo(width int) Edit {
 	cs, _ := d.each(func(sel Sel) change {
 		from, to := sel.Range()
-		col, tw := d.DisplayColAt(from.Line, from.Col), d.tabs.Width()
-		return change{from: from, to: to, s: strings.Repeat(" ", tw-col%tw)}
+		col := d.DisplayColAt(from.Line, from.Col)
+		return change{from: from, to: to, s: strings.Repeat(" ", width-col%width)}
 	})
 	return d.apply(cs, groupType)
 }

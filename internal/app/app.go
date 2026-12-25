@@ -251,7 +251,8 @@ type State struct {
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker
-	crumbs         crumbMenu // the open breadcrumb sibling list (crumbs.go)
+	indent         indentPicker // the indentation of the file shown (indent.go)
+	crumbs         crumbMenu    // the open breadcrumb sibling list (crumbs.go)
 	terms          terminals
 	clipboardPaste *pasteTarget
 	clips          []heldClip // clipboard texts compared (compare.go)
@@ -339,7 +340,7 @@ func NewScanned(root, open string) *State {
 func (s *State) loadNow(name string) {
 	lang, _ := s.languageFor(name)
 	l, err := loadFile(context.Background(), s.root, name, lang)
-	f := l.openFile(name, err, s.tabStops())
+	f := s.openedFile(l, name, err)
 	if err == nil {
 		s.files[name] = f
 		p := s.activePane()

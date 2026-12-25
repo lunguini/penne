@@ -91,7 +91,7 @@ func (s *State) formatForSave(f *openFile, deadline time.Time, fx flatte.Effects
 	}
 	s.syncLanguageText(svc, f)
 	version := f.doc.Version()
-	query := lsp.DocumentQuery{URI: s.fileURI(f.path), Version: f.lspVersion, TabSize: uint32(s.tabStops().Width()), InsertSpaces: s.settings.cfg.Editor.SpacesForTab}
+	query := s.formatQuery(f)
 	service := svc.service
 	flatte.Go(fx, "file.format:"+f.path, func(ctx context.Context) ([]lsp.TextEdit, error) {
 		ctx, cancel := context.WithDeadline(ctx, deadline)

@@ -42,6 +42,7 @@ const (
 	keyAutoClose     = "editor.autoClose"
 	keySmartIndent   = "editor.smartIndent"
 	keyIndentGuides  = "editor.indentGuides"
+	keyProjectStyle  = "editor.projectStyle"
 	keyFormatOnSave  = "editor.formatOnSave" // and + ":" + a language: its own choice
 	keyShowIgnored   = "files.showIgnored"
 	keyGitColors     = "files.gitColors"
@@ -232,6 +233,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 	rest = []settingDef{
 		{key: keyTabWidth, group: "editor", section: "Editing", name: "Tab width", about: "How many columns a tab takes, and Insert spaces for Tab inserts.",
 			control: tabs, changed: e.Tabs() != config.DefaultTabWidth, reset: func() { e.TabWidth = 0; s.tabsChanged() }},
+		{key: keyProjectStyle, group: "editor", section: "Editing", name: "Indent as the file and .editorconfig say", also: "tabs spaces indentation size detect prettier", about: "A level is what the file's own lines have, else what its project says; Tab width and Insert spaces for Tab are for the rest. A save trims and ends a file as .editorconfig says.",
+			control: func() layout.Node { return switchOf(keyProjectStyle, !e.NoProjectStyle) }, changed: e.NoProjectStyle, reset: func() { e.NoProjectStyle = false; s.tabsChanged() }},
 		{key: keyMarkdownFont, group: "editor", section: "Font", name: "Markdown font", about: "The type live Markdown's text is set in: the interface's proportional font, or the code font (window). Code stays in the code font.",
 			control: func() layout.Node { return s.choiceOf(keyMarkdownFont) }, changed: e.MarkdownFont != "", reset: func() { e.MarkdownFont = ""; s.wrapChanged() }},
 		{key: keyLineNumbers, group: "editor", section: "Display", name: "Line numbers", about: "Each line's number in the gutter beside the code.",

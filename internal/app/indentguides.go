@@ -55,8 +55,8 @@ func (v paneView) indentGuides(lines []int) map[int][]guide {
 		return nil
 	}
 	s, d := v.state, v.file.doc
-	tabs := s.tabStops()
-	unit := indentWidth(fileIndentUnit(d.Text(), s.indentUnits()), tabs)
+	tabs := d.Tabs()
+	unit := indentWidth(s.indentOf(v.file.openFile), tabs)
 	if unit <= 0 {
 		return nil
 	}

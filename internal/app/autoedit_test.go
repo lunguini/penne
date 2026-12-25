@@ -313,16 +313,25 @@ func TestReindentPaste(t *testing.T) {
 
 func TestFileIndentUnit(t *testing.T) {
 	t.Parallel()
-	units := indentUnits{spaces: "    ", setting: "\t"}
-	for _, c := range []struct{ name, text, want string }{
-		{"tabs", "a\n\tb\n\t\tc", "\t"},
-		{"two spaces", "a\n  b\n    c", "  "},
-		{"four spaces", "a\n    b\n        c", "    "},
-		{"nothing indented: the setting", "a\nb", "\t"},
-		{"a deeper first indent is the step", "a\n      b", "      "},
-		{"blank lines do not count", "a\n\n  \n  b", "  "},
+	for _, c := range []struct{ name, lang, text, want string }{
+		{"tabs", "", "a\n\tb\n\t\tc", "\t"},
+		{"two spaces", "", "a\n  b\n    c", "  "},
+		{"four spaces", "", "a\n    b\n        c", "    "},
+		{"nothing indented", "", "a\nb", ""},
+		{"a deeper first indent is the step", "", "a\n      b", "      "},
+		{"blank lines do not count", "", "a\n\n  \n  b", "  "},
+		{"nor a block comment's", "typescript", "/**\n * a\n */\nf\n/* b\n    c */\ng", ""},
+		{"nor a line comment's", "python", "a\n   # b\ndef f():\n    c", "    "},
+		{"nor a tag's comment", "vue", "<!--\n   a\n-->\n<template>\n  <p>\n</template>", "  "},
+		{"a comment closed on its line", "typescript", "/* a */\nf {\n  b\n}", "  "},
+		{"wrapped lines", "typescript", "const a = b +\n    c\nd(e,\n  f)\ng\n    .h()", ""},
+		{"attributes lined up", "vue", "<a>\n  <b c=\"d\"\n     e=\"f\">\n  <b c=\"d\"\n     e=\"f\">\n</a>", "  "},
+		{"an arrow's body set in further", "typescript", "a = () =>\n    b\nc = () =>\n    d\nif {\n  e\n}", "  "},
+		{"most lines", "typescript", "a {\n  b {\n    c\n  }\n}\nd {\n    e\n}", "  "},
+		{"one stray tab", "typescript", "a {\n  b\n  c\n\td\n}", "  "},
+		{"JSON by one", "json", "{\n \"a\": 1\n}", " "},
 	} {
-		if got := fileIndentUnit(buffer.FromString(c.text), units); got != c.want {
+		if got := fileIndentUnit(buffer.FromString(c.text), c.lang); got != c.want {
 			t.Errorf("%s: unit %q, want %q", c.name, got, c.want)
 		}
 	}

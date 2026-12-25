@@ -17,6 +17,7 @@ const (
 	overlayNone overlay = iota
 	overlayQuick
 	overlayLanguage
+	overlayIndent // the file's indentation (indent.go)
 	overlayBranches
 	overlaySymbols
 	overlayRefPick // a branch to review, or to compare one with (branchpick.go)
@@ -231,6 +232,15 @@ func init() {
 			key:   every((*State).languageKey),
 			mouse: (*State).languageMouse,
 			view:  anchored(idLanguageAnchor, pickerWidth, (*State).languagePanel),
+		},
+		{
+			kind:  overlayIndent,
+			own:   []string{mIndentation},
+			open:  func(s *State) bool { return s.indent.open },
+			close: (*State).closeIndent,
+			key:   every((*State).indentKey),
+			mouse: (*State).indentMouse,
+			view:  anchored(idIndentAnchor, pickerWidth, (*State).indentPanel),
 		},
 		{
 			kind:  overlayRefPick,
