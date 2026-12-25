@@ -2,6 +2,7 @@ package symbols
 
 import (
 	"cmp"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -234,3 +235,80 @@ func zeroOf(t ast.Expr, params map[string]bool, declared map[string]ast.Expr, ki
 		return "*new(" + written + ")"
 	}
 }
+
+// GoName is what a name in a Go file refers to, as far as the file alone
+// says: Declared, a place in it; else From, the import path of the package
+// that has it ("" the file's own package); or Member, a field or method of a
+// type that is not in the file, whose name may be many types'.
+type GoName struct {
+	Name     string
+	Declared buffer.Pos
+	Here     bool // Declared is set
+	From     string
+	Member   bool
+}
+
+// GoNameAt is the name at at. ok is false where there is none, for Go's own
+// (len, string) and for a package's name.
+func GoNameAt(source string, at buffer.Pos) (GoName, bool) {
+	file, ok := readGo(source)
+	if !ok {
+		return GoName{}, false
+	}
+	info := types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	config := types.Config{Error: func(error) {}, Importer: noImports{}, FakeImportC: true}
+	_, _ = config.Check("p", file.set, []*ast.File{file.File}, &info) // of a file alone, much is unknown
+
+	var name *ast.Ident
+	var in ast.Node // what name is a part of
+	var above []ast.Node
+	ast.Inspect(file.File, func(n ast.Node) bool {
+		if n == nil {
+			above = above[:len(above)-1]
+			return true
+		}
+		if id, is := n.(*ast.Ident); is && name == nil {
+			if from, to := file.pos(id.Pos()), file.pos(id.End()); !at.Less(from) && !to.Less(at) {
+				name, in = id, above[len(above)-1]
+			}
+		}
+		above = append(above, n)
+		return true
+	})
+	if name == nil {
+		return GoName{}, false
+	}
+	out := GoName{Name: name.Name}
+	object := info.Uses[name]
+	if object == nil {
+		object = info.Defs[name]
+	}
+	if _, is := object.(*types.PkgName); is {
+		return GoName{}, false
+	}
+	if object != nil {
+		out.Declared, out.Here = file.pos(object.Pos()), object.Pos().IsValid()
+		return out, out.Here
+	}
+	switch in := in.(type) {
+	case *ast.SelectorExpr:
+		if in.Sel != name {
+			break
+		}
+		if x, is := in.X.(*ast.Ident); is {
+			if pkg, is := info.Uses[x].(*types.PkgName); is {
+				out.From = pkg.Imported().Path()
+				return out, true
+			}
+		}
+		out.Member = true
+	case *ast.KeyValueExpr:
+		out.Member = in.Key == name
+	}
+	return out, types.Universe.Lookup(name.Name) == nil || out.Member
+}
+
+// noImports says of no package what is in it.
+type noImports struct{}
+
+func (noImports) Import(string) (*types.Package, error) { return nil, errors.New("not read") }

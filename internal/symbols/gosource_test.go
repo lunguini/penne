@@ -62,3 +62,36 @@ func TestGoMethods(t *testing.T) {
 		}
 	}
 }
+
+func TestGoNameAt(t *testing.T) {
+	t.Parallel()
+	const head = "package p\n\nimport (\n\t\"a.b/shop\"\n\tother \"a.b/far\"\n)\n\ntype cart struct{ size int }\n\nfunc (c cart) total() int { return c.size }\n\n"
+	here := func(line, col int) GoName { return GoName{Here: true, Declared: buffer.Pos{Line: line, Col: col}} }
+	for _, c := range []struct {
+		code string
+		want GoName
+		ok   bool
+	}{
+		{"func f(size int) { g(|size) }", here(11, 7), true},
+		{"func f() { near := 1; g(near|) }", here(11, 11), true},
+		{"func f(c cart) { c.tot|al() }", here(9, 14), true},
+		{"func f(c |cart) {}", here(7, 5), true},
+		{"func f() { |far() }", GoName{}, true},
+		{"func f() { shop.|New() }", GoName{From: "a.b/shop"}, true},
+		{"func f() { other.|New() }", GoName{From: "a.b/far"}, true},
+		{"func f() { |shop.New() }", GoName{}, false},
+		{"func f() { shop.New().|Close() }", GoName{Member: true}, true},
+		{"func f(b box) { b.|Close() }", GoName{Member: true}, true},
+		{"var x = shop.Cart{|Price: 1}", GoName{Member: true}, true},
+		{"func f() { |len(x) }", GoName{}, false},
+		{"func f() { x := far(\n\t|near(x)\n}\n", GoName{}, true},
+		{"func f() {}|", GoName{}, false},
+	} {
+		before, after, _ := strings.Cut(head+c.code, "|")
+		got, ok := GoNameAt(before+after, buffer.Pos{Line: strings.Count(before, "\n"), Col: len(before) - strings.LastIndex(before, "\n") - 1})
+		got.Name = ""
+		if ok != c.ok || ok && got != c.want {
+			t.Errorf("%s: %+v (%v), want %+v", c.code, got, ok, c.want)
+		}
+	}
+}

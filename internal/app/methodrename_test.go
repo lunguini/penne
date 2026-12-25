@@ -9,8 +9,6 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
-
-	"github.com/lunguini/penne/internal/buffer"
 )
 
 // loggers is a package as smithy-go's logging: an interface whose types meet
@@ -118,13 +116,7 @@ func openLoggers(t *testing.T, files map[string]string) (*flatest.Driver[State],
 func askRenameAt(t *testing.T, d *flatest.Driver[State], after, name string) {
 	t.Helper()
 	s := d.State()
-	text := s.currentFile().doc.Text().String()
-	before, _, ok := strings.Cut(text, after)
-	if !ok {
-		t.Fatalf("no %q", after)
-	}
-	before += after
-	s.currentFile().doc.SetCursor(buffer.Pos{Line: strings.Count(before, "\n"), Col: len(before) - strings.LastIndexByte(before, '\n') - 1}, false)
+	caretAfter(t, d, after)
 	s.notice = ""
 	d.Send(shift(flatte.KeyF6))
 	d.Settle()
@@ -142,7 +134,8 @@ func TestRenameOfAMethodCompiles(t *testing.T) {
 	d, root := openLoggers(t, loggers)
 	s := d.State()
 	was := "Logf"
-	for i, after := range []string{"line.\n\t", "(Nop) ", "(f Func) ", "(s Standard) ", "line.\n\t"} {
+	for i, after := range []string{"\t", "(Nop) ", "(f Func) ", "(s Standard) ", "\t"} {
+		after += was
 		name := "Writef" + string(rune('A'+i))
 		askRenameAt(t, d, after, name)
 		p := s.renamePreview
@@ -211,7 +204,7 @@ func TestRenameOfAPackagesMethod(t *testing.T) {
 	t.Parallel()
 	d, root := openLoggers(t, loggers)
 	s := d.State()
-	askRenameAt(t, d, "(s Standard) Logf(format string, v ...any) { _, _ = io.WriteString(s.w, format) }\n\n// Close ends it.\nfunc (s Standard) ", "Shut")
+	askRenameAt(t, d, "(s Standard) Close", "Shut")
 	if s.renamePreview == nil {
 		t.Fatal(s.notice)
 	}
@@ -232,7 +225,7 @@ func TestRenameOfAPackagesMethod(t *testing.T) {
 	files["use/use.go"] = "package use\n\nimport (\n\t\"io\"\n\n\t\"example.com/loggers/logging\"\n)\n\ntype shutter interface{ Close() error }\n\nvar _ shutter = logging.Standard{}\n\nfunc end(c io.Closer) { _ = c.Close() }\n\nfunc Run(s *logging.Standard) { end(s) }\n"
 	d, root = openLoggers(t, files)
 	s = d.State()
-	askRenameAt(t, d, "// Close ends it.\nfunc (s Standard) ", "Shut")
+	askRenameAt(t, d, "(s Standard) Close", "Shut")
 	if s.renamePreview != nil || !strings.HasPrefix(s.notice, "Nothing renamed: ") || !strings.Contains(s.notice, "Close") {
 		t.Errorf("renamed a Close that io.Closer needs: %q, %+v", s.notice, s.renamePreview)
 	}
@@ -252,7 +245,7 @@ func TestRenameOfAMethodThatCannotBeWhole(t *testing.T) {
 	files["logging/logger.go"] += "\nfunc (Func) Writef() {}\n"
 	d, root := openLoggers(t, files)
 	s := d.State()
-	askRenameAt(t, d, "line.\n\t", "Writef")
+	askRenameAt(t, d, "\tLogf", "Writef")
 	if s.renamePreview != nil || !strings.HasPrefix(s.notice, "Nothing renamed: Func.Logf cannot be renamed: would conflict with this method") {
 		t.Errorf("%q, preview %v", s.notice, s.renamePreview != nil)
 	}

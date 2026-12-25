@@ -290,7 +290,7 @@ func (s *State) failing(f *openFile) func(t codeTemplate, text buffer.Text, at b
 	kindOf := func(from, name string) string {
 		kind := ""
 		for file, syms := range files {
-			if dir := path.Dir(file); !strings.HasSuffix(file, ".go") || from == "" && dir != own || from != "" && !strings.HasSuffix("/"+from, "/"+dir) {
+			if !inGoPackage(file, own, from) {
 				continue
 			}
 			for _, sym := range syms.symbols {
