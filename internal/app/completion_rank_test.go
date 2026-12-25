@@ -2,10 +2,12 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/restore"
 )
 
@@ -44,8 +46,8 @@ func TestRankCompletionByMatch(t *testing.T) {
 }
 
 // Within a kind of match: what was chosen before (more often, and
-// lately) first, then the source's preselected item, then what is nearer
-// the caret.
+// lately) first, then, of prefixes with their case, what is nearer the
+// caret, then the source's preselected item.
 func TestRankCompletionByUseThenPreselectThenLocality(t *testing.T) {
 	t.Parallel()
 	items := []completionItem{
@@ -55,11 +57,11 @@ func TestRankCompletionByUseThenPreselectThenLocality(t *testing.T) {
 		{label: "PrintAll", local: localScope},
 		{label: "Prinz"},
 	}
-	if got, want := rankedLabels(items, "Pri", nil), []string{"Printf", "PrintAll", "Print", "Println", "Prinz"}; !slices.Equal(got, want) {
+	if got, want := rankedLabels(items, "Pri", nil), []string{"PrintAll", "Print", "Printf", "Println", "Prinz"}; !slices.Equal(got, want) {
 		t.Fatalf("no history: %v, want %v", got, want)
 	}
 	accepted := []string{"Prinz", "Println", "Println"}
-	if got, want := rankedLabels(items, "Pri", accepted), []string{"Println", "Prinz", "Printf", "PrintAll", "Print"}; !slices.Equal(got, want) {
+	if got, want := rankedLabels(items, "Pri", accepted), []string{"Println", "Prinz", "PrintAll", "Print", "Printf"}; !slices.Equal(got, want) {
 		t.Fatalf("with history: %v, want %v", got, want)
 	}
 	// History never lifts a fuzzy match over a prefix.
@@ -138,5 +140,56 @@ func TestRankCompletionTemplatesBelowTheSource(t *testing.T) {
 	}
 	if got, want := rankedLabels(items, "for", nil), []string{"for", "format", "xfxoxr", "fori"}; !slices.Equal(got, want) {
 		t.Fatalf("by a key typed whole: %v, want %v", got, want)
+	}
+}
+
+// Of the names that start as the word typed, case and all, one used near the
+// caret goes before one that is not, also before the server's own pick; the
+// word being typed is no use of itself.
+func TestRankCompletionByUseNearby(t *testing.T) {
+	t.Parallel()
+	items := labelled("ensureViewsForFile", "ensureVisible", "ensurevast")
+	items[0].preselect = true
+	text := buffer.FromString("func a() {\n\ts.ensureVisible()\n}\n\nfunc b() {\n\ts.ensureV\n}" + strings.Repeat("\n", nearLines) + "ensureViewsForFile()")
+	markNear(items, text, buffer.Pos{Line: 5, Col: 10})
+	if got := rankedLabels(items, "ensureV", nil); !slices.Equal(got, []string{"ensureVisible", "ensureViewsForFile", "ensurevast"}) {
+		t.Errorf("ranked %v", got)
+	}
+}
+
+// Enter after a keyword starts a line, whatever is suggested; Tab, or Enter
+// on a row picked, takes a suggestion.
+func TestEnterAfterAKeyword(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, text, typed string
+		picks             bool
+		want              string
+	}{
+		{"main.go", "package main\n\nfunc format() {\n\t\n}\n", "for", false, "\tfor\n"},
+		{"main.go", "package main\n\nfunc format() {\n\t\n}\n", "for", true, "\tfor"},
+		{"main.go", "package main\n\nfunc format() {\n\t\n}\n", "form", false, "\tformat\n"},
+		{"a.ts", "const returned = 1\n\nfunction f() {\n  \n}\n", "return", false, "  return\n"},
+	} {
+		d := templating(t, c.name, c.text, 3)
+		s := d.State()
+		typeText(d, c.typed)
+		d.Settle()
+		if !s.completion.open || len(s.completion.hits) == 0 {
+			t.Errorf("%s: nothing is suggested", c.typed)
+		}
+		if c.picks {
+			d.Send(key(flatte.KeyDown))
+		}
+		d.Send(key(flatte.KeyEnter))
+		d.Settle()
+		got := fileText(s)
+		if c.picks {
+			if strings.Contains(got, c.want+"\n") {
+				t.Errorf("%s, Down and Enter took nothing:\n%s", c.typed, got)
+			}
+		} else if !strings.Contains(got, c.want) {
+			t.Errorf("%s and Enter:\n%s", c.typed, got)
+		}
 	}
 }
