@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,7 @@ type restoring struct {
 	views      map[string]restore.View
 	unsaved    map[string]keptText // edits kept for files still to load
 	languages  map[string]string
+	indents    map[string]int // a level's spaces chosen by path, 0 a tab
 	// hidden are added projects the workspace's folder holds or is in,
 	// kept in their place in the session's list.
 	hidden        []hiddenProject
@@ -122,6 +124,11 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 					delete(w.Languages, path)
 				}
 			}
+			for path := range w.Indents {
+				if !restoreLanguagePathExists(root, path) {
+					delete(w.Indents, path)
+				}
+			}
 			return result{workspace: w, found: ok, project: project, shared: shared, kept: keptWorkspaces(dir), find: restore.LoadPlace(dir, idFindWin), warning: warning}, nil
 		},
 		func(s *State, r result, err error) {
@@ -202,7 +209,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.launched = slices.Clone(w.Launched)
 	s.accepted = cloneHistory(w.Accepted)
 	s.bookmarks = slices.Clone(w.Bookmarks)
-	s.restore.languages = cloneStringMap(w.Languages)
+	s.restore.languages, s.restore.indents = cloneStringMap(w.Languages), maps.Clone(w.Indents)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
 	s.restoreBranches(w.Branches, fx)
 	s.restoreReviews(w.Reviewed)
@@ -471,7 +478,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 				}
 				return
 			}
-			f := r.l.openFile(path, nil, s.tabStops())
+			f := s.openedFile(r.l, path, nil)
 			if dirty {
 				f.doc = r.doc
 				s.appliedKept(f, kept)

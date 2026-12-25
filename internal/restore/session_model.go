@@ -131,7 +131,7 @@ func (s snapshot) joined(root string) Workspace {
 	w := s.workspace
 	w.Bookmarks = bookmarkPaths(w.Bookmarks, relative)
 	// The caller prunes stale language overrides after loading.
-	w.Languages = maps.Clone(w.Languages)
+	w.Languages, w.Indents = maps.Clone(w.Languages), maps.Clone(w.Indents)
 	w.Panes = slices.Clone(w.Panes)
 	own, panes := editorPanes(w)
 	if s.editor.sameShape(own.withPaths(absolute)) {

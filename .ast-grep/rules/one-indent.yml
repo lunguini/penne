@@ -1,0 +1,13 @@
+id: one-indent
+language: go
+severity: error
+message: Ask indentOf or formatQuery (internal/app/indent.go) how a file is indented; the setting is only their last answer.
+note: Enter, Tab and the servers each read the setting or guessed on their own, and disagreed with the file (2026-12-25).
+rule:
+  pattern: $X.SpacesForTab
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/indent.go
+  - internal/app/settings*.go
+  - internal/app/*_test.go

@@ -460,6 +460,8 @@ func (s *State) flipSetting(key string) bool {
 	switch key {
 	case keySoftWrap:
 		s.wrapChanged()
+	case keyProjectStyle:
+		s.tabsChanged()
 	case keyMarkdownSource:
 		s.markdownDefaultChanged()
 	case keyShowIgnored, keyJoinFolders:
@@ -506,6 +508,8 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Editor.NoAutoClose
 	case keySmartIndent:
 		return &c.Editor.NoSmartIndent
+	case keyProjectStyle:
+		return &c.Editor.NoProjectStyle
 	case keyIndentGuides:
 		return &c.Editor.NoIndentGuides
 	case keyFormatOnSave:

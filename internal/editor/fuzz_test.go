@@ -128,7 +128,7 @@ func fuzzOp(d *View, op byte, i int) {
 	case 29:
 		d.SelectWord(buffer.Pos{Line: i % d.Lines(), Col: i})
 	case 30:
-		d.InsertSpacesToTab()
+		d.InsertSpacesTo(4)
 	case 31:
 		d.SelectColumns(buffer.Pos{Line: 0, Col: i % 5}, buffer.Pos{Line: i % 4, Col: i % 7})
 	}

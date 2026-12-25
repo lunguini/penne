@@ -101,8 +101,7 @@ func TestPostfixTemplateCallAndStops(t *testing.T) {
 	d.Settle()
 	d.Send(key(flatte.KeyTab))
 	d.Settle()
-	unit := s.indentUnits().spaces
-	if got, want := fileText(s), "def f(xs):\n    for item in xs:\n    "+unit+"\n"; got != want {
+	if got, want := fileText(s), "def f(xs):\n    for item in xs:\n        \n"; got != want {
 		t.Fatalf("python:\n%q\nwant\n%q", got, want)
 	}
 }

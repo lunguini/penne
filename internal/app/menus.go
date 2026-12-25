@@ -144,6 +144,8 @@ func Menus(s *State) []flatte.Menu {
 	termItem.Checked = s.terms.open
 	language := item(mLanguage)
 	language.Disabled = !f.ready()
+	indentation := item(mIndentation)
+	indentation.Disabled = !f.ready()
 	fileSymbols := item(mFileSymbols)
 	fileSymbols.Disabled = !f.ready()
 	softWrap := s.softWrapItem()
@@ -271,7 +273,7 @@ func Menus(s *State) []flatte.Menu {
 			sep, {Label: "Bookmarks", Items: append([]flatte.MenuItem{bookmarkToggle}, s.bookmarkMenuItems()...)},
 		},
 		menuRefactorPrefix: s.refactorItems(),
-		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mSelectOpened), item(mExpandFolder), item(mCollapseAll), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, softWrap, mdPreview, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mSelectOpened), item(mExpandFolder), item(mCollapseAll), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, indentation, softWrap, mdPreview, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, review, rename, item(mSendToAgent), sep}, agentItems...),
@@ -681,6 +683,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.showRecentLocations()
 	case mLanguage:
 		s.openLanguage()
+	case mIndentation:
+		s.openIndent()
 	case mSoftWrap:
 		s.flipSetting(keySoftWrap)
 		s.saveSettings(fx)

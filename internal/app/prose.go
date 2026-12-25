@@ -158,7 +158,7 @@ func (v paneView) proseRowOf(r vrow, dl livemd.Display, measured *measuredLine, 
 		}
 	}
 	var out layout.ProseLine
-	tabs := v.state.tabStops()
+	tabs := v.file.doc.Tabs()
 	col := rows[k].Col
 	for b, state := start, -1; b < end; {
 		var g string

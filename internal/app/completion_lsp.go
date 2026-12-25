@@ -21,7 +21,7 @@ func (s *State) serverCompletion(f *openFile) (completionSource, bool) {
 		return nil, false
 	}
 	s.syncLanguageText(svc, f)
-	service, u := svc.service, s.fileURI(f.path)
+	service, u, unit := svc.service, s.fileURI(f.path), s.indentOf(f)
 	return func(ctx context.Context, req completionRequest) (completionList, error) {
 		q := lsp.CompletionQuery{
 			URI:       u,
@@ -36,7 +36,7 @@ func (s *State) serverCompletion(f *openFile) (completionSource, bool) {
 		if err != nil {
 			return completionList{}, err
 		}
-		return serverCompletionList(service, list, req.text), nil
+		return serverCompletionList(service, list, req.text, unit), nil
 	}, true
 }
 
@@ -85,14 +85,14 @@ func completionWordStart(text buffer.Text, pos buffer.Pos) buffer.Pos {
 
 // serverCompletionList converts a server's answer to the contract's items,
 // its UTF-16 positions to byte columns of text (the request's snapshot);
-// an item's details resolve through service.
-func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text buffer.Text) completionList {
+// a snippet's levels are unit, and an item's details resolve through service.
+func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text buffer.Text, unit string) completionList {
 	out := completionList{incomplete: list.Incomplete, items: make([]completionItem, 0, len(list.Items))}
 	for _, item := range list.Items {
 		edit := serverTextEdit(item.Edit, text)
 		var stops []tabStop
 		if item.Snippet {
-			edit.text, stops = parseSnippet(indentSnippet(edit.text, text, edit.from))
+			edit.text, stops = parseSnippet(indentSnippet(edit.text, text, edit.from, unit))
 		}
 		var extra []textEdit
 		for _, e := range item.Extra {

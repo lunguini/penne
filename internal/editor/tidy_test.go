@@ -65,9 +65,9 @@ func TestTabs(t *testing.T) {
 	d, other := doc("ab"), doc("ab")
 	d.SetTabs(8)
 	d.SetCursor(at(0, 2), false)
-	d.InsertSpacesToTab()
+	d.InsertSpacesTo(8)
 	other.SetCursor(at(0, 2), false)
-	other.InsertSpacesToTab()
+	other.InsertSpacesTo(4)
 	if d.Text().String() != "ab      " || other.Text().String() != "ab  " {
 		t.Fatalf("soft tabs %q and %q", d.Text().String(), other.Text().String())
 	}

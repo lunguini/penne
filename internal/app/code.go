@@ -189,8 +189,8 @@ type codeStyle struct {
 // codeStyleOf is how the code view draws a line: the palette's kinds, the
 // selection, find matches and secondary carets, diagnostics' underlines,
 // the tab stops and inlay hints.
-func (s *State) codeStyleOf(p *theme.Palette, pal codePalette) codeStyle {
-	return codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops(), inlay: s.inlayPill(p)}
+func (v paneView) codeStyleOf(p *theme.Palette, pal codePalette) codeStyle {
+	return codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.file.doc.Tabs(), inlay: v.state.inlayPill(p)}
 }
 
 // underlinesOf is the underline colors of each diagnostic severity, from
@@ -233,7 +233,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 	}
 	pal := codePaletteOf(p)
 	lp := livePaletteOf(p)
-	st := s.codeStyleOf(p, pal)
+	st := v.codeStyleOf(p, pal)
 	lines := v.visibleLines(f.scroll, rows)
 	if v.tall() { // as many as fill the view at their heights
 		lines = v.rowLines()

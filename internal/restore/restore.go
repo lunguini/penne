@@ -96,6 +96,7 @@ type Workspace struct {
 	Accepted map[string][]string `json:"accepted,omitempty"`
 
 	Languages map[string]string `json:"languages,omitempty"` // explicit language choices by file path
+	Indents   map[string]int    `json:"indents,omitempty"`   // a level's spaces chosen by file path, 0 a tab
 
 	Bookmarks []Bookmark      `json:"bookmarks,omitempty"`
 	Sessions  []agent.Session `json:"sessions,omitempty"` // agent sessions seen here

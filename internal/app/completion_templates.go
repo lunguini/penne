@@ -193,30 +193,6 @@ func expandTemplate(body, indent, unit, expr string) (string, []tabStop) {
 // snippetEscaper escapes text to stand for itself in a snippet.
 var snippetEscaper = strings.NewReplacer(`\`, `\\`, `$`, `\$`, `}`, `\}`)
 
-// indentUnits is what one indent level is: spaces a tab wide, and the
-// one the settings choose (a tab, or those spaces).
-type indentUnits struct{ spaces, setting string }
-
-func (s *State) indentUnits() indentUnits {
-	u := indentUnits{spaces: strings.Repeat(" ", s.tabStops().Width()), setting: "\t"}
-	if s.settings.cfg.Editor.SpacesForTab {
-		u.setting = u.spaces
-	}
-	return u
-}
-
-// of is one indent level for a line indented by indent: what the line
-// uses, else the setting's.
-func (u indentUnits) of(indent string) string {
-	switch {
-	case strings.HasPrefix(indent, "\t"):
-		return "\t"
-	case strings.HasPrefix(indent, " "):
-		return u.spaces
-	}
-	return u.setting
-}
-
 // templateItem is template t as a suggestion replacing [from, to) on a
 // line indented by indent (unit a level), expr its $EXPR: its key, its
 // expansion's first line as the detail (less the key when it starts so) and the whole in the side panel,
@@ -245,7 +221,7 @@ func (s *State) templateSource(f *openFile, pos buffer.Pos) completionSource {
 	if len(set) == 0 {
 		return nil
 	}
-	units, file := s.indentUnits(), f.lang
+	unit, file := s.indentAtPos(f, pos), f.lang
 	return func(_ context.Context, req completionRequest) (completionList, error) {
 		line := req.text.Line(req.pos.Line)
 		start := wordStart(line, req.pos.Col)
@@ -261,7 +237,7 @@ func (s *State) templateSource(f *openFile, pos buffer.Pos) completionSource {
 		from := buffer.Pos{Line: req.pos.Line, Col: start}
 		var out completionList
 		for _, t := range set {
-			out.items = append(out.items, templateItem(t, lang, from, req.pos, indent, units.of(indent), ""))
+			out.items = append(out.items, templateItem(t, lang, from, req.pos, indent, unit, ""))
 		}
 		return out, nil
 	}
@@ -275,7 +251,7 @@ func (s *State) postfixSource(f *openFile, pos buffer.Pos) completionSource {
 	if len(set) == 0 {
 		return nil
 	}
-	file, units := f.lang, s.indentUnits()
+	file, unit := f.lang, s.indentAtPos(f, pos)
 	return func(ctx context.Context, req completionRequest) (completionList, error) {
 		line := req.text.Line(req.pos.Line)
 		start := wordStart(line, req.pos.Col)
@@ -293,7 +269,6 @@ func (s *State) postfixSource(f *openFile, pos buffer.Pos) completionSource {
 		}
 		expr := req.text.Slice(span.From, span.To)
 		indent := editor.Indent(req.text.Line(span.From.Line), span.From.Col)
-		unit := units.of(indent)
 		var out completionList
 		for _, t := range set {
 			out.items = append(out.items, templateItem(t, lang, span.From, req.pos, indent, unit, expr))

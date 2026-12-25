@@ -21,6 +21,6 @@
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
- Ln 5, Col 1   Go                                       ⌃P go to file   ⌃S save   ⌥D changes   F6 language   Esc: files
+ Ln 5, Col 1   Go   Tabs                                ⌃P go to file   ⌃S save   ⌥D changes   F6 language   Esc: files
 [cursor 32,7]
 [title cmd/demo/main.go — project]

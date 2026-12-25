@@ -147,7 +147,7 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.setCurrentFile(l.openFile("a.txt", nil, editor.DefaultTabs))
+	s.setCurrentFile(s.openedFile(l, "a.txt", nil))
 	s.files["a.txt"] = s.currentFile().openFile
 	s.setActiveTabs(append(s.activeTabs(), paneTab{path: "a.txt"}))
 	s.focus.Select(int(PaneEditor))
@@ -286,7 +286,7 @@ func TestTabIndentsAndOutdentsMultilineSelections(t *testing.T) {
 		{name: "tabs", indent: "\t", width: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, _ := editing(t, "cmd/demo/main.go")
+			d := codeAt(t, "a.txt", "", 0, 0) // a file that says nothing of its own
 			s := d.State()
 			s.settings.cfg.Editor.SpacesForTab = tc.spaces
 			s.settings.cfg.Editor.TabWidth = tc.width

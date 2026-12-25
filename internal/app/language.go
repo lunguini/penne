@@ -310,10 +310,14 @@ func (s *State) languageMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) languageStatusClick(target string) bool {
-	if target != idLanguageStatus {
+	switch target {
+	case idLanguageStatus:
+		s.openLanguage()
+	case idIndentStatus:
+		s.openIndent()
+	default:
 		return false
 	}
-	s.openLanguage()
 	return true
 }
 

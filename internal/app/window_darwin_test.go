@@ -1117,6 +1117,11 @@ func designSurfaces() []designSurface {
 			s.openLanguage()
 			return s
 		}},
+		{"indentation-picker", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.openIndent()
+			return s
+		}},
 		{"branch-picker", func(t *testing.T) *State { // the branch to review
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.branches.info = vcs.BranchState{Top: s.root, Branch: "main", Commit: "abc1234"}

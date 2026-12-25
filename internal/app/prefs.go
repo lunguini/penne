@@ -67,10 +67,9 @@ func (s *State) frameCursorStyle() *flatte.CursorStyle {
 // tabsChanged follows the tab width set: the editor's stops, and lines'
 // rows wrapped at the old ones.
 func (s *State) tabsChanged() {
-	t := s.tabStops()
 	for _, f := range s.files {
 		if f.ready() {
-			f.doc.SetTabs(t)
+			f.doc.SetTabs(s.tabsOf(f))
 		}
 	}
 	s.wraps = &wrapCache{}
@@ -139,14 +138,15 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 }
 
 // tidyForSave trims f's line ends and gives it a final line break, as
-// set, before it is saved. A save while typing (auto-save after a delay)
+// its .editorconfig or the settings say, before it is saved. A save while typing (auto-save after a delay)
 // leaves it be: a space just typed would go.
 func (s *State) tidyForSave(f *openFile, kind saveKind, fx flatte.Effects[State]) {
-	e := s.settings.cfg.Editor
-	if kind == saveTyping || !e.TrimTrailingWhitespace && !e.FinalNewline {
+	e, st := s.settings.cfg.Editor, s.styleOf(f)
+	trim, final := st.TrimTrailing.Or(e.TrimTrailingWhitespace), st.FinalNewline.Or(e.FinalNewline)
+	if kind == saveTyping || !trim && !final {
 		return
 	}
-	if ed, ok := f.doc.TidyForSave(e.TrimTrailingWhitespace, e.FinalNewline); ok {
+	if ed, ok := f.doc.TidyForSave(trim, final); ok {
 		s.afterFileEdit(f, ed, fx)
 	}
 }

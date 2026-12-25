@@ -352,13 +352,14 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.branches = branchesState{}
 	s.problems = problemsState{hide: s.problems.hide, currentOnly: s.problems.currentOnly} // the filters stay
 	s.closeLanguage()
+	s.closeIndent()
 	s.active, s.seenCursor, s.seenFile = "", "", ""
 	s.reloadCleanAfterCheck = false
 	s.openOnScan = slices.Clone(open)
 	s.notice = ""
 	s.quitAfterSave, s.leaveAfterChange, s.leaveNow, s.switchAfterSave, s.lossTold = false, "", false, nil, false
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
-	s.restore.languages, s.restore.loaded = nil, false
+	s.restore.languages, s.restore.indents, s.restore.loaded = nil, nil, false
 	s.restore.hidden, s.restore.rootCollapsed, s.restore.tree = nil, false, nil
 	s.clipboardPaste = nil
 	if s.restore.dir != "" {
