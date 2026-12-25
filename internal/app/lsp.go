@@ -314,6 +314,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	s.languageTokensLater(fx)
 	s.awaitLanguage(fx)
 	s.inlayHintsLater(fx)
+	s.nameMarksLater(fx)
 }
 
 // stopGoneFolderServers ends the services of folders no longer in Files

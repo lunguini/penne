@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -162,11 +163,17 @@ type hintSpan struct {
 // step from the code's ground toward its text (darker in light, lighter
 // in dark), so it reads as a note and not as code.
 func (s *State) inlayPill(p *theme.Palette) lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(p.TextMuted).Background(theme.Mix(s.codeGround(p), p.Text, inlayFill))
+}
+
+// codeGround is what is behind the code: a shade over the window's ground
+// where the pane draws one.
+func (s *State) codeGround(p *theme.Palette) color.NRGBA {
 	ground, _ := layout.FillColor(p, s.paneFill())
-	if ground.A < 0xff { // a shade over the window's ground, as the pane draws it
+	if ground.A < 0xff {
 		ground = theme.Over(ground, p.Chrome)
 	}
-	return lipgloss.NewStyle().Foreground(p.TextMuted).Background(theme.Mix(ground, p.Text, inlayFill))
+	return ground
 }
 
 // inlayFill is how far a hint's fill is from the code's ground toward its

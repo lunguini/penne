@@ -195,7 +195,7 @@ func (s *State) goToImplementation(fx flatte.Effects[State]) {
 // Go to Type Definition goes to the type of what is at the caret
 // (IntelliJ's ⇧⌘B).
 func (s *State) goToTypeDefinition(fx flatte.Effects[State]) {
-	s.goToPlaces(placeRequest{name: placeType, action: "Go to Type Definition", unsupported: lsp.ErrTypeDefinitionUnsupported,
+	s.goToPlaces(placeRequest{name: placeType, action: "Go to Type Definition", unsupported: lsp.ErrNotOffered,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.TypeDefinition(ctx, q)
 		}}, fx)
@@ -209,7 +209,7 @@ func (s *State) goToDeclaration(fx flatte.Effects[State]) {
 		s.goToDefinition(fx)
 		return
 	}
-	s.goToPlaces(placeRequest{name: placeDeclaration, action: "Go to Declaration", unsupported: lsp.ErrDeclarationUnsupported,
+	s.goToPlaces(placeRequest{name: placeDeclaration, action: "Go to Declaration", unsupported: lsp.ErrNotOffered,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.Declaration(ctx, q)
 		}}, fx)

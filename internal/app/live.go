@@ -692,6 +692,9 @@ func mapSelection(sel lineSel, dl livemd.Display) lineSel {
 	for k, r := range sel.marks {
 		sel.marks[k] = [2]int{dl.Disp(r[0]), dl.DispEnd(r[1])}
 	}
+	for k, n := range sel.names {
+		sel.names[k].from, sel.names[k].to = dl.Disp(n.from), dl.DispEnd(n.to)
+	}
 	for k, c := range sel.carets {
 		sel.carets[k] = dl.Disp(c)
 	}

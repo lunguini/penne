@@ -66,11 +66,8 @@ func (s *Service) implementationOne(ctx context.Context, q PositionQuery) ([]Loc
 // TypeDefinition asks the server for the definition of the type of what is at
 // q.At, as Definition does for the name.
 func (s *Service) TypeDefinition(ctx context.Context, q PositionQuery) ([]Location, error) {
-	return s.places(ctx, q, func(ctx context.Context, c *client, at protocol.TextDocumentPositionParams) ([]Location, error) {
-		if !c.offers.TypeDefinition {
-			return nil, ErrTypeDefinitionUnsupported
-		}
-		result, err := c.server.TypeDefinition(ctx, &protocol.TypeDefinitionParams{TextDocumentPositionParams: at})
+	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.TypeDefinition }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
+		result, err := c.server.TypeDefinition(ctx, &protocol.TypeDefinitionParams{TextDocumentPositionParams: c.position(q)})
 		return definitionLocations(result), err
 	})
 }
@@ -78,11 +75,8 @@ func (s *Service) TypeDefinition(ctx context.Context, q PositionQuery) ([]Locati
 // Declaration asks the server for the declaration of the name at q.At, where
 // it tells that from the definition: a C function's in its header.
 func (s *Service) Declaration(ctx context.Context, q PositionQuery) ([]Location, error) {
-	return s.places(ctx, q, func(ctx context.Context, c *client, at protocol.TextDocumentPositionParams) ([]Location, error) {
-		if !c.offers.Declaration {
-			return nil, ErrDeclarationUnsupported
-		}
-		result, err := c.server.Declaration(ctx, &protocol.DeclarationParams{TextDocumentPositionParams: at})
+	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.Declaration }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
+		result, err := c.server.Declaration(ctx, &protocol.DeclarationParams{TextDocumentPositionParams: c.position(q)})
 		if links, ok := result.(protocol.DeclarationLinkSlice); ok {
 			out := make([]Location, len(links))
 			for i, link := range links {
@@ -92,19 +86,6 @@ func (s *Service) Declaration(ctx context.Context, q PositionQuery) ([]Location,
 		}
 		places, _ := result.(protocol.DefinitionResult)
 		return definitionLocations(places), err
-	})
-}
-
-// places asks every server of s's documents for a name's places, each once.
-func (s *Service) places(ctx context.Context, q PositionQuery, ask func(context.Context, *client, protocol.TextDocumentPositionParams) ([]Location, error)) ([]Location, error) {
-	return joined(ctx, s, func(l Location) Location { return l }, func(ctx context.Context, s *Service) ([]Location, error) {
-		c, err := s.whenSynced(ctx, q.URI, q.Version)
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := patiently(ctx)
-		defer cancel()
-		return ask(ctx, c, protocol.TextDocumentPositionParams{TextDocument: c.identifier(q.URI), Position: protocolPosition(q.At)})
 	})
 }
 

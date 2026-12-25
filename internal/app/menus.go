@@ -56,7 +56,7 @@ var menuCatalog = [...]commandMenu{
 var movedCommands = map[string][]string{
 	menuNavigatePrefix: {
 		mGoToFile, mGoToSymbol, mFileSymbols, mGoToLine, mRecentFiles, mRecentLocations, mGoBack, mGoForward, mLastEdit,
-		mGoToDefinition, mGoToDeclaration, mGoToTypeDefinition, mGoToImplementation, mGoToTest, mFindUsages, mCallHierarchy, mTypeHierarchy, mNextProblem, mPrevProblem,
+		mGoToDefinition, mGoToDeclaration, mGoToTypeDefinition, mGoToImplementation, mGoToTest, mFindUsages, mNextUse, mPrevUse, mCallHierarchy, mTypeHierarchy, mNextProblem, mPrevProblem,
 		mBookmarkToggle, mBookmarkMnemonic, mShowBookmarks, mGoToBookmark0, mGoToBookmark1, mGoToBookmark2, mGoToBookmark3,
 		mGoToBookmark4, mGoToBookmark5, mGoToBookmark6, mGoToBookmark7, mGoToBookmark8, mGoToBookmark9,
 	},
@@ -271,7 +271,7 @@ func Menus(s *State) []flatte.Menu {
 		menuNavigatePrefix: slices.Concat([]flatte.MenuItem{
 			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
 			sep, item(mRecentFiles), item(mRecentLocations), edit(mGoBack), edit(mGoForward), item(mLastEdit),
-			sep, edit(mGoToDefinition)}, s.declarationItem(f.openFile), []flatte.MenuItem{edit(mGoToTypeDefinition), edit(mGoToImplementation), edit(mGoToTest), edit(mFindUsages), edit(mCallHierarchy), edit(mTypeHierarchy),
+			sep, edit(mGoToDefinition)}, s.declarationItem(f.openFile), []flatte.MenuItem{edit(mGoToTypeDefinition), edit(mGoToImplementation), edit(mGoToTest), edit(mFindUsages), edit(mNextUse), edit(mPrevUse), edit(mCallHierarchy), edit(mTypeHierarchy),
 			sep, edit(mNextProblem), edit(mPrevProblem),
 			sep, {Label: "Bookmarks", Items: append([]flatte.MenuItem{bookmarkToggle}, s.bookmarkMenuItems()...)},
 		}),
@@ -816,6 +816,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			session = sel.ID // only the agent's, as Files shows
 		}
 		s.openChanges(s.project(), session, fx).agent = session
+	case mNextUse, mPrevUse:
+		s.stepUse(id == mNextUse, fx)
 	case mNextChange, mPrevChange:
 		if s.notice = s.whyNot(id); s.notice == "" {
 			s.stepChange(map[string]int{mNextChange: 1, mPrevChange: -1}[id], fx)

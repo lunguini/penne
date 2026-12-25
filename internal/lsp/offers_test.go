@@ -26,10 +26,10 @@ func TestOffers(t *testing.T) {
 		t.Fatalf("capabilities miss a request: %+v", text)
 	}
 	q := PositionQuery{URI: fileURI, Version: 2}
-	if _, err := service.TypeDefinition(within(t), q); !errors.Is(err, ErrTypeDefinitionUnsupported) {
+	if _, err := service.TypeDefinition(within(t), q); !errors.Is(err, ErrNotOffered) {
 		t.Errorf("type definition = %v", err)
 	}
-	if _, err := service.Declaration(within(t), q); !errors.Is(err, ErrDeclarationUnsupported) {
+	if _, err := service.Declaration(within(t), q); !errors.Is(err, ErrNotOffered) {
 		t.Errorf("declaration = %v", err)
 	}
 	for _, m := range []string{protocol.MethodTextDocumentTypeDefinition, protocol.MethodTextDocumentDeclaration} {

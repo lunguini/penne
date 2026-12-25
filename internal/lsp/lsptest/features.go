@@ -25,6 +25,7 @@ type Features struct {
 	InlayHints func(ctx context.Context, params *protocol.InlayHintParams) ([]protocol.InlayHint, error)
 
 	TypeDefinition func(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error)
+	Highlights     func(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error)
 	Declaration    func(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error)
 
 	// DocumentDiagnostics answers textDocument/diagnostic with a document's
@@ -50,6 +51,7 @@ func (f *Features) advertise(caps *protocol.ServerCapabilities) {
 		caps.InlayHintProvider = protocol.Boolean(true)
 	}
 	caps.TypeDefinitionProvider = protocol.Boolean(f.TypeDefinition != nil)
+	caps.DocumentHighlightProvider = protocol.Boolean(f.Highlights != nil)
 	caps.DeclarationProvider = protocol.Boolean(f.Declaration != nil)
 	if f.DocumentDiagnostics != nil || f.WorkspaceDiagnostics != nil {
 		caps.DiagnosticProvider = &protocol.DiagnosticOptions{InterFileDependencies: true, WorkspaceDiagnostics: f.WorkspaceDiagnostics != nil}
@@ -188,6 +190,14 @@ func (h *handler) Declaration(ctx context.Context, params *protocol.DeclarationP
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.Declaration(ctx, params)
+}
+
+func (h *handler) DocumentHighlight(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {
+	h.s.record(protocol.MethodTextDocumentDocumentHighlight, mustMarshal(params))
+	if h.s.Highlights == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Highlights(ctx, params)
 }
 
 // Publish publishes diagnostics for document u to every session's client,

@@ -249,6 +249,8 @@ type Editor struct {
 	// NoHoverDocs shows no type and documentation of the name the pointer
 	// rests on; its problems still show.
 	NoHoverDocs bool `json:"noHoverDocs,omitempty"`
+	// NoNameMarks leaves the uses of the name at the caret unmarked.
+	NoNameMarks bool `json:"noNameMarks,omitempty"`
 	// FormatOnSave formats a file with its language server as it is saved
 	// (and organizes a Go file's imports); FormatOnSaveLanguages is each
 	// language's own choice of it, by the language's name.

@@ -460,6 +460,14 @@ func designSurfaces() []designSurface {
 			f.doc.SetCursor(buffer.Pos{Line: 14, Col: 4}, false)
 			return s
 		}},
+		{"name-marks", func(t *testing.T) *State { // count where it is used, beside a hint and a find match
+			s := hintedSurface(t)
+			f := s.currentFile()
+			f.inlays.set([]lsp.InlayHint{{At: lsp.Position{Line: 13, Character: 6}, Label: "int", Kind: lsp.InlayType, PaddingLeft: true}}, f.doc.Text(), 0, f.doc.Lines())
+			f.doc.SetCursor(buffer.Pos{Line: 15, Col: 20}, false)
+			s.names = nameMarks{file: f.openFile, version: f.doc.Version(), places: []namePlace{{13, 1, 6, true}, {14, 24, 29, false}, {15, 18, 23, false}}}
+			return s
+		}},
 		{"call-hierarchy", func(t *testing.T) *State {
 			s := hintedSurface(t)
 			f := s.currentFile()
