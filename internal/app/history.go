@@ -157,8 +157,21 @@ func (s *State) openHistoryRow(hl *historyList, i int, fx flatte.Effects[State])
 		return
 	}
 	hl.list.Select(i)
-	s.openDiff(hl.path, commitRev(hl.commits[i].Hash), false, fx)
+	c := hl.commits[i]
+	s.openDiff(hl.path, commitRev(c.Hash), false, fx)
+	dv := s.diffs[diffKey(hl.path, commitRev(c.Hash))]
+	if dv == nil {
+		return
+	}
+	dv.dropPart()
+	if c.Lines != ([2]vcs.LineSpan{}) { // a history of some lines: the commit's change to those
+		dv.part = &[2]lineRun{runOf(c.Lines[0]), runOf(c.Lines[1])}
+		dv.all, dv.open, dv.pos = false, nil, 0
+		dv.foldVersion++
+	}
 }
+
+func runOf(sp vcs.LineSpan) lineRun { return lineRun{sp.From - 1, sp.From - 1 + sp.N} }
 
 // historyClick opens a row's commit.
 func (s *State) historyClick(target string, fx flatte.Effects[State]) bool {

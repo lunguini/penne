@@ -144,6 +144,11 @@ func (s *State) showCurrent(dv *diffView) {
 	}
 	rows := s.diffRows(dv)
 	from, to := dv.changeRows(rows, i)
+	if from < 0 && dv.part != nil { // a change outside it
+		dv.dropPart()
+		rows = s.diffRows(dv)
+		from, to = dv.changeRows(rows, i)
+	}
 	if from < 0 {
 		return
 	}

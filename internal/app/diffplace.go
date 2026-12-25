@@ -115,6 +115,7 @@ func (s *State) landDiff(dv *diffView) {
 	if p.left {
 		line = p.old - 1
 	}
+	dv.showLine(line, !p.left)
 	at := diffRowAt(s.diffRows(dv), line, !p.left)
 	if at >= 0 {
 		if r := s.diffRows(dv)[at]; r.Kind == diff.Fold && (p.left && r.A < line || !p.left && r.B < line) {

@@ -89,7 +89,7 @@ func (s *State) renamedFrom(path, rev string) string { return s.renames[rev][pat
 func (s *State) rereadDiff(dv *diffView, fx flatte.Effects[State]) {
 	s.loadDiff(dv.path, dv.rev, fx)
 	if fresh := s.diffs[diffKey(dv.path, dv.rev)]; fresh != nil {
-		fresh.pos, fresh.at, fresh.atKey, fresh.stepped, fresh.next, fresh.land, fresh.needle = dv.pos, dv.at, dv.atKey, dv.stepped, dv.next, dv.land, dv.needle
+		fresh.part, fresh.pos, fresh.at, fresh.atKey, fresh.stepped, fresh.next, fresh.land, fresh.needle = dv.part, dv.pos, dv.at, dv.atKey, dv.stepped, dv.next, dv.land, dv.needle
 	}
 }
 

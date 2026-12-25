@@ -158,6 +158,9 @@ func (s *State) makeDiffRows(dv *diffView, key diffRowsCacheKey) []diff.Row {
 		pairing = append(pairing, dv.semantic.Pairs)
 	}
 	rows := diff.Rows(dv.ops, context, key.sideBySide, pairing...)
+	if dv.part != nil {
+		rows = diff.Part(rows, diffContext, func(r diff.Row) bool { return dv.part[0].has(r.A) || dv.part[1].has(r.B) })
+	}
 	if len(dv.open) > 0 {
 		rows = diff.Unfold(rows, func(r diff.Row) bool { return dv.open[r.A] })
 	}

@@ -189,6 +189,9 @@ type diffView struct {
 
 	open map[int]bool // folds opened, by their first line on the HEAD side
 	all  bool         // every line shows (no folds)
+	// part is the lines the diff is shown for, on each side, those of a
+	// history of some lines (nil: the whole file).
+	part *[2]lineRun
 
 	pos float64 // the first visible row, fractional when scrolled smoothly
 
@@ -975,7 +978,7 @@ func (s *State) diffClick(target string, fx flatte.Effects[State]) bool {
 		s.toggleDiffText()
 	case idDiffAll:
 		dv := s.shownDiff()
-		dv.all, dv.open = !dv.all, nil
+		dv.all, dv.open, dv.part = !dv.all, nil, nil
 		dv.foldVersion++
 		s.clampDiff(dv)
 	case idDiffHideFormatting:
@@ -1149,7 +1152,9 @@ func (s *State) diffBodyClick(dv *diffView, y float64) {
 	case diff.Remark:
 		s.editComment(dv.remarks[row.Mark].id)
 	case diff.Note:
-		if row.HasJump {
+		if row.Outside {
+			s.showWhole(dv, i)
+		} else if row.HasJump {
 			s.jumpToDiffLine(dv, row.JumpTo, row.JumpB)
 		}
 	case diff.FormattingFold:
@@ -1166,10 +1171,54 @@ func (s *State) diffBodyClick(dv *diffView, y float64) {
 }
 
 func (s *State) jumpToDiffLine(dv *diffView, line int, sideB bool) {
+	dv.showLine(line, sideB)
 	if i := diffRowAt(s.diffRows(dv), line, sideB); i >= 0 {
 		s.navigationWatch.jump = true // Go Back returns from it, when far
 		dv.pos = float64(max(i-diffContext, 0))
 		s.clampDiff(dv)
+	}
+}
+
+// showWhole shows the changes outside dv's part, which its row at stands
+// for; the lines in view stay where they are.
+func (s *State) showWhole(dv *diffView, at int) {
+	rows := s.diffRows(dv)
+	step, line, sideB, off := 1, -1, true, 0.0
+	if at > 0 {
+		step = -1
+	}
+	for k := at + step; k >= 0 && k < len(rows); k += step { // the part's nearest line
+		if r := rows[k]; r.Kind != diff.Note && (r.A >= 0 || r.B >= 0) {
+			line, sideB, off = r.B, r.B >= 0, dv.pos-float64(k)
+			if !sideB {
+				line = r.A
+			}
+			break
+		}
+	}
+	dv.dropPart()
+	if k := diffRowAt(s.diffRows(dv), line, sideB); k >= 0 {
+		dv.pos = float64(k) + off
+	}
+	s.clampDiff(dv)
+}
+
+// dropPart has dv show the whole file.
+func (dv *diffView) dropPart() {
+	if dv.part != nil {
+		dv.part = nil
+		dv.foldVersion++
+	}
+}
+
+// showLine is dropPart when line is not in dv's part.
+func (dv *diffView) showLine(line int, sideB bool) {
+	side := 0
+	if sideB {
+		side = 1
+	}
+	if dv.part != nil && !dv.part[side].has(line) {
+		dv.dropPart()
 	}
 }
 
