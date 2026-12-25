@@ -65,7 +65,8 @@ var lineFollowers = []lineFollower{
 }
 
 // followText moves everything tied to f's lines with c, what became of its
-// text, in every window.
+// text, in every window, and tells the language server: an edit that lands
+// by itself has no event after it to do so (syncLanguage).
 func (s *State) followText(f *openFile, c editor.TextChange) {
 	for _, fo := range lineFollowers {
 		if fo.doc != nil {
@@ -75,6 +76,13 @@ func (s *State) followText(f *openFile, c editor.TextChange) {
 		for _, w := range s.windowsNow() {
 			if g := w.s.fileOf(f.fileDoc); g != nil {
 				fo.window(w.s, g, c)
+			}
+		}
+	}
+	for _, w := range s.windowsNow() {
+		if g := w.s.fileOf(f.fileDoc); g != nil && g.lspVersion > 0 {
+			if svc := w.s.servingService(g); svc != nil {
+				w.s.syncLanguageText(svc, g)
 			}
 		}
 	}
