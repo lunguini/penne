@@ -84,6 +84,25 @@ func together[T any](ctx context.Context, s *Service, ask func(context.Context, 
 	return answers, refused, nil
 }
 
+// errHalf fails a request that one of a document's two servers stopped for.
+var errHalf = errors.New("one of this file's two language servers stopped: only half the places would be found")
+
+// whole is ask for a request whose answer is acted on as complete (a rename,
+// a name's usages): a server that stopped fails it, and does not leave the
+// answer to the other.
+func whole[T any](s *Service, ask func(context.Context, *Service) (T, error)) func(context.Context, *Service) (T, error) {
+	if s.beside == nil {
+		return ask
+	}
+	return func(ctx context.Context, one *Service) (T, error) {
+		answer, err := ask(ctx, one)
+		if errors.Is(err, ErrStopped) {
+			err = errHalf
+		}
+		return answer, err
+	}
+}
+
 // joined is together for lists: every answer's items, each once by key. An
 // empty list with a refusal is the refusal.
 func joined[T any, K comparable](ctx context.Context, s *Service, key func(T) K, ask func(context.Context, *Service) ([]T, error)) ([]T, error) {

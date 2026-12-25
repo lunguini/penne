@@ -66,7 +66,7 @@ func (s *Service) implementationOne(ctx context.Context, q PositionQuery) ([]Loc
 // References asks the server for the references at q.At after q.Version of
 // q.URI has synced.
 func (s *Service) References(ctx context.Context, q ReferenceQuery) ([]Location, error) {
-	return joined(ctx, s, func(l Location) Location { return l }, func(ctx context.Context, s *Service) ([]Location, error) { return s.referencesOne(ctx, q) })
+	return joined(ctx, s, func(l Location) Location { return l }, whole(s, func(ctx context.Context, s *Service) ([]Location, error) { return s.referencesOne(ctx, q) }))
 }
 
 func (s *Service) referencesOne(ctx context.Context, q ReferenceQuery) ([]Location, error) {

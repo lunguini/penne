@@ -22,7 +22,7 @@ type RenameQuery struct {
 // what refers to it in any file, to q.NewName, after q.Version of q.URI
 // has synced.
 func (s *Service) Rename(ctx context.Context, q RenameQuery) (WorkspaceEdit, error) {
-	answers, refused, err := together(ctx, s, func(ctx context.Context, s *Service) (WorkspaceEdit, error) { return s.renameOne(ctx, q) })
+	answers, refused, err := together(ctx, s, whole(s, func(ctx context.Context, s *Service) (WorkspaceEdit, error) { return s.renameOne(ctx, q) }))
 	if err != nil {
 		return WorkspaceEdit{}, err
 	}

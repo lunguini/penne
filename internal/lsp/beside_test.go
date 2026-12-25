@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -183,6 +184,37 @@ func TestRenameByTwoServers(t *testing.T) {
 	defer cancel()
 	if got, err := s.Rename(ctx, q); err == nil {
 		t.Fatalf("half a rename: %+v", got)
+	}
+}
+
+// A server that stopped fails what is acted on as complete; what is only
+// shown still comes from the other.
+func TestAStoppedServerIsNoHalfAnswer(t *testing.T) {
+	t.Parallel()
+	vue, ts := lsptest.New(), lsptest.New()
+	vue.Renames, ts.Renames = true, true
+	vue.Rename = func(context.Context, *protocol.RenameParams) (*protocol.WorkspaceEdit, error) {
+		return &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{vueURI: {{Range: at("", 1, 2).Range, NewText: "Tag"}}}}, nil
+	}
+	vue.Definition = func(context.Context, *protocol.DefinitionParams) (protocol.DefinitionResult, error) {
+		return protocol.LocationSlice{at(vueURI, 4, 1)}, nil
+	}
+	s, _ := pair(t, vue, ts)
+	q := PositionQuery{URI: vueURI, Version: 1}
+	if _, err := s.Rename(within(t), RenameQuery{PositionQuery: q, NewName: "Tag"}); err != nil {
+		t.Fatal(err)
+	}
+	s.beside.mu.Lock()
+	s.beside.stopped = true // as after its last restart failed
+	s.beside.mu.Unlock()
+	if got, err := s.Rename(within(t), RenameQuery{PositionQuery: q, NewName: "Tag"}); !errors.Is(err, errHalf) {
+		t.Fatalf("rename with one stopped: %+v, %v", got, err)
+	}
+	if got, err := s.References(within(t), ReferenceQuery{PositionQuery: q}); !errors.Is(err, errHalf) {
+		t.Fatalf("usages with one stopped: %+v, %v", got, err)
+	}
+	if got, err := s.Definition(within(t), q); err != nil || len(got) != 1 {
+		t.Fatalf("definition with one stopped: %+v, %v", got, err)
 	}
 }
 
