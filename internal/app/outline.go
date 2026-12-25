@@ -273,7 +273,7 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 		first, end, per := s.outline.lines.window(len(outline), s.outline.scroll.at)
 		rows = append(rows, s.listSpacer(first, per))
 		for _, row := range outline[first:end] {
-			rows = append(rows, outlineRowNode(row, row.key == s.outline.selected, focused))
+			rows = append(rows, outlineRowNode(row, row.key == s.outline.selected, focused, g))
 		}
 		rows = append(rows, s.listSpacer(len(outline)-end, per))
 	}
@@ -370,13 +370,23 @@ func inset(n layout.Node) layout.Node {
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{n}}
 }
 
-func outlineRowNode(row outlineRow, selected, focused bool) layout.Node {
+// outlineRowNode is a definition's row: its kind's mark and its name. Only
+// a type says its kind in a word too, as one mark stands for structs,
+// interfaces and the rest; the tooltip has every kind's word.
+func outlineRowNode(row outlineRow, selected, focused, g bool) layout.Node {
 	sym := row.symbol
+	mark, kind := symbolKindGlyph(sym.Kind), quickSymbolKind(sym.Kind)
 	r := kit.ListRow{
-		ID: outlineRowPrefix + row.key, Title: symbolKindGlyph(sym.Kind) + " " + sym.Name,
-		Meta: quickSymbolKind(sym.Kind), Indent: row.depth * 2,
+		ID: outlineRowPrefix + row.key, Title: sym.Name, Glyph: mark,
+		Indent: row.depth * 2, Tooltip: kind + " " + sym.Name,
 		Selected: selected, Active: focused, Plain: true,
 		Disclosure: kit.DisclosureLeaf,
+	}
+	if !g { // a terminal's icon column is wider than a mark needs
+		r.Title, r.Glyph = mark+" "+sym.Name, ""
+	}
+	if symbols.TypeKind(sym.Kind) {
+		r.Meta = kind
 	}
 	if row.children {
 		r.Disclosure = kit.DisclosureClosed

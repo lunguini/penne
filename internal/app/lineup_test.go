@@ -69,3 +69,29 @@ func TestPagesStartTheirTextAtOneEdge(t *testing.T) {
 	d.Settle()
 	line("welcome", windowScene(s), "Which keys", "Welcome to", "Open a project", "Start", "Recent workspaces", "Set up")
 }
+
+// The outline's marks stand in a column of their own, and say a
+// definition's kind once: only a type's word tells it from other types.
+func TestOutlineSaysAKindOnce(t *testing.T) {
+	t.Parallel()
+	s := outlineApp(t, "main.go", outlineFixture).State()
+	sc := windowScene(s)
+	pane := sc.Rects[idOutlinePane]
+	var words []string
+	for _, op := range sc.Ops {
+		if x, ok := op.(layout.TextOp); ok && x.Rect.X >= pane.X {
+			words = append(words, opText(x))
+		}
+	}
+	text := strings.Join(words, "|") + "|"
+	for _, not := range []string{"ƒ ", "|func|", "|method|"} {
+		if strings.Contains(text, not) {
+			t.Errorf("the outline says %q: %s", not, text)
+		}
+	}
+	for _, want := range []string{"|main|", "|struct|"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the outline lacks %q: %s", want, text)
+		}
+	}
+}
