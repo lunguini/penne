@@ -44,6 +44,7 @@ const (
 	logNodePoints     = 8                      // a commit's dot
 	logDetailsRows    = 12                     // the details' height under the list, on a side
 	logPanelRows      = 18                     // the bottom area's height with the log in it, until dragged
+	leastLogRows      = 10                     // and in a window too low for that, with a few commits in view
 	logDetailsColumns = 56                     // their width beside it, at the bottom
 	logAuthorPoints   = 120                    // the author column's, at most
 )

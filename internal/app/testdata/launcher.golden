@@ -4,10 +4,10 @@
   ▸ cmd/demo      │                                                                                  │
   ▸ docs          │ SYMBOLS                                                                          │an agent to see
     .gitignore    │ ƒ main  func · cmd/demo/main.go:5                                                │its sessions in
-    logo.bin      │──────────────────────────────────────────────────────────────────────────────────│terminals here,
-    long.txt      │ ↩ go to definition                                                               │ exact state.
-    README.md     ╰──────────────────────────────────────────────────────────────────────────────────╯
-                        │                                                                  │  [ Connect Claude Code… ]
+    logo.bin      │ Find “main” in Files                                                             │terminals here,
+    long.txt      │──────────────────────────────────────────────────────────────────────────────────│ exact state.
+    README.md     │ ↩ go to definition     ⇥ next section                                            │
+                  ╰──────────────────────────────────────────────────────────────────────────────────╯t Claude Code… ]
                         │                          No file open                            │
                         │                                                                  │   Connect Another Agent… 
                         │   Open a file to start, or press Enter on one in the sidebar.    │

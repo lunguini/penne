@@ -258,11 +258,12 @@ func (s *State) termRows(frameH int) int {
 	if s.sizes.termRows > 0 {
 		return clamp(s.sizes.termRows, minTermRows, max(frameH-minEditorRows-8, minTermRows))
 	}
-	rows := panelRows
+	rows, room := panelRows, max(frameH*2/5, 4)
 	if s.gitLog.open && s.groupOf("log").bottom() { // under its header and filters, the commits and branches
 		rows = logPanelRows
+		room = max(room, min(frameH/2, leastLogRows)) // a low window still shows a few commits
 	}
-	return min(rows, max(frameH*2/5, 4)-1)
+	return min(rows, room-1)
 }
 
 // vsplit is a draggable vertical border: in a window the gap between
