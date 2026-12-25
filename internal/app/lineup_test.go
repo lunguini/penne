@@ -4,10 +4,16 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/search"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // windowScene is s as a window 140 columns wide and 40 lines tall draws it.
@@ -92,6 +98,34 @@ func TestOutlineSaysAKindOnce(t *testing.T) {
 	for _, want := range []string{"|main|", "|struct|"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the outline lacks %q: %s", want, text)
+		}
+	}
+}
+
+// A result's row whose line is cut on both sides stays whole text: the
+// highlighting's spans do not reach into its "…".
+func TestCutResultRowsStayWholeText(t *testing.T) {
+	t.Parallel()
+	const line = `import { createMemoryHistory, createRouter, createWebHashHistory } from "vue-router";`
+	s := &State{}
+	s.hitColors.lines = map[hitLine][]syntax.Span{}
+	from := strings.Index(line, "createRouter")
+	hit := search.Hit{Text: line, Match: editor.Match{From: buffer.Pos{Col: from}, To: buffer.Pos{Col: from + len("createRouter")}}}
+	sr := &searchState{sel: -1, rows: []searchRow{{kind: searchHit, hit: hit}}}
+	s.hitColors.lines[sr.rows[0].line()] = []syntax.Span{{Start: 0, End: len(line), Kind: syntax.KindVariable}, {Start: from - 2, End: from - 1, Kind: syntax.KindString}}
+	pal := theme.Default().Dark
+	kinds := codePaletteOf(&pal).kinds
+	for _, lead := range hitLeads {
+		text, a, b := hit.Preview(lead)
+		got := ""
+		for _, r := range s.hitRuns(sr, 0, text, a, b, kinds) {
+			if !utf8.ValidString(r.Text) {
+				t.Errorf("lead %d: a run is broken text: %q", lead, r.Text)
+			}
+			got += r.Text
+		}
+		if got != text {
+			t.Errorf("lead %d: runs say %q, want %q", lead, got, text)
 		}
 	}
 }
