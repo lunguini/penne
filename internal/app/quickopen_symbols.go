@@ -206,7 +206,7 @@ func (s *State) scheduleProjectSymbolChanges(fx flatte.Effects[State]) {
 	usedBytes, truncated := index.bytes, index.truncated
 	flatte.Latest(fx, "quickopen.project-symbols",
 		func(ctx context.Context) (projectSymbolBuild, error) {
-			present, todo := list().present, maps.Clone(pending)
+			present, todo := list.get().present, maps.Clone(pending)
 			if relist {
 				todo = unindexed(todo, present, files, stamps)
 			}
@@ -522,7 +522,7 @@ func (s *State) acceptQuickSymbol(entry quickEntry, fx flatte.Effects[State], al
 // buildProjectSymbolIndexForSnapshot builds the index on the calling
 // goroutine, as the snapshot's single frame cannot wait for a job.
 func (s *State) buildProjectSymbolIndexForSnapshot() {
-	present := s.readSymbolFiles().list().present
+	present := s.readSymbolFiles().list.get().present
 	result := updateProjectSymbols(context.Background(), unindexed(nil, present, nil, nil), present, map[string]indexedSymbolFile{}, map[string]workspace.FileStamp{}, 0, false)
 	s.projectSymbols = projectSymbolIndex{ready: true, root: s.root, files: result.files, stamps: result.stamps, bytes: result.bytes, truncated: result.truncated}
 }

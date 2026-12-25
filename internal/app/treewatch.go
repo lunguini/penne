@@ -42,13 +42,15 @@ type treeWatchState struct {
 }
 
 // symbolWatch is the symbol index's files as of a revision of the tree.
-// Working them out takes as long as the project is large: list does it once,
-// for whoever calls it first, off the loop.
 type symbolWatch struct {
-	list     func() symbolList
+	list     *symbolLister
 	root     string
 	revision uint64
 }
+
+// symbolLister works the files out, which takes as long as the project is
+// large: get does it once, for whoever calls it first, off the loop.
+type symbolLister struct{ get func() symbolList }
 
 type treeWatchBase struct {
 	snapshot workspace.DirSnapshot
@@ -172,7 +174,7 @@ func (s *State) treeWatchTick(fx flatte.Effects[State]) {
 		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries, ""), budget: s.deps.scanBudget, entries: s.entries,
 		dirs: slices.Clone(workspaceDirs), base: s.treeWatch.base, ready: s.treeWatch.base.ready,
 	}}
-	var symbolFiles func() symbolList
+	var symbolFiles *symbolLister
 	var symbolStamps map[string]workspace.FileStamp
 	if s.projectSymbols.ready && !s.projectSymbols.running && s.projectSymbols.root == s.root { // a pass out looks at the files itself
 		symbolFiles, symbolStamps = s.symbolFiles().list, s.projectSymbols.stamps // neither changes in place
@@ -206,7 +208,7 @@ func (s *State) treeWatchTick(fx flatte.Effects[State]) {
 			}
 			stat := statOnce(statFile)
 			if symbolFiles != nil {
-				if files := symbolFiles().files; len(files) > 0 {
+				if files := symbolFiles.get().files; len(files) > 0 {
 					if batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFilesBy(checkCtx, stat, rest, files, symbolStamps); err != nil {
 						return batch, err
 					}
@@ -242,7 +244,8 @@ func (s *State) symbolFiles() symbolWatch {
 // (the languages, the file index).
 func (s *State) readSymbolFiles() symbolWatch {
 	files, root, languages := s.quickFiles(), s.root, s.languageChoices()
-	w := symbolWatch{list: sync.OnceValue(func() symbolList { return files.symbolFiles(root, languages) }), root: s.root, revision: s.treeWatch.revision}
+	list := sync.OnceValue(func() symbolList { return files.symbolFiles(root, languages) })
+	w := symbolWatch{list: &symbolLister{list}, root: s.root, revision: s.treeWatch.revision}
 	s.treeWatch.symbols = w
 	return w
 }

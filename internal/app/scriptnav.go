@@ -31,8 +31,8 @@ type scriptAsk struct {
 	r     *modules.Resolver
 	file  string // on disk
 	at    buffer.Pos
-	roots []string          // the workspace's folder, by each of its names
-	files func() symbolList // the project's, listed by under
+	roots []string      // the workspace's folder, by each of its names
+	files *symbolLister // the project's, listed by under
 	vue   []search.File
 	open  map[string]buffer.Text // the open files' texts, by path on disk
 }
@@ -61,7 +61,7 @@ func (s *State) scriptAsk(f *openFile, at buffer.Pos) *scriptAsk {
 // loop: it goes through the project's files.
 func (a *scriptAsk) under(ctx context.Context) *scriptAsk {
 	if a.files != nil {
-		for rel, abs := range a.files().files {
+		for rel, abs := range a.files.get().files {
 			switch {
 			case strings.HasSuffix(rel, ".vue"):
 				one := search.File{Rel: path.Base(rel), Path: filepath.Clean(abs)}
