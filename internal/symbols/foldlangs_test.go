@@ -159,3 +159,25 @@ func TestFoldsKeepALineThatStartsAnother(t *testing.T) {
 	}
 	wantFolds(t, Inspect("javascript", "a(() => {\n  b\n}).then(() => {\n  c\n})\n", 4).Folds, [2]int{0, 1}, [2]int{2, 4})
 }
+
+// A branch folds alone: what comes after it in the same statement keeps its
+// line, and its own arrow where it has more than one.
+func TestFoldsOfABranch(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ lang, drawn string }{
+		"no else":            {"go", "  1   5 | func f() {\n  2   4 | \tif x {\n  3     | \t\ta()\n  4     | \t}\n  5     | }\n"},
+		"else on one line":   {"go", "  1   5 | func f() {\n  2   3 | \tif x {\n  3     | \t\ta()\n  4     | \t} else { b() }\n  5     | }\n"},
+		"a long condition":   {"go", "  1   8 | func f() {\n  2   5 | \tif a(\n  3     | \t\tb,\n  4   5 | \t) {\n  5     | \t\tc()\n  6     | \t} else { d() }\n  7     | \te()\n  8     | }\n"},
+		"a brace of its own": {"c", "  1  12 | int f()\n  2     | {\n  3   6 | \tif (x)\n  4     | \t{\n  5     | \t\ta();\n  6     | \t}\n  7  10 | \telse\n  8     | \t{\n  9     | \t\tb();\n 10     | \t}\n 11     | \tc();\n 12     | }\n"},
+		"else if":            {"javascript", "  1   2 | if (x) {\n  2     |   a()\n  3   4 | } else if (y) {\n  4     |   b()\n  5   7 | } else {\n  6     |   c()\n  7     | }\n"},
+		"a loop's else":      {"python", "  1   2 | for x in y:\n  2     |   a()\n  3     | # none\n  4   5 | else:\n  5     |   b()\n"},
+		"a case's else":      {"ruby", "  1   6 | case x\n  2   3 | when 1\n  3     |   a\n  4   5 | else\n  5     |   b\n  6     | end\n"},
+		"a guard's else":     {"swift", "  1   4 | guard let a = b\n  2     | else {\n  3     |   return\n  4     | }\n"},
+		"do while":           {"javascript", "  1   3 | do {\n  2     |   a()\n  3     | } while (x)\n"},
+	} {
+		source := undrawn(tt.drawn)
+		if got := drawFolds(source, Inspect(tt.lang, source, 4).Folds); got != tt.drawn {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, tt.drawn)
+		}
+	}
+}

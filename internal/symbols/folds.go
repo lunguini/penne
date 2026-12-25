@@ -52,7 +52,7 @@ func foldables(tree *gotreesitter.Tree, entry *grammars.LangEntry, source []byte
 	} else {
 		folds = append(folds, t.indented(syntax.Offside(entry.Name))...)
 	}
-	return settled(folds)
+	return settled(t.branches(folds))
 }
 
 // foldQueries are those compiled so far, by language: nil for a language
@@ -149,9 +149,17 @@ func (t *foldText) asides(root *gotreesitter.Node, lang *gotreesitter.Language) 
 		}
 		imports := -1 // where the run of imports the children are in starts
 		last := 0
-		for i := 0; i < n.NamedChildCount(); i++ {
-			child := n.NamedChild(i)
+		row, parted := int(n.StartPoint().Row), false
+		for i := range n.ChildCount() {
+			child := n.Child(i)
 			if child == nil {
+				continue
+			}
+			if at := int(child.StartPoint().Row); !parted && at > row && laterPart(child.Type(lang)) && !oneStatement(kind) {
+				parted = true
+				t.part(row, at)
+			}
+			if !child.IsNamed() {
 				continue
 			}
 			switch from, to := rows(child); {
@@ -173,6 +181,25 @@ func (t *foldText) asides(root *gotreesitter.Node, lang *gotreesitter.Language) 
 	walk(root)
 	commentRuns(comments, add)
 	return append(folds, pairRegions(marks, markText)...)
+}
+
+// laterPart reports a node, or a keyword, that goes on with the statement it
+// is in after a part of it that folds alone: else, elif, catch, finally and
+// their like, as grammars name them.
+func laterPart(kind string) bool {
+	kind = strings.TrimPrefix(kind, "preproc_")
+	for _, word := range [...]string{"else", "elif", "elsif", "catch", "except", "rescue", "finally", "ensure", "after_block"} {
+		if strings.HasPrefix(kind, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// oneStatement reports the statements whose else is no part apart: a case's
+// is one of its branches, a guard's its whole body.
+func oneStatement(kind string) bool {
+	return strings.HasPrefix(kind, "case") || strings.HasPrefix(kind, "guard") || kind == "conditional_expression"
 }
 
 // settled is folds as the editor takes them: one at a start line, its

@@ -20,7 +20,7 @@
  20     |
  21  40 | impl Named for Box {
  22  39 |     fn name(&self) -> String {
- 23  27 |         if self.size > 1 {
+ 23  24 |         if self.size > 1 {
  24     |             a()
  25  27 |         } else {
  26     |             b()

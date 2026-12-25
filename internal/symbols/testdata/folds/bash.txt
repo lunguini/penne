@@ -2,7 +2,7 @@
   2     | # One
   3     | # two.
   4  28 | load() {
-  5  11 |   if [ -n "$1" ]; then
+  5   6 |   if [ -n "$1" ]; then
   6     |     b
   7   8 |   elif [ -n "$2" ]; then
   8     |     c

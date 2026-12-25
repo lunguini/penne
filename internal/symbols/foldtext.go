@@ -15,16 +15,51 @@ type foldText struct {
 	starts   []int // of each line
 	tab      int
 	comments map[int]bool
+	parts    map[int]int // by the line a statement starts on, that of its next part (else, catch)
+	partOf   map[int]int // the other way round
 }
 
 func newFoldText(source []byte, tab int) *foldText {
-	return &foldText{source: source, starts: lineStarts(source), tab: max(tab, 1), comments: map[int]bool{}}
+	return &foldText{source: source, starts: lineStarts(source), tab: max(tab, 1), comments: map[int]bool{}, parts: map[int]int{}, partOf: map[int]int{}}
 }
 
 func (t *foldText) comment(start, end int) {
 	for i := start; i <= end; i++ {
 		t.comments[i] = true
 	}
+}
+
+// part notes that a statement on line start goes on with another part on
+// line at, when that is as far in: one further in is written as a part of
+// the line above.
+func (t *foldText) part(start, at int) {
+	if t.indent(start) != t.indent(at) {
+		return
+	}
+	if old, ok := t.parts[start]; !ok || at < old {
+		t.parts[start] = at
+	}
+	if old, ok := t.partOf[at]; !ok || start < old {
+		t.partOf[at] = start
+	}
+}
+
+// branches is folds with those of a statement's part ending before the next.
+func (t *foldText) branches(folds []Fold) []Fold {
+	if len(t.parts) == 0 {
+		return folds
+	}
+	for i, f := range folds {
+		at, ok := t.parts[f.Start]
+		if !ok || f.End < at {
+			at = f.End
+			if start, ok := t.partOf[at]; !ok || start > f.Start {
+				continue
+			}
+		}
+		folds[i] = t.trimmed(Fold{Start: f.Start, End: at - 1}, false)
+	}
+	return folds
 }
 
 // line is line i's text, without its break.

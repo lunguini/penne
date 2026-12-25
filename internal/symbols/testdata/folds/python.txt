@@ -12,7 +12,7 @@
  12     |          y):
  13  14 |     """Doc
  14     |     string."""
- 15  23 |     if x:
+ 15  16 |     if x:
  16     |         return 1
  17     |
  18     |     # why
@@ -26,7 +26,7 @@
  26     |         print(y)
  27  28 |     while x:
  28     |         x -= 1
- 29  34 |     try:
+ 29  30 |     try:
  30     |         x()
  31  32 |     except ValueError:
  32     |         y()
