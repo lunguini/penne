@@ -104,7 +104,9 @@ func (s *State) noteClosed(i int) {
 				return // a merge or a commit's output: over with its tab
 			}
 			if dv := pageOf(s.diffs, diffPrefix, t.path); dv != nil && dv.err == nil {
-				c.place = s.diffPlace(dv)
+				if at := s.diffPlace(dv); at.path != "" { // else not read yet: from its top
+					c.place = at
+				}
 			} else if diff {
 				return // it has nothing to show
 			} else if cl := pageOf(s.changes, changesPrefix, t.path); cl != nil {

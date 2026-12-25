@@ -219,3 +219,22 @@ func TestClosedTabsFollowTheirFiles(t *testing.T) {
 		t.Errorf("reopened %q", s.currentPath())
 	}
 }
+
+// A diff closed before it was read reopens as the diff.
+func TestADiffClosedWhileItLoadsReopens(t *testing.T) {
+	t.Parallel()
+	d := launch(t, gitWorkspace(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "two\n"}))
+	openAll(t, d, "a.txt")
+	s := d.State()
+	s.openDiff("a.txt", "HEAD", true, firstFx(s))
+	tab := s.currentFile().path
+	if dv := s.shownDiff(); dv == nil || dv.computed {
+		t.Fatal("the diff is there already")
+	}
+	s.closeTab(tab, firstFx(s))
+	d.Send(flatte.MenuEvent{ID: mReopenTab})
+	d.Settle()
+	if got := s.currentFile().path; got != tab {
+		t.Fatalf("reopened %q, want %q", got, tab)
+	}
+}
