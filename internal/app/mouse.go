@@ -103,6 +103,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 	if s.termMouse != flatte.MouseNone {
 		s.terminalMouse(m, s.termMouse)
 	}
+	s.releaseHistory(m, fx)
 	s.codeDrag.release()
 	s.releaseGlass(fx)
 	s.endColumnDrag()
@@ -211,6 +212,10 @@ func (s *State) mousePrelude(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) mouseChrome(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Button == flatte.MouseRight && (m.Target == idGoBack || m.Target == idGoForward) {
+		s.listPlaces(m.Target)
+		return true
+	}
 	if m.Button != flatte.MouseLeft {
 		return false
 	}

@@ -54,6 +54,20 @@ func titleButton(id string, icon layout.IconName, label, tip string, pressed boo
 	}
 }
 
+// titleIcon is a title bar's button that is only an icon: off, dimmed, its
+// tooltip still there; pressed while what it opens is open.
+func titleIcon(id string, icon layout.IconName, label, tip string, off, pressed bool) layout.Row {
+	box, style := layout.Box{Round: true, Interactive: !off}, subtle
+	if pressed {
+		box.Fill = layout.FillPressed
+	}
+	if off {
+		style = layout.TextStyle{Color: layout.ColorDisabled}
+	}
+	return layout.Row{NodeBase: layout.NodeBase{ID: id, W: titleControl(), H: titleControl(), Tooltip: tip, Box: box, Access: layout.Access{Label: label}}, Align: layout.AlignCenter,
+		Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: style}}}
+}
+
 // keepEnd has button's label keep its last n bytes when it is cut.
 func keepEnd(button layout.Node, label string, n int) layout.Node {
 	row, ok := button.(layout.Row)
@@ -150,10 +164,8 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		s.menu(mExpandFolder, fx)
 	case idTreeCollapse:
 		s.menu(mCollapseAll, fx)
-	case idGoBack:
-		s.menu(mGoBack, fx)
-	case idGoForward:
-		s.menu(mGoForward, fx)
+	case idGoBack, idGoForward:
+		s.pressHistory(base, fx)
 	case idTreeNarrow:
 		s.setNarrow(!s.agents.narrow)
 	case idTreeShowAll:

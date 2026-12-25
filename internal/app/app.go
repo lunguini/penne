@@ -277,6 +277,7 @@ type State struct {
 	sizes          sizes
 	sizeDrag       sizeDrag
 	restore        restoring              // the workspace's state, kept and put back
+	historyHold    historyHold            // Back or Forward held down (navigation.go)
 	switcher       switcher               // the workspace switcher (workspaceswitch.go)
 	space          space                  // the workspace open: its ID, name, file and settings layers
 	panics         panicState             // the caught-error alert

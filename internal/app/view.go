@@ -245,7 +245,12 @@ func (s *State) header(g, full bool) layout.Node {
 		return s.tabbedHeader(s.shell.nativeOf(s.shell.windowOf(s)), g, left, news, row)
 	}
 	names := func(kids []layout.Node) layout.Node {
-		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: append(slices.Clip(kids), news)}
+		names := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: append(slices.Clip(kids), news)}
+		if !g {
+			return names
+		}
+		// Just before the search field, at every width: the names give way.
+		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{names, s.historyButtons()}}
 	}
 	whole := func(kids []layout.Node) layout.Node {
 		return row(names(kids), s.goToFileButton(g),
@@ -255,8 +260,12 @@ func (s *State) header(g, full bool) layout.Node {
 		)
 	}
 	// The search field is in the middle, so the names have half of what it
-	// leaves; where that is too little for them it is a button at the end.
+	// leaves; where that is too little for them it is at the end, and where
+	// they need its room too, a button there.
 	shown := func(kids []layout.Node) layout.Node {
+		if g {
+			kids = append(slices.Clip(kids), s.historyButtons())
+		}
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: kids}
 	}
 	if !g {
@@ -271,15 +280,20 @@ func (s *State) header(g, full bool) layout.Node {
 		return whole(left)
 	}
 	icon := titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false)
-	fit := func(kids []layout.Node, or layout.Node) layout.Node {
+	centred := func(kids []layout.Node, or layout.Node) layout.Node {
 		return layout.Fit{Preferred: whole(kids), Measure: row(shown(kids), shown(kids), s.goToFileButton(g)), Fallback: or}
 	}
+	atEnd := func(kids []layout.Node, search, or layout.Node) layout.Node {
+		return layout.Fit{Preferred: row(names(kids), search), Measure: row(shown(kids), search), Fallback: or}
+	}
+	least := row(names(left), icon)
 	if s.shell == nil {
-		return fit(left, row(names(left), icon))
+		return centred(left, atEnd(left, s.goToFileButton(g), least))
 	}
 	// New Tab shows where it moves nothing.
 	plus := append(slices.Clip(left), s.newWorkTabButton(g))
-	return fit(plus, fit(left, layout.Fit{Preferred: row(names(plus), icon), Measure: row(shown(plus), icon), Fallback: row(names(left), icon)}))
+	field := atEnd(plus, s.goToFileButton(g), atEnd(left, s.goToFileButton(g), atEnd(plus, icon, least)))
+	return centred(plus, centred(left, field))
 }
 
 // status is the bottom bar. In a window the caret's place sits under the

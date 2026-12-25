@@ -525,13 +525,13 @@ func TestLastEditLocation(t *testing.T) {
 	}
 }
 
-// The buttons beside the tabs say where they lead and are off when that is
+// The header's buttons say where they lead and are off when that is
 // nowhere.
 func TestHistoryButtons(t *testing.T) {
 	t.Parallel()
 	d, fx := launchFx(t, historyRoot(t))
 	s := d.State()
-	button := func(i int) layout.Row { return s.historyButtons()[i].(layout.Row) }
+	button := func(i int) layout.Row { return s.historyButtons().(layout.Row).Children[i].(layout.Row) }
 	openAll(t, d, "a.go")
 	if button(0).Box.Interactive || button(1).Box.Interactive {
 		t.Fatal("on with nowhere to go")
@@ -540,15 +540,110 @@ func TestHistoryButtons(t *testing.T) {
 	if b := button(0); !b.Box.Interactive || !strings.HasPrefix(b.Tooltip, "Back to a.go:1") {
 		t.Fatalf("Back: %+v", b.NodeBase)
 	}
-	Handle(d.State(), pressTarget(idGoBack, 1), fx)
-	d.Settle()
+	clickHistory(d, fx, idGoBack)
 	if b := button(1); s.currentFile().path != "a.go" || !b.Box.Interactive || !strings.HasPrefix(b.Tooltip, "Forward to b.go:1") {
 		t.Fatalf("showing %q, Forward: %+v", s.currentFile().path, b.NodeBase)
 	}
-	Handle(d.State(), pressTarget(idGoForward, 1), fx)
-	d.Settle()
+	clickHistory(d, fx, idGoForward)
 	if s.currentFile().path != "b.go" {
 		t.Fatalf("Forward showed %q", s.currentFile().path)
+	}
+}
+
+// clickHistory presses and lets go of Back or Forward: which acts on the
+// release, as a hold lists the places instead.
+func clickHistory(d *flatest.Driver[State], fx flatte.Effects[State], button string) {
+	Handle(d.State(), pressTarget(button, 1), fx)
+	Handle(d.State(), flatte.MouseEvent{Target: button, Button: flatte.MouseLeft, Action: flatte.MouseRelease}, fx)
+	d.Settle()
+}
+
+// Back held down, or pressed with the right button, lists where it can go:
+// a row is that many steps, and a hold's release picks the row it is over.
+func TestHistoryButtonsListThePlaces(t *testing.T) {
+	t.Parallel()
+	d, fx := launchFx(t, restoreRoot(t, map[string]string{"a.go": "a\n", "b.go": "b\n", "c.go": "c\n", "d.go": "d\n"}))
+	s := d.State()
+	openAll(t, d, "a.go", "b.go", "c.go", "d.go")
+	release := func(target string) flatte.MouseEvent {
+		return flatte.MouseEvent{Target: target, Button: flatte.MouseLeft, Action: flatte.MouseRelease}
+	}
+	list := func() string {
+		if s.navigation == nil {
+			return "closed"
+		}
+		var out []string
+		for _, p := range s.navigation.targets {
+			out = append(out, p.path)
+		}
+		return strings.Join(out, " ")
+	}
+	Handle(s, pressTarget(idGoBack, 1), fx)
+	d.Advance(historyHoldDelay)
+	if got := list(); got != "c.go b.go a.go" {
+		t.Fatalf("held, the list is %s", got)
+	}
+	Handle(s, release(idGoBack), fx) // let go over the button: the list stays
+	if got := list(); got != "c.go b.go a.go" || s.currentFile().path != "d.go" {
+		t.Fatalf("let go: %s, showing %s", got, s.currentFile().path)
+	}
+	Handle(s, pressTarget(navigationRowID(1), 1), fx)
+	d.Settle()
+	if s.currentFile().path != "b.go" || len(s.navigationForward) != 2 {
+		t.Fatalf("the second row shows %s, %d ahead", s.currentFile().path, len(s.navigationForward))
+	}
+	right := pressTarget(idGoForward, 1)
+	right.Button = flatte.MouseRight
+	Handle(s, right, fx)
+	if got := list(); got != "c.go d.go" {
+		t.Fatalf("a right press lists %s", got)
+	}
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.currentFile().path != "d.go" {
+		t.Fatalf("Enter on the last row shows %s", s.currentFile().path)
+	}
+	Handle(s, pressTarget(idGoBack, 1), fx) // dragged into the list and let go there
+	d.Advance(historyHoldDelay)
+	Handle(s, release(navigationRowID(2)), fx)
+	d.Settle()
+	if s.currentFile().path != "a.go" || s.navigation != nil {
+		t.Fatalf("let go over the last row: %s, list %s", s.currentFile().path, list())
+	}
+	Handle(s, pressTarget(idGoForward, 1), fx) // let go elsewhere: nothing
+	Handle(s, release(idTabs), fx)
+	d.Advance(historyHoldDelay)
+	if s.currentFile().path != "a.go" || s.navigation != nil {
+		t.Fatalf("a press dragged off acted: %s, list %s", s.currentFile().path, list())
+	}
+}
+
+// Back and Forward are in the window's header at every width, whole, with
+// the search beside them.
+func TestHistoryButtonsAlwaysHaveAPlace(t *testing.T) {
+	t.Parallel()
+	m := windowMetrics
+	for _, names := range [][]string{{"penne"}, {"a-long-workspace-name-that-goes-on"}, {"penne", "vue"}, {"penne", "a-long-workspace-name", "flatte", "smolify", "website", "infrastructure", "notes", "design-system"}} {
+		sh := shellOf(t, names...)
+		n := sh.natives[0]
+		s := sh.windows[n.shown].s
+		s.branches.info.Branch = "feature/a-branch-with-a-long-name-too"
+		for cols := WindowOptions().MinWidth; cols <= 240; cols += 5 {
+			w := float64(cols) * m.Column
+			var sc layout.Scene
+			for range 3 { // as the host settles it
+				sc = layout.LayoutScene(View(s, flatte.RenderContext{Width: cols, Height: 40, Graphical: true}).Root, w, 40*m.Line, m)
+				s.rects = map[string]layout.Rect{}
+				for id, r := range sc.Rects {
+					s.rects[id] = r.Cells(m)
+				}
+			}
+			back, forward, search := sc.Rects[idGoBack], sc.Rects[idGoForward], sc.Rects[idGoToFile]
+			if back.W < 20 || back.W != forward.W || back.X+back.W > forward.X+0.5 || forward.X+forward.W > search.X+0.5 || search.X-forward.X-forward.W > 12 || search.X+search.W > w {
+				t.Fatalf("%d workspaces, %d columns: back %+v, forward %+v, search %+v", len(names), cols, back, forward, search)
+			}
+		}
 	}
 }
 
