@@ -131,6 +131,39 @@ func TestConfigFilesDetectTheirLanguage(t *testing.T) {
 	}
 }
 
+// "Always for .zz" waits for a language: pressed first, it leaves the list
+// open and nothing chosen, instead of making Plain Text .zz's for good.
+func TestAlwaysWaitsForALanguage(t *testing.T) {
+	t.Parallel()
+	d := launch(t, restoreRoot(t, map[string]string{"first.zz": "def f():\n    return 1\n"}), settingsAt(freshSettings(t)))
+	openAll(t, d, "first.zz")
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	s := d.State()
+	always := func() {
+		t.Helper()
+		x, y := textAt(t, d, "Always for .zz")
+		d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+		d.Settle()
+	}
+	always()
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModAlt})
+	if !s.language.open || len(s.settings.cfg.LanguageExtensions) != 0 {
+		t.Fatalf("before a choice: open %v, extensions %v", s.language.open, s.settings.cfg.LanguageExtensions)
+	}
+	typeText(d, "python")
+	d.Send(key(flatte.KeyEnter)) // for this file alone
+	if s.currentFile().lang != "python" || len(s.settings.cfg.LanguageExtensions) != 0 {
+		t.Fatalf("for the file: %q, extensions %v", s.currentFile().lang, s.settings.cfg.LanguageExtensions)
+	}
+	d.Send(flatte.MenuEvent{ID: mLanguage}) // on the file's language now: one press gives it to the rest
+	x, y := textAt(t, d, "Always Python for .zz")
+	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Settle()
+	if s.settings.cfg.LanguageExtensions[".zz"] != "python" || s.language.open {
+		t.Fatalf("for every .zz: %v, open %v", s.settings.cfg.LanguageExtensions, s.language.open)
+	}
+}
+
 func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	t.Parallel()
 	settings := freshSettings(t)
@@ -142,7 +175,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	openAll(t, d, "first.zz")
 	d.Send(flatte.MenuEvent{ID: mLanguage})
 	typeText(d, "python")
-	x, y := textAt(t, d, "Always for .zz")
+	x, y := textAt(t, d, "Always Python for .zz")
 	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
 	s := d.State()
