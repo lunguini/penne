@@ -33,6 +33,7 @@ type languageService struct {
 	server   string // built-in program name, before PATH/managed resolution
 	service  *lsp.Service
 	cancel   context.CancelFunc
+	ready    bool                // its server runs
 	offered  lsp.Offers          // what its server says it answers, once ready (offers)
 	answered bool                // it has said where a name leads: the project is read
 	noTokens bool                // it does not serve tokens for ranges: stop asking
@@ -100,7 +101,7 @@ func (s *State) serviceKeyOf(f *openFile) serviceKey {
 // The light editor runs none that needs a project (lsp.Server.NeedsProject).
 func (s *State) languageServerFor(lang string) (lsp.Server, bool) {
 	server, ok := s.serverNamedFor(lang)
-	if ok && slices.Contains(s.settings.cfg.ServersOff, server.Command) {
+	if ok && s.serverOff(server.Command) {
 		return lsp.Server{}, false // turned off
 	}
 	return server, ok
@@ -437,8 +438,10 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 			s.servers.failed[svc.key] = true
 			s.notice = fmt.Sprintf("%s stopped: %v", serverTitle(lang), e.Err)
 		}
+	case lsp.EventRestarting:
+		svc.ready = false
 	case lsp.EventReady:
-		svc.offered = e.Offers
+		svc.offered, svc.ready = e.Offers, true
 		s.askAlso(svc)
 	case lsp.EventDiagnostics:
 		s.languageDiagnostics(svc, e.Diagnostics)
@@ -492,6 +495,7 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 		origin = besideOrigin(svc) + origin
 	}
 	if more {
+		s.lintedLive(f, svc)
 		f.diagnostics.replace(origin, d.Items, f.doc.Text())
 	} else {
 		f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)

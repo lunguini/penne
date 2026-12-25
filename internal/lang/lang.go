@@ -303,6 +303,7 @@ type Set struct {
 	files   claims // Penne's and the user's
 	own     claims // the user's alone
 	tests   map[string][]string
+	servers map[string]Program
 	folders [2]map[string]folder // built in, then the user's
 	rev     string               // of the user's queries
 }
@@ -343,8 +344,17 @@ func (s *Set) For(id string) *Language {
 // Names are the languages with a folder, sorted.
 func (s *Set) Names() []string { return s.names }
 
-// Servers are the folders with a language server, sorted: languages, and
-// those that only say how a server runs beside theirs ("_eslint").
+// Program is where a language server is described, by its command.
+type Program struct {
+	Folders   []string // sorted: languages, and those that only say how it runs beside theirs ("_eslint")
+	Languages []string // those it answers for, sorted: as their own, or beside it
+}
+
+// Programs are the language servers by their commands, those a person can
+// choose too. They are not the caller's to change.
+func (s *Set) Programs() map[string]Program { return s.servers }
+
+// Servers are the folders with a language server, sorted.
 func (s *Set) Servers() []string {
 	var out []string
 	for id, l := range s.langs {
@@ -354,6 +364,34 @@ func (s *Set) Servers() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// indexServers fills Programs.
+func (s *Set) indexServers() {
+	s.servers = map[string]Program{}
+	for _, id := range s.Servers() {
+		l := s.langs[id]
+		all := []*Server{l.Server}
+		for _, c := range l.ServerChoices.Others {
+			all = append(all, c.Server)
+		}
+		for _, d := range all {
+			if d == nil || d.Command == "" || slices.Contains(s.servers[d.Command].Folders, id) {
+				continue
+			}
+			p := s.servers[d.Command]
+			p.Folders = append(p.Folders, id)
+			s.servers[d.Command] = p
+		}
+	}
+	for name, p := range s.servers {
+		for _, id := range s.names {
+			if slices.Contains(p.Folders, id) || slices.ContainsFunc(s.langs[id].AlsoServers, func(also string) bool { return slices.Contains(p.Folders, also) }) {
+				p.Languages = append(p.Languages, id)
+			}
+		}
+		s.servers[name] = p
+	}
 }
 
 // Has reports whether id has a folder.
@@ -477,6 +515,7 @@ func (s *Set) index() {
 	made := func() claims { return claims{names: map[string]string{}, suffixes: map[string]string{}} }
 	s.aliases, s.files, s.own, s.tests = map[string]string{}, made(), made(), map[string][]string{}
 	s.names = slices.DeleteFunc(slices.Sorted(maps.Keys(s.langs)), shared)
+	s.indexServers()
 	add := func(l *Language) {
 		for _, a := range l.Aliases {
 			s.aliases[strings.ToLower(a)] = l.ID

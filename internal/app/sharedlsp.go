@@ -162,6 +162,9 @@ func (s *State) languageDropped(svc *languageService) {
 		s.languageDropped(other)
 	}
 	s.leaves(svc)
+	for _, one := range svc.others() {
+		svc.service.Without(one.service) // the documents are another service's to give it from now on
+	}
 	if s.servers.services[svc.key] == svc {
 		delete(s.servers.services, svc.key)
 	}

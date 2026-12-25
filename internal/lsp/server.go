@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -194,50 +195,25 @@ func ServerChoiceLanguages() []string {
 }
 
 // ServerNames lists every known built-in program once, sorted.
-func ServerNames() []string {
-	var names []string
-	for _, language := range lang.Now().Servers() {
-		for _, option := range ServerOptions(language) {
-			if option.Server.Command != "" {
-				names = append(names, option.Server.Command)
-			}
-		}
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
-}
+func ServerNames() []string { return slices.Sorted(maps.Keys(lang.Now().Programs())) }
 
 // ServerLanguages lists the folders that know server name, sorted: languages,
 // and what describes one beside theirs ("_eslint").
-func ServerLanguages(name string) (languages []string) {
-	for _, language := range lang.Now().Servers() {
-		if slices.ContainsFunc(ServerOptions(language), func(o ServerOption) bool { return o.Server.Command == name }) {
-			languages = append(languages, language)
-		}
-	}
-	return languages
-}
+func ServerLanguages(name string) []string { return slices.Clone(lang.Now().Programs()[name].Folders) }
 
 // ServedLanguages lists the languages server name answers for, sorted: as
 // their own, or beside it.
-func ServedLanguages(name string) (languages []string) {
-	folders := ServerLanguages(name)
-	langs := lang.Now()
-	for _, language := range langs.Names() {
-		if slices.Contains(folders, language) || slices.ContainsFunc(langs.For(language).AlsoServers, func(id string) bool { return slices.Contains(folders, id) }) {
-			languages = append(languages, language)
-		}
-	}
-	return languages
+func ServedLanguages(name string) []string {
+	return slices.Clone(lang.Now().Programs()[name].Languages)
 }
 
 // ServerNamed is the built-in server whose program is name, of the first
-// language that has it.
+// folder that has it.
 func ServerNamed(name string) Server {
-	for _, language := range ServerLanguages(name) {
-		for _, option := range ServerOptions(language) {
-			if option.Server.Command == name {
-				return option.Server
+	for _, id := range lang.Now().Programs()[name].Folders {
+		for _, o := range ServerOptions(id) {
+			if o.Server.Command == name {
+				return o.Server
 			}
 		}
 	}

@@ -554,7 +554,7 @@ func TestUpdatesAreCheckedAtMostDaily(t *testing.T) {
 // brought are the servers Penne does not install: they come with their
 // language's own tools, are built by them, or are of no use without them;
 // Intelephense's licence is between it and who uses it.
-var brought = []string{"csharp-ls", "dart", "expert", "haskell-language-server-wrapper", "intelephense", "metals", "phpactor", "ruby-lsp", "sourcekit-lsp", "sqls"}
+var brought = []string{"csharp-ls", "dart", "haskell-language-server-wrapper", "intelephense", "metals", "phpactor", "ruby-lsp", "sourcekit-lsp", "sqls"}
 
 // Every other built-in server has a recipe, and every pinned download a
 // checksum.

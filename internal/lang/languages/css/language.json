@@ -18,5 +18,6 @@
 		"sectionedSettings": true,
 		"install": "npm i -g vscode-langservers-extracted",
 		"needsNode": true
-	}
+	},
+	"alsoServers": ["_tailwindcss"]
 }

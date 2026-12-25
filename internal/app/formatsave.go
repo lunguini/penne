@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -20,6 +21,25 @@ import (
 // server cannot (a syntax error stops gopls), the file is saved as it is
 // and a notice says so.
 const formatSaveBudget = 2 * time.Second
+
+// fixesOnSave reports whether saving f has a linter's server fix what it can
+// in it: the setting, and one that does beside its own, which is not the one
+// that formats it anyway.
+func (s *State) fixesOnSave(f *openFile) bool {
+	if !s.settings.cfg.Editor.FixOnSave {
+		return false
+	}
+	svc := s.servingService(f)
+	return svc != nil && slices.ContainsFunc(svc.also, func(one *languageService) bool {
+		return fixes(one) && (one != svc.formatter || !s.formatsOnSave(f))
+	})
+}
+
+// fixes reports whether svc's server fixes all it can in a file.
+func fixes(svc *languageService) bool {
+	d := described(svc.key.lang).Server
+	return d != nil && d.FixAll != ""
+}
 
 // formatsOnSave reports whether saving f formats it: the setting for its
 // language, and a language server running for it.
@@ -46,7 +66,21 @@ func (s *State) formatThenSave(f *openFile, fx flatte.Effects[State]) {
 		w.s.writeFile(g, saveAsked, w.fx)
 	}
 	format := func(s *State, notice string) {
-		s.formatForSave(f, deadline, fx, func(s *State, more string) { finish(s, firstNotice(notice, more)) })
+		if !s.formatsOnSave(f) {
+			finish(s, notice)
+			return
+		}
+		s.editForSave(f, deadline, (*lsp.Service).Formatting, fx, func(s *State, more string) { finish(s, firstNotice(notice, more)) })
+	}
+	if s.fixesOnSave(f) {
+		formatted := format
+		format = func(s *State, notice string) {
+			s.editForSave(f, deadline, (*lsp.Service).FixAll, fx, func(s *State, more string) { formatted(s, firstNotice(notice, more)) })
+		}
+	}
+	if !s.formatsOnSave(f) {
+		format(s, "")
+		return
 	}
 	if server := lang.For(f.lang).Server; server != nil && server.OrganizeImportsOnSave {
 		s.organizeForSave(f, deadline, fx, format)
@@ -78,9 +112,10 @@ func formatFailure(err error) string {
 	return "Saved without formatting: " + err.Error()
 }
 
-// formatForSave asks f's server to format the text and applies the answer
-// before done runs, unless the file was edited meanwhile.
-func (s *State) formatForSave(f *openFile, deadline time.Time, fx flatte.Effects[State], done formatDone) {
+// editForSave asks f's servers for edits of the text (its format, a linter's
+// fixes) and applies them before done runs, unless the file was edited
+// meanwhile.
+func (s *State) editForSave(f *openFile, deadline time.Time, ask func(*lsp.Service, context.Context, lsp.DocumentQuery) ([]lsp.TextEdit, error), fx flatte.Effects[State], done formatDone) {
 	svc := s.servingService(f)
 	if svc == nil {
 		done(s, "")
@@ -98,7 +133,7 @@ func (s *State) formatForSave(f *openFile, deadline time.Time, fx flatte.Effects
 	flatte.Go(fx, "file.format:"+f.path, func(ctx context.Context) ([]editor.Replacement, error) {
 		ctx, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
-		edits, err := service.Formatting(ctx, query)
+		edits, err := ask(service, ctx, query)
 		if err != nil {
 			return nil, err
 		}

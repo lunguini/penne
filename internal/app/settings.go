@@ -84,8 +84,9 @@ const (
 // settingsState is the settings and the page's own state: its text
 // fields, and which one has focus ("": none).
 type settingsState struct {
-	cfg  config.Settings
-	path string // the settings file, for the page ("" unknown)
+	allServers bool // the page lists the language servers that are not installed too
+	cfg        config.Settings
+	path       string // the settings file, for the page ("" unknown)
 	// disk is the file's settings as Penne last read or wrote them, and
 	// stamp the file then: a change is merged onto the file as it is now
 	// (settingsfile.go). fileErr is why the file is not written ("": it
@@ -551,6 +552,8 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Editor.NoHoverDocs
 	case keyFormatOnSave:
 		return &c.Editor.FormatOnSave
+	case keyFixOnSave:
+		return &c.Editor.FixOnSave
 	case keyTrimSpace:
 		return &c.Editor.TrimTrailingWhitespace
 	case keyFinalNewline:
@@ -704,7 +707,7 @@ func (s *State) settingDefinitions() []settingDef {
 		about:   "Files ending in it open in the language you choose, unless a file has its own choice.",
 		control: func() layout.Node { return settingInputAction(addExt, keyLanguageAdd, addPickSuffix, "Language…") }})
 	defs = append(defs, s.extensionSettings()...)
-	return append(append(append(defs, s.languageFolderSettings()...), s.serverSettings()...), s.formatSettings()...)
+	return append(append(append(defs, s.languageFolderSettings()...), s.serverSettings()...), slices.Concat(s.formatterSettings(), s.formatSettings())...)
 }
 
 // openSettingsFile opens the settings file in the editor, or shows it in

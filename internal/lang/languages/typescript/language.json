@@ -38,5 +38,6 @@
 		"interface", "let", "new", "of", "return", "switch", "throw", "try", "typeof", "var", "void", "while",
 		"with", "yield"
 	],
-	"testFiles": ["*.test.ts", "*.spec.ts", "vitest.setup.ts", "vitestSetup.ts", "setupTests.ts", "jest.setup.ts"]
+	"testFiles": ["*.test.ts", "*.spec.ts", "vitest.setup.ts", "vitestSetup.ts", "setupTests.ts", "jest.setup.ts"],
+	"alsoServers": ["_eslint", "_tailwindcss"]
 }

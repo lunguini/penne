@@ -292,18 +292,18 @@ func (s *Service) Run(ctx context.Context, emit func(Event)) {
 func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (ready bool, err error) {
 	wait := make(chan error, 1)
 	go func() { wait <- proc.Wait() }()
-	stream := jsonrpc2.NewStream(proc)
+	stream := ownStream{Stream: jsonrpc2.NewStream(proc)}
 	var c *client
 	connected := make(chan struct{})
 	if s.partner() != nil {
 		relaying, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		defer cancel()
-		stream = relayStream{Stream: stream, ask: func(params []byte) {
+		stream.ask = func(params []byte) {
 			go func() {
 				<-connected // c, made below, reads the stream before it is assigned
 				s.relay(relaying, c, params)
 			}()
-		}}
+		}
 	}
 	c = newClient(stream, s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
 	c.options, c.sections, c.only = s.init, s.sections, s.only
@@ -436,7 +436,15 @@ func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map
 	}
 	if err == nil && c.documentPull {
 		for _, ask := range asks { // what each changed document's text has now
-			go c.pullDocument(ctx, ask)
+			if stop := c.pulling[ask.uri]; stop != nil {
+				stop() // of a text that is gone
+			}
+			asking, stop := context.WithCancel(ctx)
+			c.pulling[ask.uri] = stop
+			go func() {
+				defer stop()
+				c.pullDocument(asking, ask)
+			}()
 		}
 	}
 	return err

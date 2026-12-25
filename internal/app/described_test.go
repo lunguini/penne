@@ -88,8 +88,9 @@ func TestLanguagesInTheApp(t *testing.T) {
 			fmt.Fprintf(&b, "%s\n\t= %s\n", answer, strings.Join(said[q][answer], " "))
 		}
 	}
+	s.settings.allServers = true
 	b.WriteString("# settings\n")
-	for _, d := range append(s.serverSettings(), s.formatSettings()...) {
+	for _, d := range slices.Concat(s.serverSettings(), s.formatterSettings(), s.formatSettings()) {
 		fmt.Fprintf(&b, "%s | %s | %s | %s\n", d.key, d.name, d.about, d.also)
 	}
 	const file = "testdata/described.golden"

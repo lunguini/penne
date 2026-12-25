@@ -21,6 +21,9 @@ var ErrWorkspaceDiagnosticsUnsupported = errors.New("language server does not of
 type pulls struct {
 	documentPull  bool // textDocument/diagnostic
 	workspacePull bool // workspace/diagnostic
+	// pulling ends the last request about each document, by URI: only the
+	// service's own goroutine has it.
+	pulling map[string]context.CancelFunc
 }
 
 // pullCapabilities tells a server Penne asks for diagnostics as well as

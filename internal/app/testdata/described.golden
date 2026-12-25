@@ -205,40 +205,49 @@ languages.serverChoice.bash | Shell server | ShellCheck supplies shell diagnosti
 languages.serverChoice.php | PHP server | Phpactor is free and open. Intelephense is a product of its own: its licence asks to be bought for renames and more. | lsp language server node native php
 languages.serverChoice.python | Python server | ty is a native Rust type checker with a full language server. Pyright is the previous Node-based server. | lsp language server node native python
 languages.serverChoice.sql | SQL server | sqls suggests the tables and columns of a database it is connected to: a config.yml of its own says which. | lsp language server node native sql
-server:astro-ls | astro-ls | Astro. Not installed. Install it with: npm i -g @astrojs/language-server typescript Requires Node.js (missing). | lsp language server install update remove
-server:bash-language-server | bash-language-server | Shell. Not installed. Install it with: npm i -g bash-language-server Requires Node.js (missing). | lsp language server install update remove
-server:buf | buf | Protocol Buffers. Not installed. Install it with: brew install bufbuild/buf/buf No Node.js required. | lsp language server install update remove
-server:clangd | clangd | C, C++. Not installed. Install it with: xcode-select --install No Node.js required. | lsp language server install update remove
-server:csharp-ls | csharp-ls | C#. Not installed. Install it with: dotnet tool install --global csharp-ls No Node.js required. | lsp language server install update remove
-server:dart | dart | Dart. Not installed. Install it with: brew install dart-sdk No Node.js required. | lsp language server install update remove
-server:docker-langserver | docker-langserver | Dockerfile. Not installed. Install it with: npm i -g dockerfile-language-server-nodejs Requires Node.js (missing). | lsp language server install update remove
-server:expert | expert | Elixir. Not installed. Install it with: gh release download --repo expert-lsp/expert No Node.js required. | lsp language server install update remove
-server:gopls | gopls | Go. Not installed. Install it with: go install golang.org/x/tools/gopls@latest No Node.js required. | lsp language server install update remove
-server:graphql-lsp | graphql-lsp | GraphQL. Not installed. Install it with: npm i -g graphql-language-service-cli Requires Node.js (missing). It runs where a graphql.config or .graphqlrc says what the schema is. | lsp language server install update remove
-server:haskell-language-server-wrapper | haskell-language-server-wrapper | Haskell. Not installed. Install it with: ghcup install hls No Node.js required. | lsp language server install update remove
-server:intelephense | intelephense | PHP. Not installed. Install it with: npm i -g intelephense Requires Node.js (missing). | lsp language server install update remove
-server:jdtls | jdtls | Java. Not installed. Install it with: brew install jdtls No Node.js required. | lsp language server install update remove
-server:kotlin-lsp | kotlin-lsp | Kotlin. Not installed. Install it with: brew install JetBrains/utils/kotlin-lsp No Node.js required. | lsp language server install update remove
-server:lua-language-server | lua-language-server | Lua. Not installed. Install it with: brew install lua-language-server No Node.js required. | lsp language server install update remove
-server:marksman | marksman | Markdown. Not installed. Install it with: brew install marksman No Node.js required. | lsp language server install update remove
-server:metals | metals | Scala. Not installed. Install it with: coursier install metals No Node.js required. | lsp language server install update remove
-server:phpactor | phpactor | PHP. Not installed. Install it with: curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar && chmod +x ~/.local/bin/phpactor No Node.js required. | lsp language server install update remove
-server:pyright-langserver | pyright-langserver | Python. Not installed. Install it with: npm i -g pyright Requires Node.js (missing). | lsp language server install update remove
-server:ruby-lsp | ruby-lsp | Ruby. Not installed. Install it with: gem install ruby-lsp No Node.js required. | lsp language server install update remove
-server:rust-analyzer | rust-analyzer | Rust. Not installed. Install it with: rustup component add rust-analyzer No Node.js required. | lsp language server install update remove
-server:sourcekit-lsp | sourcekit-lsp | Swift. Not installed. Install it with: xcode-select --install No Node.js required. | lsp language server install update remove
-server:sqls | sqls | SQL. Not installed. Install it with: go install github.com/sqls-server/sqls@latest No Node.js required. | lsp language server install update remove
-server:svelteserver | svelteserver | Svelte. Not installed. Install it with: npm i -g svelte-language-server Requires Node.js (missing). | lsp language server install update remove
-server:terraform-ls | terraform-ls | Terraform, Terraform Variables. Not installed. Install it with: brew install hashicorp/tap/terraform-ls No Node.js required. | lsp language server install update remove
-server:tombi | tombi | TOML. Not installed. Install it with: brew install tombi No Node.js required. | lsp language server install update remove
-server:ty | ty | Python. Not installed. Install it with: curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh No Node.js required. | lsp language server install update remove
-server:typescript-language-server | typescript-language-server | JavaScript, TSX, TypeScript. Not installed. Install it with: npm i -g typescript-language-server typescript Requires Node.js (missing). | lsp language server install update remove
-server:vscode-css-language-server | vscode-css-language-server | CSS, Less, SCSS. Not installed. Install it with: npm i -g vscode-langservers-extracted Requires Node.js (missing). | lsp language server install update remove
-server:vscode-html-language-server | vscode-html-language-server | HTML. Not installed. Install it with: npm i -g vscode-langservers-extracted Requires Node.js (missing). | lsp language server install update remove
-server:vscode-json-language-server | vscode-json-language-server | JSON. Not installed. Install it with: npm i -g vscode-langservers-extracted Requires Node.js (missing). | lsp language server install update remove
-server:vue-language-server | vue-language-server | Vue. Not installed. Install it with: npm i -D @vue/language-server Requires Node.js (missing). | lsp language server install update remove
-server:yaml-language-server | yaml-language-server | YAML. Not installed. Install it with: npm i -g yaml-language-server Requires Node.js (missing). YAML has no schema completion without this server. | lsp language server install update remove
-server:zls | zls | Zig. Not installed. Install it with: brew install zls No Node.js required. | lsp language server install update remove
+server:astro-ls | astro-ls | Astro. Not installed. Requires Node.js (missing). Install it with: npm i -g @astrojs/language-server typescript | lsp language server install update remove off astro-ls
+server:bash-language-server | bash-language-server | Shell. Not installed. Requires Node.js (missing). Install it with: npm i -g bash-language-server | lsp language server install update remove off bash-language-server
+server:buf | buf | Protocol Buffers. Not installed. Install it with: brew install bufbuild/buf/buf | lsp language server install update remove off buf
+server:clangd | clangd | C, C++. Not installed. Install it with: xcode-select --install | lsp language server install update remove off clangd
+server:csharp-ls | csharp-ls | C#. Not installed. It needs the .NET SDK. Install it with: dotnet tool install --global csharp-ls | lsp language server install update remove off csharp-ls
+server:dart | dart | Dart. Not installed. It comes with the Dart and Flutter SDKs. Install it with: brew install dart-sdk | lsp language server install update remove off dart
+server:docker-langserver | docker-langserver | Dockerfile. Not installed. Requires Node.js (missing). Install it with: npm i -g dockerfile-language-server-nodejs | lsp language server install update remove off docker-langserver
+server:expert | expert | Elixir. Not installed. It needs Elixir, and a project with a mix.exs. Install it with: gh release download --repo expert-lsp/expert | lsp language server install update remove off expert
+server:gopls | gopls | Go. Not installed. Install it with: go install golang.org/x/tools/gopls@latest | lsp language server install update remove off gopls
+server:graphql-lsp | graphql-lsp | GraphQL. Not installed. It runs where a graphql.config or .graphqlrc says what the schema is. Requires Node.js (missing). Install it with: npm i -g graphql-language-service-cli | lsp language server install update remove off graphql-lsp
+server:haskell-language-server-wrapper | haskell-language-server-wrapper | Haskell. Not installed. Install it with: ghcup install hls | lsp language server install update remove off haskell-language-server-wrapper
+server:intelephense | intelephense | PHP. Not installed. Requires Node.js (missing). Install it with: npm i -g intelephense | lsp language server install update remove off intelephense
+server:jdtls | jdtls | Java. Not installed. Install it with: brew install jdtls | lsp language server install update remove off jdtls
+server:kotlin-lsp | kotlin-lsp | Kotlin. Not installed. Install it with: brew install JetBrains/utils/kotlin-lsp | lsp language server install update remove off kotlin-lsp
+server:lua-language-server | lua-language-server | Lua. Not installed. Install it with: brew install lua-language-server | lsp language server install update remove off lua-language-server
+server:marksman | marksman | Markdown. Not installed. Install it with: brew install marksman | lsp language server install update remove off marksman
+server:metals | metals | Scala. Not installed. It needs Java, and a project it can import (sbt, Mill, Gradle, Maven). Install it with: coursier install metals | lsp language server install update remove off metals
+server:phpactor | Phpactor | PHP. Not installed. It needs PHP. Install it with: curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar && chmod +x ~/.local/bin/phpactor | lsp language server install update remove off phpactor
+server:pyright-langserver | pyright-langserver | Python. Not installed. Requires Node.js (missing). Install it with: npm i -g pyright | lsp language server install update remove off pyright-langserver
+server:ruby-lsp | ruby-lsp | Ruby. Not installed. It needs Ruby. Install it with: gem install ruby-lsp | lsp language server install update remove off ruby-lsp
+server:rust-analyzer | rust-analyzer | Rust. Not installed. Install it with: rustup component add rust-analyzer | lsp language server install update remove off rust-analyzer
+server:sourcekit-lsp | sourcekit-lsp | Swift. Not installed. It comes with Xcode and the Swift toolchains. Install it with: xcode-select --install | lsp language server install update remove off sourcekit-lsp
+server:sqls | sqls | SQL. Not installed. Install it with: go install github.com/sqls-server/sqls@latest | lsp language server install update remove off sqls
+server:svelteserver | svelteserver | Svelte. Not installed. Requires Node.js (missing). Install it with: npm i -g svelte-language-server | lsp language server install update remove off svelteserver
+server:tailwindcss-language-server | Tailwind CSS | Astro, CSS, HTML, JavaScript, Less, SCSS, Svelte, TSX, TypeScript, Vue. Not installed. It runs in projects with Tailwind among their packages. Requires Node.js (missing). Install it with: npm i -g @tailwindcss/language-server | lsp language server install update remove off tailwindcss-language-server
+server:terraform-ls | terraform-ls | Terraform, Terraform Variables. Not installed. Install it with: brew install hashicorp/tap/terraform-ls | lsp language server install update remove off terraform-ls
+server:tombi | tombi | TOML. Not installed. Install it with: brew install tombi | lsp language server install update remove off tombi
+server:ty | ty (Rust) | Python. Not installed. Install it with: curl --proto '=https' --tlsv1.2 -LsSf https://releases.astral.sh/github/ty/releases/download/1.3.0/ty-installer.sh | sh | lsp language server install update remove off ty
+server:typescript-language-server | typescript-language-server | JavaScript, TSX, TypeScript. Not installed. Requires Node.js (missing). Install it with: npm i -g typescript-language-server typescript | lsp language server install update remove off typescript-language-server
+server:vscode-css-language-server | vscode-css-language-server | CSS, Less, SCSS. Not installed. Requires Node.js (missing). Install it with: npm i -g vscode-langservers-extracted | lsp language server install update remove off vscode-css-language-server
+server:vscode-eslint-language-server | ESLint | Astro, JavaScript, Svelte, TSX, TypeScript, Vue. Not installed. It runs in projects with ESLint among their packages, and a configuration. Requires Node.js (missing). Install it with: npm i -g vscode-langservers-extracted | lsp language server install update remove off vscode-eslint-language-server
+server:vscode-html-language-server | vscode-html-language-server | HTML. Not installed. Requires Node.js (missing). Install it with: npm i -g vscode-langservers-extracted | lsp language server install update remove off vscode-html-language-server
+server:vscode-json-language-server | vscode-json-language-server | JSON. Not installed. Requires Node.js (missing). Install it with: npm i -g vscode-langservers-extracted | lsp language server install update remove off vscode-json-language-server
+server:vue-language-server | vue-language-server | Vue. Not installed. Requires Node.js (missing). Install it with: npm i -D @vue/language-server | lsp language server install update remove off vue-language-server
+server:yaml-language-server | yaml-language-server | YAML. Not installed. YAML has no schema completion without this server. Requires Node.js (missing). Install it with: npm i -g yaml-language-server | lsp language server install update remove off yaml-language-server
+server:zls | zls | Zig. Not installed. Install it with: brew install zls | lsp language server install update remove off zls
+languages.fixOnSave | Fix on save | ESLint fixes what it can in a file as it is saved, before it is formatted. | eslint lint fix all save
+languages.formatter.astro | Astro formatter |  | format reformat eslint astro
+languages.formatter.javascript | JavaScript formatter |  | format reformat eslint javascript
+languages.formatter.svelte | Svelte formatter |  | format reformat eslint svelte
+languages.formatter.tsx | TSX formatter |  | format reformat eslint tsx
+languages.formatter.typescript | TypeScript formatter |  | format reformat eslint typescript
+languages.formatter.vue | Vue formatter |  | format reformat eslint vue
 editor.formatOnSave:astro | Astro | Format Astro files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save astro
 editor.formatOnSave:c | C | Format C files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save c
 editor.formatOnSave:c_sharp | C# | Format C# files with their language server when they are saved: on or off whatever Editor ▸ Format on save says. | format save c_sharp

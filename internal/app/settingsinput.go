@@ -120,6 +120,15 @@ func (s *State) valueSettingClick(key, option string, m flatte.MouseEvent, fx fl
 		s.restartLanguage(lang)
 		return true
 	}
+	if lang, ok := strings.CutPrefix(key, keyFormatter); ok {
+		options := formatterOptions(lang)
+		i, err := strconv.Atoi(option)
+		if err != nil || i < 0 || i >= len(options) {
+			return false
+		}
+		s.setFormatter(lang, options[i].ID)
+		return true
+	}
 	switch key {
 	case keyTranslucency:
 		s.pressGlass(m) // saved on the release

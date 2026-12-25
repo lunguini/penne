@@ -71,7 +71,7 @@ type client struct {
 // newClient starts serving Penne's client side over stream, answering the
 // server's settings requests with settings (nil: nothing set).
 func newClient(stream jsonrpc2.Stream, root string, settings []byte, onDiagnostics func(Diagnostics)) *client {
-	c := &client{folder: protocol.WorkspaceFolder{URI: uri.File(root), Name: filepath.Base(root)}, settings: settings, onDiagnostics: onDiagnostics, incremental: true}
+	c := &client{folder: protocol.WorkspaceFolder{URI: uri.File(root), Name: filepath.Base(root)}, settings: settings, onDiagnostics: onDiagnostics, incremental: true, pulls: pulls{pulling: map[string]context.CancelFunc{}}}
 	// The connection's context is its own: a cancelled caller must still be
 	// able to perform the shutdown handshake before it closes.
 	_, c.conn, c.server = protocol.NewClient(context.Background(), c, stream)

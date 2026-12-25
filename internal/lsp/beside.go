@@ -379,20 +379,37 @@ const (
 	commandTSServerRequest = "typescript.tsserverRequest"
 )
 
-// relayStream takes the Vue server's questions for TypeScript out of a
-// connection: they are notifications of its own, which the protocol's
-// handler does not know.
-type relayStream struct {
+// ownStream takes out of a connection what the protocol's handler does not
+// know: a server's own requests ("eslint/noConfig"), answered with nothing,
+// as several servers end when they are refused, and the Vue server's
+// questions for TypeScript, which are notifications.
+type ownStream struct {
 	jsonrpc2.Stream
-	ask func(params []byte) // its own copy
+	ask func(params []byte) // a question for TypeScript, its own copy (nil: nobody to ask)
 }
 
-func (r relayStream) Read(ctx context.Context) (jsonrpc2.Message, int64, error) {
+// standard are the beginnings of the methods the protocol has.
+var standard = []string{"$/", "client/", "textDocument/", "window/", "workspace/"}
+
+func (r ownStream) Read(ctx context.Context) (jsonrpc2.Message, int64, error) {
 	for {
 		m, n, err := r.Stream.Read(ctx)
-		if note, ok := m.(*jsonrpc2.Notification); ok && err == nil && note.Method() == methodTSServerRequest {
-			r.ask(slices.Clone([]byte(note.Params())))
-			continue
+		if err != nil {
+			return m, n, err
+		}
+		switch m := m.(type) {
+		case *jsonrpc2.Notification:
+			if r.ask != nil && m.Method() == methodTSServerRequest {
+				r.ask(slices.Clone([]byte(m.Params())))
+				continue
+			}
+		case *jsonrpc2.Call:
+			if !slices.ContainsFunc(standard, func(s string) bool { return strings.HasPrefix(m.Method(), s) }) {
+				if _, err := r.Write(ctx, jsonrpc2.NewResponse(m.ID(), jsonrpc2.RawMessage("null"), nil)); err != nil {
+					return m, n, err
+				}
+				continue
+			}
 		}
 		return m, n, err
 	}

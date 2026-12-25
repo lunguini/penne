@@ -99,7 +99,7 @@ func (s *State) saveFileAs(f *openFile, kind saveKind, fx flatte.Effects[State])
 	if s.askReadOnly(f, kind, fx) { // the save waits for the answer
 		return
 	}
-	if kind != saveTyping && s.formatsOnSave(f) {
+	if kind != saveTyping && (s.formatsOnSave(f) || s.fixesOnSave(f)) {
 		s.formatThenSave(f, fx) // writeFile follows
 		return
 	}
