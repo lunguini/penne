@@ -220,7 +220,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		item(mCut), item(mCopy), item(mPaste), item(mSelectAll),
 		sep,
 		item(mFind), item(mReplace), item(mNextMatch),
-		sep, item(mGoToDefinition), item(mFindUsages),
+		sep, item(mGoToDefinition), item(mGoToTest), item(mFindUsages),
 		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
 		sep, s.sendMenu(sendFromCode),
@@ -254,7 +254,7 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	s.focus.Select(int(PaneEditor))
 	s.find.focused = false
 	switch e.ID {
-	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mFindUsages,
+	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mGoToTest, mFindUsages,
 		mRename, mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 	default:
 		if !strings.HasPrefix(e.ID, actSendAgent+actSep) || e.Press.Target == "" { // Send to Agent: the line under the pointer
