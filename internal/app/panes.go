@@ -167,15 +167,33 @@ func (s *State) editorPaneIndex() int {
 }
 
 func (s *State) currentFile() *paneFileView {
+	i, path, ok := s.currentTab()
+	if !ok {
+		return s.paneFileAt(i)
+	}
+	return s.paneFileForPath(i, path)
+}
+
+// currentPath is currentFile's path ("": none), for what asks only that: a
+// menu asks it for each of its items, and a tab with no file (Settings, a
+// diff) has its empty document made at each currentFile.
+func (s *State) currentPath() string {
+	_, path, _ := s.currentTab()
+	return path
+}
+
+// currentTab is the pane and the path currentFile takes its file from; ok is
+// false when there is no such pane.
+func (s *State) currentTab() (pane int, path string, ok bool) {
 	if s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() == nil {
-		return s.paneFileAt(s.pane)
+		return s.pane, s.panes[s.pane].shownPath(), true
 	}
 	i := s.editorPaneIndex()
 	if i < 0 || i >= len(s.panes) {
-		return s.paneFileAt(i)
+		return i, "", false
 	}
 	p := &s.panes[i]
-	path := s.lastEditorPath
+	path = s.lastEditorPath
 	if !slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == path }) {
 		path = ""
 		for _, tab := range p.tabs {
@@ -185,7 +203,7 @@ func (s *State) currentFile() *paneFileView {
 			}
 		}
 	}
-	return s.paneFileForPath(i, path)
+	return i, path, true
 }
 
 func paneHasFile(p *paneState) bool {

@@ -85,7 +85,7 @@ type mergeView struct {
 }
 
 func (s *State) shownMerge() *mergeView {
-	return pageOf(s.merges, mergePrefix, s.currentFile().path)
+	return pageOf(s.merges, mergePrefix, s.currentPath())
 }
 
 func (v paneView) shownMerge() *mergeView {
