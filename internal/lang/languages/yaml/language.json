@@ -4,6 +4,7 @@
 	"extensions": [".yaml", ".yml"],
 	"filenames": [".yarnrc"],
 	"comments": {"lineComment": "#"},
+	"folding": {"offSide": true},
 	// A colon opens a level, a bracket does not.
 	"brackets": [],
 	"autoClosingPairs": [

@@ -70,7 +70,7 @@ func TestLanguageFolders(t *testing.T) {
 			mark := "-"
 			if h.own(l) {
 				mark = "yes"
-			} else if slices.Contains(complete, id) && h.what != "folds" {
+			} else if slices.Contains(complete, id) {
 				t.Errorf("%s lacks %s", id, h.what)
 			}
 			fmt.Fprint(w, "\t", mark)

@@ -1,6 +1,7 @@
 {
 	"name": "Haskell",
 	"extensions": [".hs", ".lhs"],
+	"folding": {"offSide": true},
 	// An apostrophe is no quote here.
 	"autoClosingPairs": [
 		["{", "}"],

@@ -33,7 +33,7 @@ func TestTheGuideNamesEveryKey(t *testing.T) {
 		}
 	}
 	for _, k := range known {
-		if !slices.Contains(named, k) && !slices.Contains([]string{"wordPattern", "onEnterRules", "autoCloseBefore", "colorizedBracketPairs", "folding"}, k) {
+		if !slices.Contains(named, k) && !slices.Contains([]string{"wordPattern", "onEnterRules", "autoCloseBefore", "colorizedBracketPairs"}, k) {
 			t.Errorf("%s is not in the guide", k)
 		}
 	}

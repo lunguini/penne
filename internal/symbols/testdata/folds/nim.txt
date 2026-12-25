@@ -1,0 +1,16 @@
+  1     | import a
+  2     |
+  3   4 | # One
+  4     | # two.
+  5  12 | proc load(x: int): int =
+  6   7 |   if x > 1:
+  7     |     echo x
+  8     |
+  9     |   # why
+ 10  11 |   else:
+ 11     |     echo 1
+ 12     |   result = 1
+ 13     |
+ 14  16 | type
+ 15  16 |   Box = object
+ 16     |     size: int

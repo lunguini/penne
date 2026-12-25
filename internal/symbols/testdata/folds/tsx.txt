@@ -1,0 +1,27 @@
+  1   2 | import a from 'a'
+  2     | import b from 'b'
+  3     |
+  4   6 | interface Props {
+  5     |   name: string
+  6     | }
+  7     |
+  8  23 | export const Card = ({ name }: Props) => (
+  9  22 |   <div
+ 10     |     id="x">
+ 11  13 |     <Own
+ 12     |       a={1}
+ 13     |     />
+ 14  16 |     <>
+ 15     |       text
+ 16     |     </>
+ 17  21 |     {name.map((x) => (
+ 18  20 |       <li>
+ 19     |         {x}
+ 20     |       </li>
+ 21     |     ))}
+ 22     |   </div>
+ 23     | )
+ 24     |
+ 25  27 | export function App() {
+ 26     |   return <Card name="a" />
+ 27     | }

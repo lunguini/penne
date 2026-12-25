@@ -126,7 +126,7 @@ func constFunctions(found []Symbol, program *gotreesitter.Node, lang *gotreesitt
 // language for the file) and returns its tagged definitions in source
 // order. Unsupported languages and files larger than MaxBytes have none.
 func Extract(lang, source string) []Symbol {
-	return inspect(lang, source, false).Symbols
+	return inspect(lang, source, inspectSymbols, 0).Symbols
 }
 
 // indexLimits bound a parse for the project index, which parses many files;
@@ -139,24 +139,43 @@ var (
 	openLimits  = treeparse.Limits{Timeout: 3 * time.Second, Memory: 128 << 20, Nodes: 1_000_000, Strict: true}
 )
 
+// inspectMode is what inspect is asked for.
+type inspectMode uint8
+
+const (
+	inspectSymbols inspectMode = iota
+	inspectFolds               // with what a fold can hide
+	inspectInner               // the same for an expression in a template: only what its grammar says
+)
+
 // inspect is Extract and Inspect: one parse, its definitions, and with
-// folds, the ranges a fold can hide. Plain text has no grammar.
-func inspect(lang, source string, folds bool) Structure {
+// folds, the ranges a fold can hide.
+func inspect(lang, source string, mode inspectMode, tab int) Structure {
+	folds := mode != inspectSymbols
+	st, read := inspectTree(lang, source, folds, tab)
+	if !read && mode == inspectFolds {
+		st.Folds = indentFolds(lang, []byte(source), tab)
+	}
+	return st
+}
+
+// inspectTree is inspect by lang's grammar, and whether it could read
+// source: plain text has none, and a parse may be given up.
+func inspectTree(lang, source string, folds bool, tab int) (st Structure, read bool) {
 	if len(source) > MaxBytes {
-		return Structure{}
+		return Structure{}, false
 	}
 	if syntax.Holds(lang) {
-		var st Structure
-		inspectNested(&st, lang, source, folds)
-		return st
+		inspectNested(&st, lang, source, folds, tab)
+		return st, true
 	}
 	entry := syntax.Grammar(lang)
 	if entry == nil {
-		return Structure{}
+		return Structure{}, false
 	}
 	outliner, outlines := outlinerFor(entry)
 	if !outlines && !folds {
-		return Structure{}
+		return Structure{}, false
 	}
 	limits := indexLimits
 	if folds {
@@ -164,10 +183,9 @@ func inspect(lang, source string, folds bool) Structure {
 	}
 	tree, err := treeparse.Parse(entry, []byte(source), limits)
 	if err != nil || tree == nil {
-		return Structure{}
+		return Structure{}, false
 	}
 	defer tree.Release()
-	var st Structure
 	if outlines {
 		outline, _ := outliner.OutlineTree(tree)
 		flatten(&st.Symbols, outline, "", "")
@@ -179,9 +197,9 @@ func inspect(lang, source string, folds bool) Structure {
 		}
 	}
 	if folds {
-		st.Folds = foldables(tree.RootNode(), entry.Language(), []byte(source))
+		st.Folds = foldables(tree, entry, []byte(source), tab)
 	}
-	return st
+	return st, true
 }
 
 func outlinerFor(entry *grammars.LangEntry) (*gotreesitter.Outliner, bool) {

@@ -83,6 +83,7 @@ func TestWhatIsSaidOfLanguages(t *testing.T) {
 			}
 		}
 		said.say("deeper after", strings.Join(opens, " "), name)
+		said.say("a block ends with its indentation", fmt.Sprint(Offside(lang)), name)
 		dedents := ""
 		for _, r := range "}])>:e" {
 			if IndentFor(lang).Dedent(r) {

@@ -1,0 +1,35 @@
+  1   2 | # One
+  2     | # two.
+  3   7 | type Box implements Named {
+  4   6 |   size(
+  5     |     a: Int
+  6     |   ): Int
+  7     | }
+  8     |
+  9  11 | """
+ 10     | Doc
+ 11     | """
+ 12  14 | input Pick {
+ 13     |   a: Int
+ 14     | }
+ 15     |
+ 16  18 | enum Kind {
+ 17     |   A
+ 18     | }
+ 19     |
+ 20  22 | interface Named {
+ 21     |   name: String
+ 22     | }
+ 23     |
+ 24  31 | query Load($id: ID) {
+ 25  30 |   box(id: $id) {
+ 26     |     size
+ 27  29 |     ... on Card {
+ 28     |       id
+ 29     |     }
+ 30     |   }
+ 31     | }
+ 32     |
+ 33  35 | fragment Whole on Box {
+ 34     |   size
+ 35     | }

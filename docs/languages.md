@@ -42,7 +42,8 @@ add to it instead:
 ((identifier) @keyword (#eq? @keyword "brew"))
 ```
 
-`folds.scm` says what folds, in the same way (`(block) @fold`).
+`folds.scm` says what folds, in the same way (`(block) @fold`). Without it,
+indentation does.
 
 ## 3. Give it a language server
 
@@ -88,6 +89,7 @@ each one with its file and line; **Open** goes there.
 | `brackets` | A line that ends in an opener is followed by a deeper one; the closer goes back |
 | `autoClosingPairs`, `surroundingPairs` | What is closed as you type (`notIn` `"string"`, `"comment"`), and what typing it wraps a selection in (the same, unless given) |
 | `indentationRules` | `increaseIndentPattern`: other lines followed by a deeper one |
+| `folding` | `offSide`: a block ends with its last indented line, not at one that closes it |
 | `indent` | `tabsOnly`, or the `spaces` of a level where your settings say tabs |
 | `strings` | `endOnLine`: strings end on their line; `multiline`: what opens one that does not; `backtick`: `"raw"` or `"template"`; `single`: an apostrophe quotes a string; `regex`; `preprocessor` |
 | `keywords` | Words a line may end with: Enter after one starts a new line, whatever is suggested |
@@ -100,7 +102,7 @@ each one with its file and line; **Open** goes there.
 | `node` | An open file of it means the project runs on Node.js |
 
 VS Code's other keys are accepted and not used (`wordPattern`,
-`onEnterRules`, `decreaseIndentPattern`…). Patterns are Go's regular
+`onEnterRules`, `folding.markers`, `decreaseIndentPattern`…). Patterns are Go's regular
 expressions, which have no lookahead.
 
 ## Add it to Penne

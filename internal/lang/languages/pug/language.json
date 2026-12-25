@@ -1,0 +1,4 @@
+{
+	"extensions": [".pug", ".jade"],
+	"folding": {"offSide": true}
+}

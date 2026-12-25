@@ -1,0 +1,60 @@
+  1     | package fixture
+  2     |
+  3   6 | import (
+  4     | 	"fmt"
+  5     | 	"os"
+  6     | )
+  7     |
+  8   9 | // Store keeps
+  9     | // one value.
+ 10  12 | type Store struct {
+ 11     | 	Value int
+ 12     | }
+ 13     |
+ 14  17 | const (
+ 15     | 	A = 1
+ 16     | 	B = 2
+ 17     | )
+ 18     |
+ 19  20 | /* a block
+ 20     |    comment */
+ 21  56 | func (s *Store) Get(
+ 22     | 	a int,
+ 23  56 | ) int {
+ 24  32 | 	if s.Value > a {
+ 25     | 		return s.Value
+ 26  32 | 	} else if a > 1 {
+ 27     | 		return a
+ 28  32 | 	} else {
+ 29  31 | 		fmt.Println(
+ 30     | 			os.Args,
+ 31     | 		)
+ 32     | 	}
+ 33  35 | 	for range a {
+ 34     | 		a++
+ 35     | 	}
+ 36  42 | 	switch a {
+ 37  39 | 	case 1:
+ 38     | 		a++
+ 39     | 		a++
+ 40  41 | 	default:
+ 41     | 		return a
+ 42     | 	}
+ 43  46 | 	select {
+ 44  45 | 	case <-c:
+ 45     | 		return 1
+ 46     | 	}
+ 47  49 | 	names := []string{
+ 48     | 		"a",
+ 49     | 	}
+ 50  52 | 	defer func() {
+ 51     | 		a--
+ 52     | 	}()
+ 53  54 | 	text := `one
+ 54     | two`
+ 55     | 	return len(names) + len(text)
+ 56     | }
+ 57     |
+ 58  60 | type Named interface {
+ 59     | 	Name() string
+ 60     | }

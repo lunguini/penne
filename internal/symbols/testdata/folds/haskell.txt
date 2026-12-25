@@ -1,0 +1,16 @@
+  1     | module Main where
+  2     |
+  3     | import A
+  4     | import B
+  5     |
+  6   7 | -- One
+  7     | -- two.
+  8     | load :: Int -> Int
+  9  12 | load x =
+ 10  12 |   case x of
+ 11     |     1 -> a
+ 12     |     _ -> b
+ 13     |
+ 14  16 | main = do
+ 15     |   a
+ 16     |   b

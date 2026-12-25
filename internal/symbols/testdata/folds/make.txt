@@ -1,0 +1,24 @@
+  1   2 | # One
+  2     | # two.
+  3   5 | build: a
+  4     | 	go build
+  5     | 	go vet
+  6     |
+  7     | # about it
+  8  19 | test:
+  9     | 	go test
+ 10     |
+ 11  13 | ifdef X
+ 12     | A = 1
+ 13     | endif
+ 14     |
+ 15  19 | ifeq ($(OS),X)
+ 16     | B = 1
+ 17  18 | else
+ 18     | B = 2
+ 19     | endif
+ 20     |
+ 21  24 | define two
+ 22     | one
+ 23     | two
+ 24     | endef

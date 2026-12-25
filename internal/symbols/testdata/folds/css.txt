@@ -1,0 +1,23 @@
+  1   2 | /* One
+  2     |    two. */
+  3   4 | @import 'a.css';
+  4     | @import 'b.css';
+  5     |
+  6  11 | /* #region Boxes */
+  7     | .box,
+  8  10 | .card {
+  9     |   color: red;
+ 10     | }
+ 11     | /* #endregion */
+ 12     |
+ 13  17 | @media (min-width: 1px) {
+ 14  16 |   .box {
+ 15     |     color: blue;
+ 16     |   }
+ 17     | }
+ 18     |
+ 19  23 | @keyframes spin {
+ 20  22 |   from {
+ 21     |     top: 0;
+ 22     |   }
+ 23     | }

@@ -2,6 +2,7 @@
 	"name": "Python",
 	"extensions": [".py", ".pyi", ".pyw"],
 	"comments": {"lineComment": "#"},
+	"folding": {"offSide": true},
 	"indentationRules": {"increaseIndentPattern": ":$"},
 	"strings": {"endOnLine": true, "multiline": ["\"\"\"", "'''"], "single": true},
 	"server": {

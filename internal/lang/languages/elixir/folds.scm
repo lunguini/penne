@@ -1,0 +1,16 @@
+(call target: (_) @fold (do_block) @fold)
+[
+  (do_block)
+  (else_block)
+  (rescue_block)
+  (catch_block)
+  (after_block)
+  (stab_clause)
+  (anonymous_function)
+  (list)
+  (map)
+  (tuple)
+  (arguments)
+  (string)
+  (sigil)
+] @fold

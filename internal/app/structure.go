@@ -20,6 +20,7 @@ type structureCache struct {
 	ready   bool   // the results are for the text's current version
 	pending bool   // a parse of version waits for typing to pause, or runs
 	version uint64 // the text version the results are for, or the pending parse is
+	tab     int    // the columns between tab stops they were read with
 	// generation tells the newest parse's result from a superseded one.
 	generation uint64
 	wait       pause        // the pause before a parse after an edit
@@ -54,14 +55,14 @@ func (s *State) ensureStructure(f *openFile, fx flatte.Effects[State]) bool {
 		return false
 	}
 	c := &f.structure
-	version := f.doc.Version()
-	if c.version == version && (c.ready || c.pending) {
+	version, tab := f.doc.Version(), f.doc.Tabs().Width()
+	if c.version == version && c.tab == tab && (c.ready || c.pending) {
 		if c.wait.waiting() && s.keyed {
 			s.waitStructure(f, fx)
 		}
 		return c.ready
 	}
-	c.version, c.ready, c.pending = version, false, true
+	c.version, c.tab, c.ready, c.pending = version, tab, false, true
 	c.folding = nil // it was for the text before
 	if c.generation == 0 {
 		s.parseStructure(f, fx)
@@ -111,10 +112,10 @@ func (s *State) unsavedStructureNow(fx flatte.Effects[State]) bool {
 func (s *State) parseStructure(f *openFile, fx flatte.Effects[State]) {
 	c := &f.structure
 	c.generation++
-	generation, version, path, lang, source := c.generation, c.version, f.path, f.lang, f.doc.Text()
+	generation, version, path, lang, source, tab := c.generation, c.version, f.path, f.lang, f.doc.Text(), c.tab
 	flatte.Latest(fx, "file.structure:"+path,
 		func(context.Context) (structureResult, error) {
-			return structureResult{version: version, structure: symbols.Inspect(lang, source.String())}, nil
+			return structureResult{version: version, structure: symbols.Inspect(lang, source.String(), tab)}, nil
 		},
 		func(s *State, res structureResult, err error) {
 			if err != nil || s.files[path] != f || f.structure.generation != generation || f.doc.Version() != res.version {
@@ -199,5 +200,6 @@ func (s *State) loadStructureSync() {
 	if !f.ready() || f.structure.ready && f.structure.version == f.doc.Version() {
 		return
 	}
-	f.structure.setParsed(symbols.Inspect(f.lang, f.doc.Text().String()), f.doc.Version())
+	f.structure.tab = f.doc.Tabs().Width()
+	f.structure.setParsed(symbols.Inspect(f.lang, f.doc.Text().String(), f.structure.tab), f.doc.Version())
 }
