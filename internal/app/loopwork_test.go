@@ -47,6 +47,17 @@ func projectOfSize(t *testing.T, n int) (*State, flatte.Effects[State]) {
 	return s, fx
 }
 
+// leastAllocs is what do allocates: the least of a few looks, as whatever
+// else the program does meanwhile, a pool filled again after a collection,
+// only adds.
+func leastAllocs(do func()) float64 {
+	least := testing.AllocsPerRun(5, do)
+	for range 4 {
+		least = min(least, testing.AllocsPerRun(5, do))
+	}
+	return least
+}
+
 // What lists the project's files (the launcher, the symbol index after a
 // change to the tree, the words to suggest) leaves the listing to a
 // goroutine: on the loop it does the same work in a project of any size.
@@ -64,8 +75,7 @@ func TestLoopWorkDoesNotGrowWithTheProject(t *testing.T) {
 		}},
 		{"a question about a script", func(s *State, _ flatte.Effects[State]) { s.symbolFiles() }},
 	} {
-		few := testing.AllocsPerRun(5, func() { c.do(small, smallFx) })
-		many := testing.AllocsPerRun(5, func() { c.do(large, largeFx) })
+		few, many := leastAllocs(func() { c.do(small, smallFx) }), leastAllocs(func() { c.do(large, largeFx) })
 		if many > few+100 {
 			t.Errorf("%s: %v allocations in 300 files, %v in 3000", c.name, few, many)
 		}

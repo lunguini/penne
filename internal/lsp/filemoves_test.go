@@ -16,6 +16,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 func writeTree(t *testing.T, root string, files map[string]string) {
@@ -40,7 +41,9 @@ func TestAServerFollowsTheFilesItAskedFor(t *testing.T) {
 	fake.Follows, fake.FollowsFolders = []string{"**/*.{ts,js}"}, []string{"**"}
 	var importer string
 	fake.WillRename = func(_ context.Context, params *protocol.RenameFilesParams) (*protocol.WorkspaceEdit, error) {
-		if n := len(fake.Messages("textDocument/didOpen")); n != 1 {
+		opened := func() int { return len(fake.Messages("textDocument/didOpen")) }
+		testwait.Until(t, "the file opened", func() bool { return opened() > 0 }) // it came first, and may be handled beside this
+		if n := opened(); n != 1 {
 			t.Errorf("asked with %d documents opened", n)
 		}
 		return &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{uri.URI(importer): {{Range: protoRange(0, 1, 0, 4), NewText: "new"}}}}, nil
