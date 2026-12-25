@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/symbols"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 const vueSource = `<template>
@@ -87,6 +88,25 @@ func TestCommentsByTheLanguageAtTheCaret(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mLineComment})
 	if got := v.Text().String(); got != was {
 		t.Errorf("the rule back: %q", got)
+	}
+}
+
+// The language at a caret is what the file's colors say there; colors made
+// for another language are not asked.
+func TestTheLanguageAtTheCaretIsTheColorsAnswer(t *testing.T) {
+	t.Parallel()
+	d := foldApp(t, "Card.vue", vueSource)
+	f := d.State().currentFile()
+	for at, want := range map[string]string{"return id": "typescript", "color: red;": "css", "<template>": "vue"} {
+		p := caretAfter(t, d, at)
+		if got := f.langAt(p); got != want || got != f.colors.LanguageAt(p) {
+			t.Errorf("%q: %s (the colors say %s), want %s", at, got, f.colors.LanguageAt(p), want)
+		}
+	}
+	f.lang = syntax.PlainText // the file's language moved on; its colors did not
+	p := caretAfter(t, d, "return id")
+	if got := f.langAt(p); got != syntax.PlainText {
+		t.Fatalf("colors of another language answered %q, want the file's %q", got, syntax.PlainText)
 	}
 }
 
