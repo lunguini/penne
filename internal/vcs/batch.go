@@ -5,10 +5,8 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +34,7 @@ type blobReader struct {
 // catFile is a git cat-file --batch at work.
 type catFile struct {
 	top    string
-	cmd    *exec.Cmd
+	cmd    *command
 	in     io.WriteCloser
 	out    *bufio.Reader
 	broken bool
@@ -127,7 +125,7 @@ func (b *blobReader) repo(file string) (*catFile, string) {
 func (b *blobReader) tree(at string) *catFile {
 	c, known := b.repos[at]
 	if !known {
-		if top, err := workTop(b.ctx, at); err == nil && top == at {
+		if top, err := Top(b.ctx, at); err == nil && top == at {
 			c = startCatFile(b.ctx, top)
 		}
 		b.repos[at] = c
@@ -136,8 +134,7 @@ func (b *blobReader) tree(at string) *catFile {
 }
 
 func startCatFile(ctx context.Context, top string) *catFile {
-	cmd := exec.CommandContext(ctx, "git", slices.Concat(Quiet, []string{"cat-file", "--batch"})...)
-	cmd.Dir = top
+	cmd := gitCommand(ctx, top, nil, "cat-file", "--batch")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil
@@ -149,6 +146,7 @@ func startCatFile(ctx context.Context, top string) *catFile {
 	if cmd.Start() != nil {
 		return nil
 	}
+	cmd.free() // it mostly waits, and others are asked while it does: they need the turn
 	return &catFile{top: top, cmd: cmd, in: in, out: bufio.NewReader(out), names: map[string]map[string]bool{}}
 }
 

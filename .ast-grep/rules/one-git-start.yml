@@ -1,0 +1,14 @@
+id: one-git-start
+language: go
+severity: error
+message: Start git through gitCommand (internal/vcs/start.go), so it is counted and takes its turn.
+note: five places in internal/vcs started git each their own way (2026-12-25).
+rule:
+  any:
+    - pattern: exec.CommandContext($C, "git", $$$)
+    - pattern: exec.Command("git", $$$)
+files:
+  - internal/vcs/**/*.go
+ignores:
+  - internal/vcs/start.go
+  - internal/vcs/**/*_test.go

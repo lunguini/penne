@@ -16,7 +16,7 @@ import (
 // tree and the repo's status never see it). It returns the worktree's
 // directory and branch.
 func NewWorktree(ctx context.Context, dir string) (path, branch string, err error) {
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := Top(ctx, dir)
 	if err != nil {
 		return "", "", fmt.Errorf("not in a git repository: %w", err)
 	}
@@ -110,7 +110,7 @@ func worktreeLosses(ctx context.Context, top string) (Losses, error) {
 // repository's git folder. It refuses the main working tree, and a
 // worktree with uncommitted changes (ErrUncommitted).
 func removable(ctx context.Context, dir string) (top, common string, err error) {
-	top, err = git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err = Top(ctx, dir)
 	if err != nil {
 		return "", "", fmt.Errorf("not in a git repository: %w", err)
 	}

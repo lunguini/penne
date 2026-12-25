@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -48,11 +49,14 @@ func stashRef(ctx context.Context, top string) (string, error) {
 
 // Stashes lists the stashes, newest first.
 func Stashes(ctx context.Context, dir string) ([]Stash, error) {
-	top, err := branchTop(ctx, dir)
+	w, err := workTreeOf(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	out, err := branchGit(ctx, top, "stash", "list", "-z", "--format=%gd%x1f%gs%x1f%ct")
+	if _, _, plain := readHead(w.gitDir); plain && refCommit(w.gitDir, "refs/stash") == "" {
+		return nil, nil // the files say so
+	}
+	out, err := branchGit(ctx, w.top, "stash", "list", "-z", "--format=%gd%x1f%gs%x1f%ct")
 	if err != nil {
 		return nil, err
 	}
@@ -120,19 +124,11 @@ func validStash(ref string) error {
 // MergeMessage is the message git prepared for the merge under way ("":
 // none).
 func MergeMessage(ctx context.Context, dir string) string {
-	top, err := branchTop(ctx, dir)
+	w, err := workTreeOf(ctx, dir)
 	if err != nil {
 		return ""
 	}
-	path, err := branchGit(ctx, top, "rev-parse", "--git-path", "MERGE_MSG")
-	if err != nil {
-		return ""
-	}
-	p := strings.TrimSpace(string(path))
-	if !strings.HasPrefix(p, "/") {
-		p = top + "/" + p
-	}
-	data, err := os.ReadFile(p)
+	data, err := os.ReadFile(filepath.Join(w.gitDir, "MERGE_MSG"))
 	if err != nil {
 		return ""
 	}

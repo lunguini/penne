@@ -57,7 +57,7 @@ type RangeCommit struct {
 // checked out there, the files are the working tree's: what is not committed
 // counts too.
 func CompareBranch(ctx context.Context, dir, ref, base string, work bool) (BranchRange, error) {
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := Top(ctx, dir)
 	if err != nil {
 		return BranchRange{}, ErrNoRepo
 	}
@@ -231,10 +231,8 @@ func StandingOf(ctx context.Context, top, tip, base string) (BaseStanding, error
 		return st, err
 	}
 	defer os.RemoveAll(scratch)
-	cmd := exec.CommandContext(ctx, "git", slices.Concat(Quiet, []string{"--no-optional-locks", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, tip})...)
-	cmd.Dir = top
-	cmd.Env = append(branchEnv(), "GIT_OBJECT_DIRECTORY="+scratch, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+alternates(objects))
-	out, err := cmd.Output()
+	env := append(branchEnv(), "GIT_OBJECT_DIRECTORY="+scratch, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+alternates(objects))
+	out, err := gitCommand(ctx, top, env, "--no-optional-locks", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, tip).Output()
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:

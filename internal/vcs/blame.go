@@ -58,7 +58,7 @@ func BlameText(ctx context.Context, file string, text []byte) (Blame, error) {
 		if strings.Contains(err.Error(), "no such path") || strings.Contains(err.Error(), "does not have any commits") {
 			return uncommitted(text), nil
 		}
-		if _, headErr := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+		if _, headErr := headCommit(ctx, top); headErr != nil {
 			return uncommitted(text), nil //nolint:nilerr // no commit yet: every line is the working copy's
 		}
 		return Blame{}, err
@@ -160,7 +160,7 @@ func History(ctx context.Context, file string, from, to, limit int) ([]CommitInf
 	if err != nil {
 		return nil, err
 	}
-	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+	if _, err := headCommit(ctx, top); err != nil {
 		return nil, nil //nolint:nilerr // no commits yet: no history
 	}
 	if to > 0 {

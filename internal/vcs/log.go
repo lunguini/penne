@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,13 +98,12 @@ func streamLog(ctx context.Context, dir string, f LogFilter, batch int, emit fun
 	if err != nil {
 		return err
 	}
-	_, err = branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD")
+	_, err = headCommit(ctx, top)
 	args, err := logArgs(ctx, top, f, err == nil)
 	if err != nil || args == nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "git", slices.Concat(Quiet, []string{"--no-optional-locks", "-C", top}, args)...)
-	cmd.Env = branchEnv()
+	cmd := gitCommand(ctx, top, branchEnv(), append([]string{"--no-optional-locks"}, args...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
@@ -304,7 +302,7 @@ func CommitChanges(ctx context.Context, dir, hash, parent string) (ChangeSet, er
 	if !isHex(hash) || hash == "" || parent != "" && !isHex(parent) {
 		return ChangeSet{}, fmt.Errorf("invalid commit %q", hash)
 	}
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := Top(ctx, dir)
 	if err != nil {
 		return ChangeSet{}, ErrNoRepo
 	}
@@ -324,7 +322,7 @@ func Authors(ctx context.Context, dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+	if _, err := headCommit(ctx, top); err != nil {
 		return nil, nil //nolint:nilerr // no commits yet
 	}
 	out, err := branchGit(ctx, top, "shortlog", "-sn", "--branches", "--remotes", "--tags", "HEAD")

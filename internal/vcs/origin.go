@@ -16,13 +16,12 @@ type Origin struct {
 
 // OriginOf is dir's Origin. ErrNoRepo outside a repository.
 func OriginOf(ctx context.Context, dir string) (Origin, error) {
-	out, err := git(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
-	lines := strings.Split(out, "\n")
-	if err != nil || len(lines) != 3 {
-		return Origin{}, ErrNoRepo
+	w, err := workTreeOf(ctx, dir)
+	if err != nil {
+		return Origin{}, err
 	}
-	o := Origin{Top: lines[0], Repo: filepath.Base(lines[0])}
-	gitDir, common := filepath.Clean(lines[1]), filepath.Clean(lines[2])
+	o := Origin{Top: w.top, Repo: filepath.Base(w.top)}
+	gitDir, common := filepath.Clean(w.gitDir), filepath.Clean(commonDir(w.gitDir))
 	if gitDir == common {
 		return o, nil
 	}

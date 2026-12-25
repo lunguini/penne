@@ -2,6 +2,7 @@ package vcs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -53,13 +54,13 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // tree's, so its own commits count; the main working tree compares
 // against HEAD.
 func Changes(ctx context.Context, dir string) (ChangeSet, error) {
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := Top(ctx, dir)
 	if err != nil {
 		return ChangeSet{}, ErrNoRepo
 	}
 	cs := ChangeSet{Top: top, Base: "HEAD"}
 	cs.Branch, _ = currentBranch(ctx, top)
-	head, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD")
+	head, err := headCommit(ctx, top)
 	switch {
 	case err != nil:
 		cs.Base = emptyTree // no commits yet
@@ -81,16 +82,30 @@ func Changes(ctx context.Context, dir string) (ChangeSet, error) {
 // untracked included, as Changes lists them against HEAD. With paths (from
 // the top) it looks at those files alone.
 func ChangesAgainst(ctx context.Context, dir, base string, paths ...string) (ChangeSet, error) {
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := Top(ctx, dir)
 	if err != nil {
 		return ChangeSet{}, ErrNoRepo
 	}
-	if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{tree}"); err != nil {
-		return ChangeSet{}, fmt.Errorf("vcs: no revision %q", base)
+	known := func() error {
+		if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{tree}"); err != nil {
+			return fmt.Errorf("vcs: no revision %q", base)
+		}
+		return nil
+	}
+	if !fullHash(base) { // a hash can be nothing else: the listing fails without it
+		if err := known(); err != nil {
+			return ChangeSet{}, err
+		}
 	}
 	cs := ChangeSet{Top: top, Base: base}
 	cs.Branch, _ = currentBranch(ctx, top)
-	return listChanges(ctx, top, cs, paths...)
+	listed, err := listChanges(ctx, top, cs, paths...)
+	if err != nil && ctx.Err() == nil {
+		if unknown := known(); unknown != nil {
+			err = unknown
+		}
+	}
+	return listed, err
 }
 
 // MergeBase is the commit rev and the others (of the repository holding
@@ -102,7 +117,7 @@ func MergeBase(ctx context.Context, dir, rev string, others ...string) (string, 
 // DifferBetween are the files, of paths (from the top; none: any), that
 // differ between two revisions.
 func DifferBetween(ctx context.Context, dir, from, to string, paths ...string) (map[string]bool, error) {
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := Top(ctx, dir)
 	if err != nil {
 		return nil, ErrNoRepo
 	}
@@ -122,7 +137,7 @@ func DifferBetween(ctx context.Context, dir, from, to string, paths ...string) (
 // counts cost (ChangesAgainst). A repository nested in it, not a submodule,
 // is not the tree's, and a submodule counts by the commit it is on.
 func FilesFrom(ctx context.Context, dir, base string) ([]string, error) {
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := Top(ctx, dir)
 	if err != nil {
 		return nil, ErrNoRepo
 	}
@@ -253,13 +268,11 @@ func movedUntracked(ctx context.Context, top string, cs ChangeSet, others []stri
 	if len(fresh) > maxUntracked {
 		return nil, true
 	}
-	index, err := git(ctx, top, "rev-parse", "--git-path", "index")
+	w, err := workTreeOf(ctx, top)
 	if err != nil {
 		return nil, true
 	}
-	if !filepath.IsAbs(index) {
-		index = filepath.Join(top, index)
-	}
+	index := cmp.Or(os.Getenv("GIT_INDEX_FILE"), filepath.Join(w.gitDir, "index"))
 	scratch, err := os.MkdirTemp("", "penne-index-")
 	if err != nil {
 		return nil, true
@@ -350,6 +363,9 @@ func (cs *ChangeSet) Unpair(ctx context.Context, apart func(Change) bool) {
 // mainHead is the commit the main working tree (the first `git worktree
 // list` names) has checked out, unless top is that tree.
 func mainHead(ctx context.Context, top string) (string, bool) {
+	if info, err := os.Lstat(filepath.Join(top, ".git")); err == nil && info.IsDir() {
+		return "", false // it is the main one
+	}
 	out, err := git(ctx, top, "worktree", "list", "--porcelain")
 	if err != nil {
 		return "", false

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -24,8 +25,8 @@ const (
 // holds dir, by absolute path, untracked files included and ignored ones
 // left out; top is the tree's top directory.
 func Statuses(ctx context.Context, dir string) (top string, files map[string]FileState, err error) {
-	if top, err = workTop(ctx, dir); err != nil {
-		return "", nil, ErrNoRepo
+	if top, err = Top(ctx, dir); err != nil {
+		return "", nil, err
 	}
 	out, err := gitRaw(ctx, top, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
 	if err != nil {
@@ -41,38 +42,68 @@ func Statuses(ctx context.Context, dir string) (top string, files map[string]Fil
 	return top, files, nil
 }
 
-// workTops are the working trees git found folders in, by folder: Statuses is
-// asked every few seconds, and a git process to be told the same is half its.
-var workTops sync.Map
-
+// workTree is what git says of where a folder is.
 type workTree struct {
-	real, top string      // the folder and the tree's top, symlinks resolved
-	git       os.FileInfo // the top's .git
+	top    string      // the working tree's top
+	prefix string      // the folder from there, slash-separated ("" at the top)
+	gitDir string      // the tree's own Git directory
+	git    os.FileInfo // the top's .git
 }
 
-// workTop is the top of the working tree that holds dir, asked of git when
-// what is on the way up from dir is not as it was.
-func workTop(ctx context.Context, dir string) (string, error) {
+// workTrees are the folders git was asked about, symlinks resolved: it is asked again only when
+// what is on the way up from one is not as it was. Everything read of a
+// repository begins with this question, and a process to be told the same
+// would often be half of what it costs.
+var workTrees sync.Map
+
+// workTreeOf is the working tree that holds dir. ErrNoRepo outside one.
+func workTreeOf(ctx context.Context, dir string) (workTree, error) {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", err
+		return workTree{}, ErrNoRepo
 	}
-	if known, ok := workTops.Load(dir); ok {
-		if w := known.(workTree); w.real == real {
-			if at, info := gitAbove(real); at == w.top && os.SameFile(info, w.git) {
-				return w.top, nil
-			}
+	at, info := gitAbove(real)
+	if info == nil && os.Getenv("GIT_DIR") == "" {
+		return workTree{}, ErrNoRepo // git would find none either
+	}
+	if known, ok := workTrees.Load(real); ok {
+		if w := known.(workTree); at == w.top && w.current(info) {
+			return w, nil
 		}
 	}
-	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		workTops.Delete(dir)
-		return "", err
+	out, err := gitRaw(ctx, dir, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix")
+	lines := strings.Split(string(out), "\n")
+	if err != nil || len(lines) < 3 {
+		workTrees.Delete(real)
+		if ctx.Err() != nil {
+			return workTree{}, ctx.Err()
+		}
+		return workTree{}, ErrNoRepo
 	}
-	if at, info := gitAbove(real); info != nil && at == top { // else the repository keeps its files elsewhere
-		workTops.Store(dir, workTree{real: real, top: top, git: info})
+	w := workTree{top: lines[0], gitDir: lines[1], prefix: strings.TrimSuffix(lines[2], "/"), git: info}
+	if info != nil && at == w.top { // else the repository keeps its files elsewhere
+		workTrees.Store(real, w)
+		above := w
+		above.prefix = ""
+		workTrees.Store(w.top, above)
 	}
-	return top, nil
+	return w, nil
+}
+
+// current reports that info, the top's .git as it is now, is the one git
+// was asked about: a folder with a HEAD, or a linked tree's file as it was.
+func (w workTree) current(info os.FileInfo) bool {
+	if !os.SameFile(info, w.git) || !info.IsDir() && (info.Size() != w.git.Size() || !info.ModTime().Equal(w.git.ModTime())) {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(w.gitDir, "HEAD"))
+	return err == nil
+}
+
+// Top is the top of the working tree that holds dir. ErrNoRepo outside one.
+func Top(ctx context.Context, dir string) (string, error) {
+	w, err := workTreeOf(ctx, dir)
+	return w.top, err
 }
 
 // gitAbove is the nearest folder from dir up with a .git, and that .git.

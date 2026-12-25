@@ -21,9 +21,8 @@ func Place(ctx context.Context, dir string) (top, branch string, err error) {
 		}
 		dir = up
 	}
-	top, err = git(ctx, dir, "rev-parse", "--show-toplevel")
-	if err != nil || top == "" {
-		return "", "", ErrNoRepo
+	if top, err = Top(ctx, dir); err != nil {
+		return "", "", err
 	}
 	if branch, err = currentBranch(ctx, dir); err != nil {
 		branch, err = git(ctx, dir, "rev-parse", "--short", "HEAD")
