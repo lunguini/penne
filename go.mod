@@ -10,8 +10,8 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/ebitengine/purego v0.11.2
 	github.com/go-git/go-git/v5 v5.19.3
-	github.com/lunguini/flatte v0.5.1-0.20261225014847-5651710e2942
-	github.com/lunguini/flatte/window v0.4.1-0.20261225014847-5651710e2942
+	github.com/lunguini/flatte v0.5.1-0.20261225045049-76df3e121c2c
+	github.com/lunguini/flatte/window v0.4.1-0.20261225045049-76df3e121c2c
 	github.com/lunguini/x/vt v0.1.1-0.20261129211108-a20462eea278
 	github.com/odvcencio/gotreesitter v0.57.0
 	github.com/rivo/uniseg v0.4.7
