@@ -105,6 +105,7 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 		{"editor", keyFoldArrows, kit.OptionID(setPrefix+keyFoldArrows, 1), func(c config.Settings) bool { return c.Editor.FoldArrows == config.FoldArrowsHover }},
 		{"editor", keyAutoClose, setPrefix + keyAutoClose, func(c config.Settings) bool { return c.Editor.NoAutoClose }},
 		{"editor", keySmartIndent, setPrefix + keySmartIndent, func(c config.Settings) bool { return c.Editor.NoSmartIndent }},
+		{"editor", keyHoverDocs, setPrefix + keyHoverDocs, func(c config.Settings) bool { return c.Editor.NoHoverDocs }},
 		{"editor", keyIndentGuides, setPrefix + keyIndentGuides, func(c config.Settings) bool { return c.Editor.NoIndentGuides }},
 		{"editor", keyFormatOnSave, setPrefix + keyFormatOnSave, func(c config.Settings) bool { return c.Editor.FormatOnSave }},
 		{"editor", keyAutoSave, kit.OptionID(setPrefix+keyAutoSave, 2), func(c config.Settings) bool { return c.Editor.AutoSave == config.AutoSaveFocus }},

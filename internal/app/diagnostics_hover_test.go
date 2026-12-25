@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -220,5 +221,100 @@ func TestDiagnosticPopoverStaysWhenToldTheSame(t *testing.T) {
 	again(nil)
 	if s.diagnosticHover.popup {
 		t.Fatal("the popover outlived its problem")
+	}
+}
+
+// Resting on a name shows its type and documentation under its problems,
+// beside the word and never over it, until the pointer leaves it; not while
+// something else is open there, nor with the setting off.
+func TestHoverShowsTheNamesDocumentation(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Hovers = true
+	fake.Hover = func(_ context.Context, p *protocol.HoverParams) (*protocol.Hover, error) {
+		if p.Position.Line != 2 || p.Position.Character != 6 {
+			return nil, nil //nolint:nilnil // nothing there
+		}
+		return &protocol.Hover{Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: "```go\nconst Greeting string\n```\nSaid first."}}, nil
+	}
+	problems := []protocol.Diagnostic(nil)
+	fake.Diagnostics = func(string, int32) []protocol.Diagnostic { return problems }
+	d := launch(t, navigationFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the language server", func(*State) bool { return f.diagnostics.answered })
+	s := d.State()
+	body := s.editorBody
+	x, y, ok := s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6})
+	if !ok {
+		t.Fatal("the name is not in view")
+	}
+	move := func(dx, dy int) {
+		d.Send(flatte.MouseEvent{X: body.X + x + dx, Y: body.Y + y + dy, Target: idEditorBody, TargetRect: body, Button: flatte.MouseNone, Action: flatte.MouseMotion})
+	}
+	shown := func() bool { return frameLayout(d).Rects[idDiagnosticPanel].H > 0 }
+	rest := func() {
+		d.Advance(diagnosticHoverDelay)
+		d.Settle()
+		for range 20 { // the answer comes from another goroutine
+			time.Sleep(5 * time.Millisecond)
+			d.Settle()
+		}
+	}
+
+	move(2, 0)
+	d.Advance(diagnosticHoverDelay - time.Millisecond)
+	d.Settle()
+	if fake.Messages("textDocument/hover") != nil {
+		t.Fatal("asked before the pointer rested")
+	}
+	d.Advance(time.Millisecond)
+	waitFor(t, d, "the documentation", func(*State) bool { return shown() })
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "const Greeting string") || !strings.Contains(frame, "Said first.") {
+		t.Fatalf("the hover:\n%s", frame)
+	}
+	if panel := frameLayout(d).Rects[idDiagnosticPanel]; panel.Y <= body.Y+y && panel.Y+panel.H > body.Y+y {
+		t.Fatalf("the hover %+v covers the word's row %d", panel, body.Y+y)
+	}
+	move(4, 0)
+	if !shown() {
+		t.Fatal("it went while the pointer was on the name")
+	}
+	move(-3, 0) // the space before the name
+	if shown() {
+		t.Fatal("it stayed when the pointer left the name")
+	}
+	move(-4, 0) // "const": nothing is known of it
+	rest()
+	if shown() {
+		t.Fatal("a hover with nothing in it")
+	}
+
+	d.Send(flatte.MouseEvent{X: body.X + x, Y: body.Y + y, Target: idEditorBody, TargetRect: body, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
+	rest()
+	if shown() {
+		t.Fatal("it showed while dragging")
+	}
+	move(1, 0)
+	s.docInfo = docInfo{kind: docDocumentation, open: true, pending: true, pane: s.pane, path: f.path, caret: s.currentFile().doc.Cursor()}
+	rest()
+	if shown() {
+		t.Fatal("it showed beside Quick Documentation")
+	}
+	d.Send(key(flatte.KeyEscape))
+
+	f.diagnostics.set([]lsp.Diagnostic{{Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 6}, End: lsp.Position{Line: 2, Character: 14}}, Severity: lsp.SeverityError, Message: "a problem"}}, f.doc.Text(), f.lspVersion)
+	move(2, 0)
+	rest()
+	frame = frameText(d.Frame())
+	if at := strings.Index(frame, "a problem"); at < 0 || strings.Index(frame, "Said first.") < at {
+		t.Fatalf("the problem is not above the documentation:\n%s", frame)
+	}
+	s.settings.cfg.Editor.NoHoverDocs = true
+	move(-3, 0)
+	move(2, 0)
+	rest()
+	if frame = frameText(d.Frame()); strings.Contains(frame, "Said first.") || !strings.Contains(frame, "a problem") {
+		t.Fatalf("with the setting off:\n%s", frame)
 	}
 }

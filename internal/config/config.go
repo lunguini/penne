@@ -240,6 +240,9 @@ type Editor struct {
 	NoAutoClose    bool `json:"noAutoClose,omitempty"`
 	NoSmartIndent  bool `json:"noSmartIndent,omitempty"`
 	NoIndentGuides bool `json:"noIndentGuides,omitempty"`
+	// NoHoverDocs shows no type and documentation of the name the pointer
+	// rests on; its problems still show.
+	NoHoverDocs bool `json:"noHoverDocs,omitempty"`
 	// FormatOnSave formats a file with its language server as it is saved
 	// (and organizes a Go file's imports); FormatOnSaveLanguages is each
 	// language's own choice of it, by the language's name.
