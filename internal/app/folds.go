@@ -265,6 +265,21 @@ func (s *State) unfold() {
 	}
 }
 
+// withFolds runs a command that folds the current file's ranges, once they
+// are those of its text: at once, or when the parse that finds them lands
+// (dropped if the text changes or another file shows first).
+func (s *State) withFolds(run func(*State), fx flatte.Effects[State]) {
+	f := s.currentFile()
+	if !f.ready() || f.light() {
+		return
+	}
+	if s.structureNow(f.openFile, fx) {
+		run(s)
+		return
+	}
+	f.structure.folding = run
+}
+
 // foldAll folds every range of the file's latest parse.
 func (s *State) foldAll() {
 	f := s.currentFile()
@@ -349,6 +364,7 @@ func (s *State) unfoldAll() {
 	if !f.ready() {
 		return
 	}
+	f.structure.folding = nil
 	f.doc.UnfoldAll()
 	s.clampScroll()
 }
