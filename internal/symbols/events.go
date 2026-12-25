@@ -20,22 +20,23 @@ type Named struct {
 // emits option, a defineModel's update), and where it sends one.
 type Events struct{ Declared, Sent []Named }
 
-// EventsIn is the events of source, a component in lang.
-func EventsIn(lang, source string) Events {
+// EventsIn is the events of source, a component in lang, with l its lines
+// and nested ranges when the caller has them.
+func EventsIn(lang, source string, l Lines) Events {
 	var e Events
 	if !syntax.Holds(lang) {
 		return e
 	}
-	lines := strings.Split(source, "\n")
-	for _, n := range syntax.NestedIn(lang, lines).Nested {
+	l = l.of(lang, source)
+	for _, n := range l.Nested.Nested {
 		if !scripts[n.Lang] {
 			continue
 		}
-		text := syntax.Mask(lines, n)
+		text := syntax.Mask(l.Lines, n)
 		if !strings.Contains(text, "mit") && !strings.Contains(text, "defineModel") { // emit, $emit, defineEmits, emits
 			continue
 		}
-		s := newNestedSteps(lines, n)
+		s := newNestedSteps(l.Lines, n)
 		if s.root != nil {
 			e.read(s, s.root)
 		}

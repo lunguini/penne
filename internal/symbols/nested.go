@@ -11,15 +11,21 @@ import (
 // others (syntax.NestedIn), the tree is of the nested range around pos
 // alone, with its places those of the whole file.
 func newStepsAt(lang, source string, pos buffer.Pos) *steps {
+	return newStepsIn(lang, source, pos, Lines{})
+}
+
+// newStepsIn is newStepsAt with l, the file's lines and nested ranges when
+// the caller has them.
+func newStepsIn(lang, source string, pos buffer.Pos, l Lines) *steps {
 	if !syntax.Holds(lang) {
 		return newSteps(lang, source)
 	}
-	lines := strings.Split(source, "\n")
-	n, ok := syntax.NestedIn(lang, lines).At(pos)
+	l = l.of(lang, source)
+	n, ok := l.Nested.At(pos)
 	if !ok {
 		return newSteps(lang, source)
 	}
-	return newNestedSteps(lines, n)
+	return newNestedSteps(l.Lines, n)
 }
 
 func newNestedSteps(lines []string, n syntax.Nested) *steps {

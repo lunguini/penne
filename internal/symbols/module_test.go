@@ -36,7 +36,7 @@ func TestReadModule(t *testing.T) {
 		lang, source string
 		at           int
 	}{{"typescript", moduleSource, 0}, {"vue", "<template>\n  <p>{{ x }}</p>\n</template>\n<script setup lang=\"ts\">\n" + moduleSource + "</script>\n", 4}} {
-		m := ReadModule(c.lang, c.source)
+		m := ReadModule(c.lang, c.source, Lines{})
 		var paths, imports, exports, declared []string
 		for _, p := range m.Paths {
 			paths = append(paths, p.Path)
@@ -72,7 +72,7 @@ func TestReadModule(t *testing.T) {
 
 func TestImportAt(t *testing.T) {
 	t.Parallel()
-	m := ReadModule("typescript", moduleSource)
+	m := ReadModule("typescript", moduleSource, Lines{})
 	for _, c := range []struct {
 		pos  buffer.Pos
 		word string
@@ -93,7 +93,7 @@ func TestImportAt(t *testing.T) {
 // What is half typed leaves the imports above it readable.
 func TestReadModuleWithAnError(t *testing.T) {
 	t.Parallel()
-	m := ReadModule("typescript", "import { one } from './a'\nconst x = one.\n")
+	m := ReadModule("typescript", "import { one } from './a'\nconst x = one.\n", Lines{})
 	if _, ok := m.Import("one"); !ok {
 		t.Fatalf("%+v", m)
 	}
