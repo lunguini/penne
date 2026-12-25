@@ -524,8 +524,8 @@ func (v paneView) clampScroll() {
 // scrollBy moves the view lines lines toward the end (back when negative),
 // by fractions of a line from a trackpad in a window.
 func (s *State) scrollBy(lines float64) {
-	if f := s.currentFile(); f.ready() {
-		s.paneView(s.pane).scrollBy(lines)
+	if v := s.paneView(s.pane); v.file.ready() { // the pane's own file: a terminal pane has none
+		v.scrollBy(lines)
 	}
 }
 

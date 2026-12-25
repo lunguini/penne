@@ -289,3 +289,28 @@ func TestTerminalFindMatchesFollowAReflow(t *testing.T) {
 		t.Fatalf("after searching again: %d matches", len(f.matches))
 	}
 }
+
+// A wheel anywhere on a terminal's pane, its find bar and the line under it
+// too, leaves the file beside it where it is.
+func TestWheelOverATerminalsFindBar(t *testing.T) {
+	t.Parallel()
+	d, _, _ := findTerminal(t)
+	inWindow(d)
+	d.Send(flatte.MenuEvent{ID: mFind})
+	d.Settle()
+	s := d.State()
+	if s.panes[s.pane].terminal() == nil {
+		t.Fatal("the terminal does not have the keyboard")
+	}
+	f, r := s.currentFile(), laidOut(t, d, s.paneView(s.pane).id(idEditorPane))
+	for y := r.Y; y < r.Y+r.H; y++ {
+		d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: y, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	}
+	// The line under the bar is thinner than the driver's cells, and the
+	// pane's own: a wheel there comes to this.
+	s.scrollBy(3)
+	d.Frame()
+	if f.scroll != 0 {
+		t.Fatalf("the file beside scrolled to %d", f.scroll)
+	}
+}
