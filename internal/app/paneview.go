@@ -196,6 +196,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = s.onboardingPage(g, v.body.W)
 	case f.path == "" && s.onNewTab():
 		content = s.newTabPage(g, v.body.W)
+	case f.path == "" && s.restore.pending:
+		content = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}} // a file may be about to show
 	case f.path == "":
 		content = s.welcomeAt(g, v.body.W)
 	case v.settingsShown():

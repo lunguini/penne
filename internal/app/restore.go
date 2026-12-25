@@ -28,7 +28,7 @@ type restoring struct {
 	started    bool
 	dir        string // "" when off
 	checkpoint *restore.Checkpoint
-	pending    bool   // the session is being read
+	pending    bool   // the session is being read, or about to be: what was open is not known
 	loaded     bool   // the session was read, so writing replaces nothing unread
 	last       []byte // the state as last written (unchanged state is not rewritten)
 	drafts     drafts // and its unsaved buffers
@@ -59,6 +59,7 @@ type keptText struct{ text, base string }
 // startRestore reads the session (the workspace's terminals too, at
 // launch), applies it, and keeps writing it as it changes.
 func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
+	s.restore.pending = false
 	dir, err := s.deps.stateDir()
 	if err != nil || dir == "" {
 		s.openScanned(fx)
