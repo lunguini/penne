@@ -226,13 +226,6 @@ func TestTerminalPanesMouseAndNewTerminalHere(t *testing.T) {
 	}
 }
 
-func labelsOnly(items []flatte.MenuItem) (out []string) {
-	for _, item := range items {
-		out = append(out, item.Label)
-	}
-	return
-}
-
 func TestDraggingTerminalTabIntoEditorPane(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
