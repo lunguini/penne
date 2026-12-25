@@ -23,8 +23,8 @@ type Use struct {
 
 // UseAt is how the name that starts at pos in source is used, when it is one
 // that a script declares: not a property's, nor one being declared.
-func UseAt(lang, source string, pos buffer.Pos) (Use, bool) {
-	s := newStepsAt(lang, source, pos)
+func UseAt(lang, source string, pos buffer.Pos, l Lines) (Use, bool) {
+	s := newStepsIn(lang, source, pos, l)
 	defer s.release()
 	if s.root == nil {
 		return Use{}, false
@@ -176,9 +176,10 @@ var composables = map[string]bool{"ref": true, "computed": true, "reactive": tru
 // states are the functions whose result is a component's state.
 var states = map[string]bool{"ref": true, "shallowRef": true, "reactive": true}
 
-// SetupIn reads the <script setup> of source, a component in lang.
-func SetupIn(lang, source string) (Setup, bool) {
-	lines := strings.Split(source, "\n")
+// SetupIn reads the <script setup> of source, a component in lang, with l
+// its lines and nested ranges when the caller has them.
+func SetupIn(lang, source string, l Lines) (Setup, bool) {
+	lines := l.of(lang, source).Lines
 	at, found := buffer.Pos{}, false
 	for _, t := range syntax.TagsIn(lang, lines) {
 		for _, a := range t.Attributes {
@@ -190,7 +191,7 @@ func SetupIn(lang, source string) (Setup, bool) {
 	if !found {
 		return Setup{}, false
 	}
-	for _, n := range syntax.NestedIn(lang, lines).Nested {
+	for _, n := range l.Nested.Nested {
 		if n.Expr || !scripts[n.Lang] || n.Start.Less(at) {
 			continue
 		}

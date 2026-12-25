@@ -43,22 +43,18 @@ type testAsk struct {
 // testPlace is where it leads: a file and, when line is not negative, a
 // place in it.
 type testPlace struct {
-	path      string
-	line, col int
-	missing   string // the function no test is named after
-	make      string // there is none: the test file to make
-	body      string // its text, the caret at its |
-	subject   bool   // the file is a test
+	path       string
+	line, col  int
+	missing    string // the function no test is named after
+	unreadable string // the pair's file, which could not be read
+	make       string // there is none: the test file to make
+	body       string // its text, the caret at its |
+	subject    bool   // the file is a test
 }
 
 func (s *State) testAsk(f *paneFileView) *testAsk {
 	a := &testAsk{path: f.path, lang: f.lang, disk: s.diskPath(f.path), text: f.doc.Text(), line: f.doc.Cursor().Line,
-		list: s.symbolFiles().list, index: s.projectSymbols.files, open: map[string]buffer.Text{}}
-	for p, o := range s.files {
-		if o.ready() {
-			a.open[p] = o.doc.Text()
-		}
-	}
+		list: s.symbolFiles().list, index: s.projectSymbols.files, open: s.navigationSources()}
 	return a
 }
 
@@ -76,6 +72,8 @@ func (s *State) goToTest(fx flatte.Effects[State]) {
 			return
 		}
 		switch {
+		case to.unreadable != "":
+			s.notice = "Could not read " + to.unreadable
 		case to.make != "":
 			s.offerTest(to, fx)
 		case to.path == "" && to.subject:
@@ -149,7 +147,11 @@ func (a *testAsk) function(fn symbols.Symbol, pair string, isTest bool, files []
 			return testPlace{}, false
 		}
 		says := regexp.MustCompile(`\b(?:describe|it|test)[\w.]*\(\s*['"\x60]` + regexp.QuoteMeta(fn.Name) + `\b`)
-		for i, line := range strings.Split(a.read(pair), "\n") {
+		text, err := a.read(pair)
+		if err != nil {
+			return testPlace{unreadable: baseName(pair)}, true
+		}
+		for i, line := range strings.Split(text, "\n") {
 			if at := says.FindStringIndex(line); at != nil {
 				return testPlace{path: pair, line: i, col: at[0]}, true
 			}
@@ -176,7 +178,11 @@ func (a *testAsk) function(fn symbols.Symbol, pair string, isTest bool, files []
 		return namesTest(test, of)
 	}
 	if pair != "" {
-		defs := symbols.Extract("go", a.read(pair))
+		text, err := a.read(pair)
+		if err != nil {
+			return testPlace{unreadable: baseName(pair)}, true
+		}
+		defs := symbols.Extract("go", text)
 		started := -1
 		for i, d := range defs {
 			whole, start := fits(d)
@@ -232,17 +238,17 @@ func capital(name string) string {
 	return string(unicode.ToUpper(first)) + name[n:]
 }
 
-// read is a file's text: the open one's, else the disk's.
-func (a *testAsk) read(p string) string {
-	if text, ok := a.open[p]; ok {
-		return text.String()
-	}
+// read is a file's text: the open one's (any window's), else the disk's.
+func (a *testAsk) read(p string) (string, error) {
 	disk := a.files[p]
 	if disk == "" {
 		disk = filepath.Join(filepath.Dir(a.disk), path.Base(p))
 	}
-	b, _ := os.ReadFile(disk)
-	return string(b)
+	if text, ok := a.open[filepath.Clean(disk)]; ok {
+		return text.String(), nil
+	}
+	b, err := os.ReadFile(disk)
+	return string(b), err
 }
 
 var packageClause = regexp.MustCompile(`(?m)^package\s+(\w+)`)

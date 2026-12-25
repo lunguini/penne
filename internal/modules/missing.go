@@ -34,7 +34,7 @@ func (r *Resolver) Missing(file string, pos buffer.Pos, unit string) (Missing, b
 	if !m.ok || m.lang != "vue" {
 		return Missing{}, false
 	}
-	setup, ok := symbols.SetupIn(m.lang, m.text)
+	setup, ok := symbols.SetupIn(m.lang, m.text, m.scanned())
 	if !ok {
 		return Missing{}, false
 	}
@@ -161,7 +161,7 @@ func (r *Resolver) missingUse(file string, pos buffer.Pos) (use symbols.Use, eve
 		name, _, _ = strings.Cut(name, ".")
 		return symbols.Use{Name: Camel(name, false)}, nil, bound && a.Value == "" && propName.MatchString(name)
 	}
-	if use, ok = symbols.UseAt(m.lang, m.text, pos); !ok || !inTag {
+	if use, ok = symbols.UseAt(m.lang, m.text, pos, m.scanned()); !ok || !inTag {
 		return use, nil, ok
 	}
 	name, listens := symbols.EventName(a.Name)

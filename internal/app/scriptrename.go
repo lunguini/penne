@@ -242,9 +242,9 @@ func (r *scriptRename) updates(sure bool) (unsure int, err error) {
 	}
 	files := map[string]bool{}
 	for _, at := range events {
-		places, ok := r.ask.usagesOf(at)
-		if !ok {
-			return 0, errModelEvent
+		places, err := r.ask.usagesOf(at)
+		if err != nil {
+			return 0, err
 		}
 		for _, p := range places.Unsure {
 			files[p.File] = true
@@ -363,8 +363,8 @@ var errModelEvent = errors.New("v-model listens to it by its name")
 // event of that name on a component that is not known. ok is false where the
 // caret is at no event.
 func (a *scriptAsk) eventEdit(name string) (edit lsp.WorkspaceEdit, unsure int, ok bool) {
-	places, ok := a.eventPlaces()
-	if !ok {
+	places, err := a.eventPlaces()
+	if err != nil {
 		return lsp.WorkspaceEdit{}, 0, false
 	}
 	type word struct {

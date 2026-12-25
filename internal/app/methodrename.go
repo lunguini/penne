@@ -47,6 +47,7 @@ type methodAsk struct {
 type goFile struct {
 	lines   []string
 	methods map[buffer.Pos]symbols.GoMethod // where each is declared
+	err     error                           // the disk's could not be read
 }
 
 // methodAsk is the rename query asks for; nil when f is not Go.
@@ -266,6 +267,9 @@ func (a *methodAsk) references(ctx context.Context, m method) ([]placedEdit, err
 	var out []placedEdit
 	for _, l := range found {
 		file := filepath.Clean(uri.URI(l.URI).FsPath())
+		if f := a.file(file); f.err != nil {
+			return nil, errNotRenamed{m.of, "cannot be renamed: could not read " + filepath.Base(file)}
+		}
 		if a.text(file, l.Range) != a.name {
 			return nil, errNotRenamed{m.of, "cannot be renamed: " + filepath.Base(file) + " has it by another name"}
 		}
@@ -419,8 +423,9 @@ func (a *methodAsk) file(name string) *goFile {
 	var text string
 	if open, ok := a.open[name]; ok {
 		text = open.String()
-	} else if b, err := os.ReadFile(name); err == nil {
-		text = string(b)
+	} else {
+		b, err := os.ReadFile(name)
+		f.err, text = err, string(b)
 	}
 	f.lines, f.methods = strings.Split(text, "\n"), symbols.GoMethods(text)
 	return f

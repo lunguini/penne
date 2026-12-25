@@ -39,8 +39,10 @@ func TestUseAt(t *testing.T) {
 		{"<script setup>\nasync function a() {\n  await |go(...b)\n}\n</script>\n", Use{Name: "go", Called: true, Awaits: true, Args: []Param{{"...rest", "unknown[]"}}}, true},
 	} {
 		source, at := atMark(t, c.source)
-		if got, ok := UseAt("vue", source, at); ok != c.ok || !reflect.DeepEqual(got, c.want) && (len(got.Args)+len(c.want.Args) > 0 || got.Name != c.want.Name) {
-			t.Errorf("%s\n got %+v %v, want %+v %v", c.source, got, ok, c.want, c.ok)
+		for _, l := range []Lines{{}, ReadLines("vue", source)} { // none: read here; else the caller's
+			if got, ok := UseAt("vue", source, at, l); ok != c.ok || !reflect.DeepEqual(got, c.want) && (len(got.Args)+len(c.want.Args) > 0 || got.Name != c.want.Name) {
+				t.Errorf("%s\n got %+v %v, want %+v %v", c.source, got, ok, c.want, c.ok)
+			}
 		}
 	}
 }
@@ -65,7 +67,7 @@ func TestEventsSayWhatAListenerTakes(t *testing.T) {
 func TestSetupIn(t *testing.T) {
 	t.Parallel()
 	source := "<script lang=\"ts\">\nexport const a = 1\n</script>\n<script setup lang=\"ts\">\n  import { computed } from \"vue\";\n  import Row from './Row.vue';\n\n  const n = ref(1);\n  function go() {}\n  // done\n</script>\n"
-	s, ok := SetupIn("vue", source)
+	s, ok := SetupIn("vue", source, ReadLines("vue", source))
 	at := func(mark string) buffer.Pos {
 		_, p := atMark(t, strings.Replace(source, mark, mark+"|", 1))
 		return p
@@ -76,7 +78,7 @@ func TestSetupIn(t *testing.T) {
 		t.Errorf("got  %+v\nwant %+v", s, want)
 	}
 	for _, none := range []string{"<script>\nexport default {}\n</script>\n", "<template><p /></template>\n"} {
-		if _, ok := SetupIn("vue", none); ok {
+		if _, ok := SetupIn("vue", none, Lines{}); ok {
 			t.Errorf("%q has a setup", none)
 		}
 	}
