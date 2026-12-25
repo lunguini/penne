@@ -20,6 +20,8 @@ type HierarchyItem struct {
 
 	call *protocol.CallHierarchyItem // as the server sent it, for a call item
 	typ  *protocol.TypeHierarchyItem // for a type item
+
+	origin *Service // whose item it is
 }
 
 // HierarchyCall is a caller of an item (incoming) or a callee (outgoing):
@@ -32,6 +34,12 @@ type HierarchyCall struct {
 // PrepareCallHierarchy asks for the call-hierarchy items at q.At (usually
 // one: the function there) after q.Version of q.URI has synced.
 func (s *Service) PrepareCallHierarchy(ctx context.Context, q PositionQuery) ([]HierarchyItem, error) {
+	return joined(ctx, s, func(i HierarchyItem) Location { return Location{i.URI, i.Selection} }, func(ctx context.Context, s *Service) ([]HierarchyItem, error) {
+		return s.prepareCallHierarchyOne(ctx, q)
+	})
+}
+
+func (s *Service) prepareCallHierarchyOne(ctx context.Context, q PositionQuery) ([]HierarchyItem, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return nil, err
@@ -49,7 +57,7 @@ func (s *Service) PrepareCallHierarchy(ctx context.Context, q PositionQuery) ([]
 	}
 	out := make([]HierarchyItem, 0, len(items))
 	for i := range items {
-		out = append(out, callItem(&items[i]))
+		out = append(out, s.owned(callItem(&items[i])))
 	}
 	return out, nil
 }
@@ -69,7 +77,7 @@ func (s *Service) IncomingCalls(ctx context.Context, item HierarchyItem) ([]Hier
 	}
 	out := make([]HierarchyCall, 0, len(calls))
 	for i := range calls {
-		out = append(out, HierarchyCall{Item: callItem(&calls[i].From), Ranges: ranges(calls[i].FromRanges)})
+		out = append(out, HierarchyCall{Item: s.from(item.origin).owned(callItem(&calls[i].From)), Ranges: ranges(calls[i].FromRanges)})
 	}
 	return out, nil
 }
@@ -88,7 +96,7 @@ func (s *Service) OutgoingCalls(ctx context.Context, item HierarchyItem) ([]Hier
 	}
 	out := make([]HierarchyCall, 0, len(calls))
 	for i := range calls {
-		out = append(out, HierarchyCall{Item: callItem(&calls[i].To), Ranges: ranges(calls[i].FromRanges)})
+		out = append(out, HierarchyCall{Item: s.from(item.origin).owned(callItem(&calls[i].To)), Ranges: ranges(calls[i].FromRanges)})
 	}
 	return out, nil
 }
@@ -96,6 +104,12 @@ func (s *Service) OutgoingCalls(ctx context.Context, item HierarchyItem) ([]Hier
 // PrepareTypeHierarchy asks for the type-hierarchy items at q.At after
 // q.Version of q.URI has synced.
 func (s *Service) PrepareTypeHierarchy(ctx context.Context, q PositionQuery) ([]HierarchyItem, error) {
+	return joined(ctx, s, func(i HierarchyItem) Location { return Location{i.URI, i.Selection} }, func(ctx context.Context, s *Service) ([]HierarchyItem, error) {
+		return s.prepareTypeHierarchyOne(ctx, q)
+	})
+}
+
+func (s *Service) prepareTypeHierarchyOne(ctx context.Context, q PositionQuery) ([]HierarchyItem, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return nil, err
@@ -111,7 +125,7 @@ func (s *Service) PrepareTypeHierarchy(ctx context.Context, q PositionQuery) ([]
 	if err != nil {
 		return nil, err
 	}
-	return typeItems(items), nil
+	return typeItems(items, s), nil
 }
 
 // Supertypes asks for the types item extends or implements.
@@ -128,7 +142,7 @@ func (s *Service) typeRelatives(ctx context.Context, item HierarchyItem, method 
 	if item.typ == nil {
 		return nil, ErrTypeHierarchyUnsupported
 	}
-	c, err := s.whenRunning(ctx)
+	c, err := s.from(item.origin).whenRunning(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +156,7 @@ func (s *Service) typeRelatives(ctx context.Context, item HierarchyItem, method 
 	if err != nil {
 		return nil, err
 	}
-	return typeItems(items), nil
+	return typeItems(items, s.from(item.origin)), nil
 }
 
 // callClient is the running client for a call item's children.
@@ -150,7 +164,7 @@ func (s *Service) callClient(ctx context.Context, item HierarchyItem) (*client, 
 	if item.call == nil {
 		return nil, ErrCallHierarchyUnsupported
 	}
-	c, err := s.whenRunning(ctx)
+	c, err := s.from(item.origin).whenRunning(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +174,12 @@ func (s *Service) callClient(ctx context.Context, item HierarchyItem) (*client, 
 	return c, nil
 }
 
+// owned is item as s's own: its children are asked of s.
+func (s *Service) owned(item HierarchyItem) HierarchyItem {
+	item.origin = s
+	return item
+}
+
 func callItem(it *protocol.CallHierarchyItem) HierarchyItem {
 	return HierarchyItem{
 		Name: it.Name, Kind: it.Kind, Detail: optional(it.Detail), URI: string(it.URI),
@@ -167,13 +187,13 @@ func callItem(it *protocol.CallHierarchyItem) HierarchyItem {
 	}
 }
 
-func typeItems(items []protocol.TypeHierarchyItem) []HierarchyItem {
+func typeItems(items []protocol.TypeHierarchyItem, s *Service) []HierarchyItem {
 	out := make([]HierarchyItem, 0, len(items))
 	for i := range items {
 		it := &items[i]
 		out = append(out, HierarchyItem{
 			Name: it.Name, Kind: it.Kind, Detail: optional(it.Detail), URI: string(it.URI),
-			Range: rangeFrom(it.Range), Selection: rangeFrom(it.SelectionRange), typ: it,
+			Range: rangeFrom(it.Range), Selection: rangeFrom(it.SelectionRange), typ: it, origin: s,
 		})
 	}
 	return out

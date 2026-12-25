@@ -40,6 +40,10 @@ type RangeQuery struct {
 // InlayHints asks for the hints in q.Range after q.Version of q.URI has
 // synced.
 func (s *Service) InlayHints(ctx context.Context, q RangeQuery) ([]InlayHint, error) {
+	return joined(ctx, s, func(h InlayHint) InlayHint { return h }, func(ctx context.Context, s *Service) ([]InlayHint, error) { return s.inlayHintsOne(ctx, q) })
+}
+
+func (s *Service) inlayHintsOne(ctx context.Context, q RangeQuery) ([]InlayHint, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return nil, err

@@ -22,6 +22,21 @@ type RenameQuery struct {
 // what refers to it in any file, to q.NewName, after q.Version of q.URI
 // has synced.
 func (s *Service) Rename(ctx context.Context, q RenameQuery) (WorkspaceEdit, error) {
+	answers, refused, err := together(ctx, s, func(ctx context.Context, s *Service) (WorkspaceEdit, error) { return s.renameOne(ctx, q) })
+	if err != nil {
+		return WorkspaceEdit{}, err
+	}
+	if s.beside == nil {
+		return answers[0], nil
+	}
+	out := mergeEdits(answers)
+	if len(out.Files) == 0 && refused != nil {
+		return WorkspaceEdit{}, refused
+	}
+	return out, nil
+}
+
+func (s *Service) renameOne(ctx context.Context, q RenameQuery) (WorkspaceEdit, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return WorkspaceEdit{}, err

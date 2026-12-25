@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"go.lsp.dev/protocol"
 )
@@ -46,7 +47,8 @@ type CompletionItem struct {
 	Snippet       bool
 	Extra         []TextEdit
 
-	raw *protocol.CompletionItem // as sent, for completionItem/resolve
+	raw    *protocol.CompletionItem // as sent, for completionItem/resolve
+	origin *Service                 // whose item it is, when two answered (beside.go)
 }
 
 // CompletionList is a server's answer; Incomplete: typing on may give
@@ -59,6 +61,22 @@ type CompletionList struct {
 // CompletionTriggers is whether the running server offers completion, and
 // the characters it says start one. False while no server is ready.
 func (s *Service) CompletionTriggers() ([]string, bool) {
+	var out []string
+	offered := false
+	for _, one := range s.each() {
+		triggers, ok := one.triggers()
+		offered = offered || ok
+		for _, t := range triggers {
+			if !slices.Contains(out, t) {
+				out = append(out, t)
+			}
+		}
+	}
+	return out, offered
+}
+
+// triggers is CompletionTriggers of s's server alone.
+func (s *Service) triggers() ([]string, bool) {
 	s.mu.Lock()
 	c := s.client
 	s.mu.Unlock()
@@ -72,6 +90,30 @@ func (s *Service) CompletionTriggers() ([]string, bool) {
 // q.Version of the document. It waits for the sync, and for a server that
 // is starting, until ctx is done; cancelling ctx cancels the request.
 func (s *Service) Completion(ctx context.Context, q CompletionQuery) (CompletionList, error) {
+	if s.beside == nil {
+		return s.completionOne(ctx, q)
+	}
+	answers, refused, err := together(ctx, s, func(ctx context.Context, s *Service) (CompletionList, error) {
+		if triggers, _ := s.triggers(); q.Trigger != "" && !slices.Contains(triggers, q.Trigger) {
+			return CompletionList{}, nil // it starts one on other characters
+		}
+		list, err := s.completionOne(ctx, q)
+		for i := range list.Items {
+			list.Items[i].origin = s
+		}
+		return list, err
+	})
+	if err != nil {
+		return CompletionList{}, err
+	}
+	out := mergeCompletions(answers)
+	if len(out.Items) == 0 && refused != nil {
+		return CompletionList{}, refused
+	}
+	return out, nil
+}
+
+func (s *Service) completionOne(ctx context.Context, q CompletionQuery) (CompletionList, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
 		return CompletionList{}, err
@@ -214,6 +256,7 @@ func completionCapabilities() *protocol.CompletionClientCapabilities {
 			SnippetSupport:       boolPointer(true),
 			DocumentationFormat:  []protocol.MarkupKind{protocol.MarkupKindPlainText, protocol.MarkupKindMarkdown},
 			InsertReplaceSupport: boolPointer(false),
+			ResolveSupport:       protocol.ClientCompletionItemResolveOptions{Properties: []string{"documentation", "detail", "additionalTextEdits"}},
 		},
 		ContextSupport: boolPointer(true),
 		CompletionList: &protocol.CompletionListCapabilities{ItemDefaults: []string{"editRange", "insertTextFormat"}},
