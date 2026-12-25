@@ -59,7 +59,7 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 	w := restore.Workspace{
 		Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
 		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
-		HideTree: !s.toolOn(toolFiles), HideSessions: !s.toolOn(toolAgents), OutlineOpen: s.toolOn(toolOutline), ProblemsOpen: s.toolOn(toolProblems), TermOpen: s.terms.open, Term: s.terms.cur,
+		HideTree: !s.toolOn(toolFiles), HideSessions: !s.toolOn(toolAgents) && !s.agents.awaited, ShowSessions: s.toolOn(toolAgents), OutlineOpen: s.toolOn(toolOutline), ProblemsOpen: s.toolOn(toolProblems), TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Launched: slices.Clone(s.launched), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 		Bookmarks: slices.Clone(s.bookmarks),
 		Languages: cloneStringMap(s.restore.languages), Accepted: cloneHistory(s.accepted),

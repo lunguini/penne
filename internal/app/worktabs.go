@@ -749,14 +749,13 @@ func (s *State) newWorkTabButton(g bool) layout.Node {
 	if !g {
 		return kit.Action{ID: idWorkTabNew, Icon: layout.IconPlus, Glyph: "+", Tooltip: s.tip("New Tab", mNewTab)}.Layout()
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: idWorkTabNew, W: titleControl(), H: titleControl(), Tooltip: s.tip("New Tab", mNewTab), Box: layout.Box{Round: true, Interactive: true},
-		Access: layout.Access{Label: "New Tab"}}, Align: layout.AlignCenter,
-		Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: layout.IconPlus, Style: subtle}}}
+	return titleIcon(idWorkTabNew, layout.IconPlus, "New Tab", s.tip("New Tab", mNewTab), false, false)
 }
 
 // tabbedHeader is the header of a window with several workspaces: the tabs
 // from the left, then the search field, in the middle while the tabs leave
-// it there, else at the end, else as its icon. row is a line of the header.
+// it there, else at the end, else as its icon; Back and Forward are always
+// before it. row is a line of the header.
 func (s *State) tabbedHeader(n *nativeWindow, g bool, place []layout.Node, info layout.Node, row func(...layout.Node) layout.Node) layout.Node {
 	strip, plus, field := s.shell.workTabStrip(n, g, false, place), s.newWorkTabButton(g), s.goToFileButton(g)
 	if !g {
@@ -767,12 +766,13 @@ func (s *State) tabbedHeader(n *nativeWindow, g bool, place []layout.Node, info 
 	}
 	room := layout.NewSpacer() // left bare, to drag the window by
 	room.W = layout.Points(workTabRoom)
+	history := s.historyButtons()
 	icon := titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false)
-	scrolled := row(s.shell.workTabStrip(n, g, true, place), plus, room, icon)
-	small := layout.Fit{Preferred: row(strip, plus, info, icon), Measure: row(strip, plus, room, icon), Fallback: scrolled}
-	right := layout.Fit{Preferred: row(strip, plus, info, field), Measure: row(strip, plus, room, field), Fallback: small}
-	return layout.Fit{Preferred: row(grow(strip, plus, info), field, grow(layout.NewSpacer())),
-		Measure: row(strip, plus, field, strip, plus), Fallback: right}
+	scrolled := row(s.shell.workTabStrip(n, g, true, place), plus, room, history, icon)
+	small := layout.Fit{Preferred: row(strip, plus, info, history, icon), Measure: row(strip, plus, room, history, icon), Fallback: scrolled}
+	right := layout.Fit{Preferred: row(strip, plus, info, history, field), Measure: row(strip, plus, room, history, field), Fallback: small}
+	return layout.Fit{Preferred: row(grow(strip, plus, info, history), field, grow(layout.NewSpacer())),
+		Measure: row(strip, plus, history, field, strip, plus, history), Fallback: right}
 }
 
 // workTabGhost is the dragged tab under the pointer.

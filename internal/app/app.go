@@ -277,6 +277,7 @@ type State struct {
 	sizes          sizes
 	sizeDrag       sizeDrag
 	restore        restoring              // the workspace's state, kept and put back
+	historyHold    historyHold            // Back or Forward held down (navigation.go)
 	switcher       switcher               // the workspace switcher (workspaceswitch.go)
 	space          space                  // the workspace open: its ID, name, file and settings layers
 	panics         panicState             // the caught-error alert
@@ -288,7 +289,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, toolsOn: toolsShown{toolFiles: true, toolAgents: true}}
+	s := &State{agents: agentState{awaited: true}, root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, toolsOn: toolsShown{toolFiles: true}}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()

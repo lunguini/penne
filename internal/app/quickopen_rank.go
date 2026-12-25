@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -193,6 +194,7 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 		sort.SliceStable(groups, func(i, j int) bool {
 			return quickGroupScore(groups[i]) > quickGroupScore(groups[j])
 		})
+		filesFirst(groups, query)
 	}
 	for _, group := range groups {
 		result.entries = append(result.entries, group...)
@@ -272,6 +274,27 @@ func quickLineRank(current string, lines int, query string) quickRank {
 }
 
 func firstOf(entries []quickEntry, n int) []quickEntry { return entries[:min(len(entries), n)] }
+
+// filesFirst puts the files before the symbols, whichever scored more, when
+// a file's name matches: ⌘P goes to a file. A symbol of just that name
+// stays first, unless a file has it too.
+func filesFirst(groups [][]quickEntry, query string) {
+	files := slices.IndexFunc(groups, func(g []quickEntry) bool { return len(g) > 0 && g[0].kind == quickEntryFile })
+	symbols := slices.IndexFunc(groups, func(g []quickEntry) bool { return len(g) > 0 && g[0].kind == quickEntrySymbol })
+	if files < 0 || symbols < 0 || symbols > files {
+		return
+	}
+	file, symbol := groups[files][0], groups[symbols][0]
+	name := baseName(file.label)
+	inName := slices.ContainsFunc(file.pos, func(i int) bool { return i >= len([]rune(file.label))-len([]rune(name)) })
+	stem, _, _ := strings.Cut(name, ".")
+	if !inName || strings.EqualFold(strings.TrimSpace(symbol.label), query) && !strings.EqualFold(stem, query) {
+		return
+	}
+	group := groups[files]
+	copy(groups[symbols+1:files+1], groups[symbols:files])
+	groups[symbols] = group
+}
 
 func quickGroupScore(entries []quickEntry) int {
 	if len(entries) == 0 {

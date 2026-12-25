@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -108,4 +110,60 @@ func connectLabel(s *State) string {
 		}
 	}
 	return ""
+}
+
+// The Agents pane is closed until the workspace has a session, which opens it
+// once: closed by hand after that it stays closed, in the next launch too.
+func TestAgentsPaneWaitsForASession(t *testing.T) {
+	t.Parallel()
+	dir, root := withState(t), copyFixture(t)
+	start := func(sessions *[]agent.Listed) *flatest.Driver[State] {
+		s := testState(t, root, stateAt(dir), func(d *deps) {
+			d.listAgents = func(context.Context, string) ([]agent.Listed, error) { return *sessions, nil }
+		})
+		s.setTool(toolAgents, false)
+		s.agents.awaited = true // a first launch's
+		d := flatest.Start(App(s), 160)
+		t.Cleanup(d.Close)
+		d.Settle()
+		return d
+	}
+	shows := func(d *flatest.Driver[State]) bool { return strings.Contains(frameText(d.Frame()), "AGENTS") }
+	// ast-grep-ignore: tests-use-test-state
+	if s := New(root); s.toolOn(toolAgents) || !s.agents.awaited { // never run
+		t.Error("a new workspace starts with the pane open")
+	}
+	var sessions []agent.Listed
+	d := start(&sessions)
+	if d.Advance(agentPollEvery); shows(d) {
+		t.Fatal("an empty pane shows")
+	}
+	d.Send(flatte.QuitRequest{})
+	if d = start(&sessions); shows(d) {
+		t.Fatal("the next launch opened it")
+	}
+	sessions = []agent.Listed{{SessionID: "elsewhere", Cwd: "/elsewhere"}}
+	if d.Advance(agentPollEvery); shows(d) {
+		t.Fatal("another folder's session opened it")
+	}
+	sessions = append(sessions, agent.Listed{SessionID: "one", Cwd: root, StartedAt: time.Now().UnixMilli()})
+	d.Advance(agentPollEvery)
+	d.Settle()
+	if !shows(d) || d.State().focused() == PaneSessions {
+		t.Fatalf("a session did not open it, or took the keyboard:\n%s", frameText(d.Frame()))
+	}
+	d.Send(flatte.MenuEvent{ID: mToggleAgents}) // focus
+	d.Send(flatte.MenuEvent{ID: mToggleAgents}) // and away
+	if d.Advance(agentPollEvery); shows(d) {
+		t.Fatal("closed by hand, it came back")
+	}
+	d.Send(flatte.QuitRequest{})
+	if d = start(&sessions); shows(d) {
+		t.Fatal("closed by hand, the next launch opened it")
+	}
+	d.Advance(agentPollEvery)
+	d.Settle()
+	if shows(d) {
+		t.Fatal("closed by hand, the next launch's session opened it")
+	}
 }

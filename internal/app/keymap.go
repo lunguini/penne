@@ -82,12 +82,8 @@ func (s *State) shortcutRow(id string) settingDef {
 	return d
 }
 
-// menuOf is the menu a command id's prefix names (file., edit., view…);
-// one outside the bar is Other's.
-func menuOf(id string) string {
-	prefix, _, _ := strings.Cut(id, ".")
-	return menuTitle(prefix)
-}
+// menuOf is the title of the menu command id is in; "Other" for the rest.
+func menuOf(id string) string { return menuTitle(menuPrefix(id)) }
 
 // syncKeymapChoice keeps the dropdown on the settings' preset.
 func (s *State) syncKeymapChoice() {
@@ -137,7 +133,15 @@ func (s *State) shortcutTree() layout.Node {
 		if st.recording == keyShortcutPrefix+id {
 			r.Trailing = append([]layout.Node{s.recordingNode()}, r.Trailing...)
 		} else {
-			r.Trailing = append([]layout.Node{s.shortcutKeys(id)}, r.Trailing...)
+			reset := r.Trailing
+			r.Trailing = append([]layout.Node{s.shortcutKeys(id)}, reset...)
+			if chords := s.shortcutChordList(id); len(chords) > 1 { // the first alone where the name needs the room
+				short := r
+				short.Trailing = append([]layout.Node{kit.Keys{Chords: chords[:1]}.Layout()}, reset...)
+				name := layout.Label{NodeBase: layout.NodeBase{PadLeft: 6}, Text: row.Label, Style: body}
+				nodes = append(nodes, layout.Fit{Preferred: r.Layout(), Measure: layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: append([]layout.Node{name}, r.Trailing...)}, Fallback: short.Layout()})
+				continue
+			}
 		}
 		nodes = append(nodes, r.Layout())
 	}

@@ -193,7 +193,9 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.toolRails = s.railsIn(w.Rails, w.Sides)
 	s.logIn(w.Log)
 	s.setTool(toolFiles, !w.HideTree)
-	s.setTool(toolAgents, !w.HideSessions)
+	// Saves from before ShowSessions had it open unless it was closed.
+	s.setTool(toolAgents, !w.HideSessions && (w.ShowSessions || len(w.Sessions) > 0))
+	s.agents.awaited = !w.HideSessions && !s.toolOn(toolAgents)
 	s.setTool(toolOutline, w.OutlineOpen)
 	s.setTool(toolProblems, w.ProblemsOpen)
 	s.recent = append([]string(nil), w.Recent...)

@@ -168,7 +168,7 @@ func TestPresetsHaveNoClashes(t *testing.T) {
 			for _, fallback := range s.settings.terminalKeys[a.id] {
 				b := keyBinding{first: fallback}
 				for _, other := range commands {
-					if other.id == a.id {
+					if other.id == a.id || !a.sharesScope(other) {
 						continue
 					}
 					for _, binding := range s.bindings(other.id) {

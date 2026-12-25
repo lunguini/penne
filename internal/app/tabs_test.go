@@ -8,6 +8,8 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/config"
 )
 
 const treeCols = 22 // the tree pane's columns at the test width
@@ -289,8 +291,12 @@ func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
 	s.setCurrentFile(fileAt(dir + "/a.go"))
 	s.setActiveTabs([]paneTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}})
 	if c := layout.Compose(s.tabStrip(true), 80, 1); strings.Contains(c.Frame, "some") {
-		t.Errorf("a window's strip has the folder (the status bar has it): %q", c.Frame)
+		t.Errorf("a window's strip has the folder (the breadcrumbs have it): %q", c.Frame)
 	}
+	if s.statusPath() != nil {
+		t.Error("the status bar repeats the breadcrumbs")
+	}
+	s.settings.cfg.Editor.Breadcrumbs = config.BreadcrumbsOff
 	if path, ok := s.statusPath().(layout.Label); !ok || path.Text != "some/long/folder/a.go" || path.KeepEnd != len("a.go") {
 		t.Errorf("status bar path: %+v", s.statusPath())
 	}

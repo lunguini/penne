@@ -298,7 +298,7 @@ func TestShortcutTreeKeys(t *testing.T) {
 	s := d.State()
 	tree := &s.settings.shortcuts
 	d.Send(key(flatte.KeyDown))
-	if tree.CursorID() != keyShortcutPrefix+mGoToFile || !strings.Contains(frameText(d.Frame()), ">") {
+	if tree.CursorID() != keyShortcutPrefix+mNewTab || !strings.Contains(frameText(d.Frame()), ">") {
 		t.Fatalf("↓: cursor %q", tree.CursorID())
 	}
 	d.Send(key(flatte.KeyLeft)) // a leaf: out to its menu, and folding it
@@ -322,9 +322,9 @@ func TestShortcutTreeKeys(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyRight))
 	d.Send(key(flatte.KeyDown))
-	row := tree.CursorID() // a command's row (Go to Symbol follows Go to File)
+	row := tree.CursorID() // a command's row (New File follows New Tab)
 	d.Send(key(flatte.KeyEnter))
-	if row != keyShortcutPrefix+mGoToSymbol || s.settings.recording != row {
+	if row != keyShortcutPrefix+mNewFile || s.settings.recording != row {
 		t.Fatalf("Enter on %q: recording %q", row, s.settings.recording)
 	}
 	d.Send(key(flatte.KeyEscape))

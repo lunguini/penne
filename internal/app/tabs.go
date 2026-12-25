@@ -509,23 +509,11 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	if v.liveable() {
 		strip.End = append(strip.End, v.markdownToggle())
 	}
-	history := len(strip.End)
 	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {
 		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: s.splitTip()}.Layout())
 	}
-	if !g || v.index != s.workspaceTree().leaves()[0] {
-		return strip.Layout()
-	}
-	// Back and Forward are for the whole window: beside the first pane's
-	// tabs, while those have room.
-	with := strip
-	with.End = slices.Insert(slices.Clone(strip.End), history, s.historyButtons()...)
-	return layout.Fit{Preferred: with.Layout(), Fallback: strip.Layout(), MinWidth: layout.Points(historyRoom)}
+	return strip.Layout()
 }
-
-// historyRoom is the least width, in points, of a tab strip that has Back
-// and Forward beside its tabs.
-const historyRoom = 320
 
 // stripFolder is a file's folder, at the end of the room its tab strip's
 // tabs leave: left out when that is too little to read, so it never takes

@@ -185,7 +185,7 @@ func (s *State) lightHeader(g, full bool, frameW int) layout.Node {
 	}
 	kids = append(kids, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: title})
 	if g {
-		kids = append(kids, titleButton(idLightPromote, layout.IconFolder, commandOf(mOpenAsProject).label, "Open a folder as a project, with these files", false))
+		kids = append(kids, s.historyButtons(), titleButton(idLightPromote, layout.IconFolder, commandOf(mOpenAsProject).label, "Open a folder as a project, with these files", false))
 	} else {
 		kids = append(kids, layout.Button{NodeBase: layout.NodeBase{ID: idLightPromote}, Label: commandOf(mOpenAsProject).label, Plain: true, Style: subtle})
 	}

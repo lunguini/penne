@@ -245,7 +245,12 @@ func (s *State) header(g, full bool) layout.Node {
 		return s.tabbedHeader(s.shell.nativeOf(s.shell.windowOf(s)), g, left, news, row)
 	}
 	names := func(kids []layout.Node) layout.Node {
-		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: append(slices.Clip(kids), news)}
+		names := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: append(slices.Clip(kids), news)}
+		if !g {
+			return names
+		}
+		// Just before the search field, at every width: the names give way.
+		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{names, s.historyButtons()}}
 	}
 	whole := func(kids []layout.Node) layout.Node {
 		return row(names(kids), s.goToFileButton(g),
@@ -255,8 +260,12 @@ func (s *State) header(g, full bool) layout.Node {
 		)
 	}
 	// The search field is in the middle, so the names have half of what it
-	// leaves; where that is too little for them it is a button at the end.
+	// leaves; where that is too little for them it is at the end, and where
+	// they need its room too, a button there.
 	shown := func(kids []layout.Node) layout.Node {
+		if g {
+			kids = append(slices.Clip(kids), s.historyButtons())
+		}
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: kids}
 	}
 	if !g {
@@ -271,15 +280,20 @@ func (s *State) header(g, full bool) layout.Node {
 		return whole(left)
 	}
 	icon := titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false)
-	fit := func(kids []layout.Node, or layout.Node) layout.Node {
+	centred := func(kids []layout.Node, or layout.Node) layout.Node {
 		return layout.Fit{Preferred: whole(kids), Measure: row(shown(kids), shown(kids), s.goToFileButton(g)), Fallback: or}
 	}
+	atEnd := func(kids []layout.Node, search, or layout.Node) layout.Node {
+		return layout.Fit{Preferred: row(names(kids), search), Measure: row(shown(kids), search), Fallback: or}
+	}
+	least := row(names(left), icon)
 	if s.shell == nil {
-		return fit(left, row(names(left), icon))
+		return centred(left, atEnd(left, s.goToFileButton(g), least))
 	}
 	// New Tab shows where it moves nothing.
 	plus := append(slices.Clip(left), s.newWorkTabButton(g))
-	return fit(plus, fit(left, layout.Fit{Preferred: row(names(plus), icon), Measure: row(shown(plus), icon), Fallback: row(names(left), icon)}))
+	field := atEnd(plus, s.goToFileButton(g), atEnd(left, s.goToFileButton(g), atEnd(plus, icon, least)))
+	return centred(plus, centred(left, field))
 }
 
 // status is the bottom bar. In a window the caret's place sits under the
@@ -385,7 +399,10 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	if !s.leftShown(frameW) {
 		row = append(row, layout.Label{Runs: caret})
 	}
-	path, branch := s.statusPath(), s.statusBranch()
+	path, dismiss := s.statusPath(), s.statusGitDismiss()
+	if dismiss != nil {
+		actions = append(slices.Clip(actions), dismiss)
+	}
 	var file layout.Node
 	if f := s.currentFile(); f.ready() {
 		eol := "LF"
@@ -406,7 +423,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	}
 	// bar is the bar with the parts that are not nil; least, what those need
 	// (the news no more than its start).
-	bar := func(least bool, path, branch, file layout.Node) layout.Node {
+	bar := func(least bool, path, file layout.Node) layout.Node {
 		rest, row := rest, slices.Clone(row)
 		if path != nil {
 			row = append(row, path)
@@ -422,7 +439,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 			rest.W = layout.Auto()
 		}
 		out := append(slices.Clone(kids), layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: append(row, actions...)})
-		for _, part := range []layout.Node{branch, file, layout.Col{NodeBase: layout.NodeBase{W: edge}}} {
+		for _, part := range []layout.Node{file, layout.Col{NodeBase: layout.NodeBase{W: edge}}} {
 			if part != nil {
 				out = append(out, part)
 			}
@@ -431,10 +448,10 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 		return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize()}, Align: layout.AlignCenter, Children: out}
 	}
 	// In a narrow window what the window shows elsewhere goes first: the
-	// file's folder and name, the branch, then its language.
-	node := bar(false, nil, nil, nil)
-	for _, parts := range [][3]layout.Node{{nil, nil, file}, {nil, branch, file}, {path, branch, file}} {
-		node = layout.Fit{Preferred: bar(false, parts[0], parts[1], parts[2]), Measure: bar(true, parts[0], parts[1], parts[2]), Fallback: node}
+	// file's folder and name, then its language.
+	node := bar(false, nil, nil)
+	for _, path := range []layout.Node{nil, path} {
+		node = layout.Fit{Preferred: bar(false, path, file), Measure: bar(true, path, file), Fallback: node}
 	}
 	return node
 }
@@ -450,13 +467,14 @@ func plainRuns(runs []layout.Run) string {
 
 // statusPath is the shown file's place, under the editor in the status
 // bar: its folder (from the project it is in) and name, the name kept when
-// the folder must shorten; nil without a file.
+// the folder must shorten; nil without a file, or with the breadcrumbs,
+// which say it.
 func (s *State) statusPath() layout.Node {
 	path := s.currentFile().path
-	if path == "" || isPage(path) || path == settingsTab {
+	if path == "" || isPage(path) {
 		return nil
 	}
-	if _, diff := diffOf(path); diff {
+	if above, below := s.crumbsAt(); above || below {
 		return nil
 	}
 	name := baseName(path)

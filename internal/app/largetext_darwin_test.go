@@ -191,7 +191,7 @@ func cutText(sc layout.Scene, m layout.Metrics, w, h float64, covered bool) (out
 	view := layout.PointRect{W: w, H: h}
 	for id, r := range sc.Rects {
 		_, base, _ := paneOf(id)
-		if strings.HasSuffix(base, ".view") && base != idTabs+".view" && r.H < 1.5*m.Sizes.Row {
+		if strings.HasSuffix(base, ".view") && base != idTabs+".view" && base != idWorkTabsView && r.H < 1.5*m.Sizes.Row {
 			say("the list %s has %.0fpt", id, r.H)
 		}
 	}

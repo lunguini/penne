@@ -51,10 +51,39 @@ var menuCatalog = [...]commandMenu{
 	{menuHelpPrefix, "Help", layout.IconInfo},
 }
 
-// menuIcon is the icon of the menu a command ID's prefix names; a
-// chevron for commands outside the catalog.
-func menuIcon(id string) layout.IconName {
+// movedCommands are the commands in another menu than their ID's prefix
+// names, by that menu's prefix: IDs are what saved keymaps bind, so they stay.
+var movedCommands = map[string][]string{
+	menuNavigatePrefix: {
+		mGoToFile, mGoToSymbol, mFileSymbols, mGoToLine, mRecentFiles, mRecentLocations, mGoBack, mGoForward, mLastEdit,
+		mGoToDefinition, mGoToImplementation, mFindUsages, mCallHierarchy, mTypeHierarchy, mNextProblem, mPrevProblem,
+		mBookmarkToggle, mBookmarkMnemonic, mShowBookmarks, mGoToBookmark0, mGoToBookmark1, mGoToBookmark2, mGoToBookmark3,
+		mGoToBookmark4, mGoToBookmark5, mGoToBookmark6, mGoToBookmark7, mGoToBookmark8, mGoToBookmark9,
+	},
+	menuRefactorPrefix: {mRename},
+	menuAgentsPrefix:   {mReviewSession},
+	menuGitPrefix:      {mBranches, mAnnotate},
+	menuViewPrefix: {
+		mSelectOpened, mExpandFolder, mCollapseAll, mFold, mUnfold, mFoldAll, mUnfoldAll, mFoldTree, mUnfoldTree,
+		mFoldLevel1, mFoldLevel2, mFoldLevel3, mFoldLevel4,
+	},
+}
+
+// menuPrefix is the menu command id is in.
+func menuPrefix(id string) string {
+	for prefix, ids := range movedCommands {
+		if slices.Contains(ids, id) {
+			return prefix
+		}
+	}
 	prefix, _, _ := strings.Cut(id, ".")
+	return prefix
+}
+
+// menuIcon is the icon of the menu command id is in; a chevron for
+// commands outside the catalog.
+func menuIcon(id string) layout.IconName {
+	prefix := menuPrefix(id)
 	for _, menu := range menuCatalog {
 		if menu.prefix == prefix {
 			return menu.icon
@@ -196,8 +225,8 @@ func Menus(s *State) []flatte.Menu {
 	// application menu (with About), a terminal in File.
 	settings := item(mSettings)
 	settings.Role = flatte.MenuRoleSettings
-	branches, reviewBranch, reviewPull := item(mBranches), item(mReviewBranch), item(mReviewPull)
-	branches.Disabled, reviewBranch.Disabled = s.branches.info.Top == "", s.branches.info.Top == ""
+	reviewBranch, reviewPull := item(mReviewBranch), item(mReviewPull)
+	reviewBranch.Disabled = s.branches.info.Top == ""
 	reviewPull.Disabled = len(s.branches.info.Remotes) == 0
 	saveWorkspaceAs, renameWorkspace := item(mSaveWorkspaceAs), item(mRenameWorkspace)
 	saveWorkspaceAs.Disabled, renameWorkspace.Disabled = s.noFolder, s.noFolder
@@ -207,7 +236,6 @@ func Menus(s *State) []flatte.Menu {
 	} else {
 		removeFolder.Disabled = true
 	}
-	annotate := s.annotateItem()
 	bookmarkToggle := edit(mBookmarkToggle)
 	if chord := s.chord(mBookmarkToggle); chord != "" {
 		bookmarkToggle.Label += "  " + chord
@@ -217,9 +245,6 @@ func Menus(s *State) []flatte.Menu {
 			item(mNewFile), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
 			sep, item(mNewWorkspace), item(mOpenWorkspace), item(mSwitchWorkspace), saveWorkspaceAs, renameWorkspace,
 			item(mAddFolder), removeFolder,
-			sep, item(mRecentFiles), item(mRecentLocations),
-			sep,
-			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
 			sep, save, saveAll,
 			sep, settings, item(mKeyboardShortcuts), item(mInstallExtension),
 			sep, closeTab,
@@ -227,7 +252,6 @@ func Menus(s *State) []flatte.Menu {
 		menuEditPrefix: {
 			edit(mUndo), edit(mRedo), sep,
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
-			sep, bookmarkToggle,
 			sep, edit(mLineComment), edit(mBlockComment), edit(mReformat), edit(mOptimizeImports), sep,
 			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mStartLine), edit(mStartLineBefore), edit(mMoveLineUp), edit(mMoveLineDown),
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
@@ -235,19 +259,19 @@ func Menus(s *State) []flatte.Menu {
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles), result(mNextResult), result(mPrevResult),
 			sep,
-			edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mGoBack), edit(mGoForward), item(mLastEdit),
-			sep,
 			edit(mNextMatch), edit(mSelectAllOccurrences), edit(mExtendSelection), edit(mShrinkSelection),
 			sep,
 			edit(mSuggest), edit(mQuickFix), edit(mParameterInfo), edit(mQuickDoc),
-			edit(mNextProblem), edit(mPrevProblem),
 		},
 		menuNavigatePrefix: {
-			edit(mCallHierarchy), edit(mTypeHierarchy), sep,
-			{Label: "Bookmarks", Items: s.bookmarkMenuItems()},
+			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
+			sep, item(mRecentFiles), item(mRecentLocations), edit(mGoBack), edit(mGoForward), item(mLastEdit),
+			sep, edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mCallHierarchy), edit(mTypeHierarchy),
+			sep, edit(mNextProblem), edit(mPrevProblem),
+			sep, {Label: "Bookmarks", Items: append([]flatte.MenuItem{bookmarkToggle}, s.bookmarkMenuItems()...)},
 		},
 		menuRefactorPrefix: s.refactorItems(),
-		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mSelectOpened), item(mExpandFolder), item(mCollapseAll), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mSelectOpened), item(mExpandFolder), item(mCollapseAll), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, softWrap, mdPreview, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, review, rename, item(mSendToAgent), sep}, agentItems...),

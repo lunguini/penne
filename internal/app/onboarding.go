@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,7 @@ const (
 	idOnboardSkip      = onboardPrefix + "skip"
 	idOnboardStart     = onboardPrefix + "start"
 	idOnboardAgents    = onboardPrefix + "agents"
+	idOnboardConnect   = onboardPrefix + "connect"
 	idOnboardView      = onboardPrefix + "view" // the page's scrolled window
 	idOnboardContent   = onboardPrefix + "content"
 	onboardRecent      = onboardPrefix + "recent:"
@@ -157,6 +159,8 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 	case m.Target == idOnboardWorkspace:
 		s.dismissWelcome(fx)
 		s.openWorkspaceDialog(fx)
+	case m.Target == idOnboardConnect:
+		s.menu(mConnectClaude, fx) // asks; the page stays
 	case m.Target == idOnboardAgents:
 		s.dismissWelcome(fx)
 		s.openSettings(fx)
@@ -190,7 +194,7 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 
 // The welcome's choices, by key: the settings page's own.
 var onboardChoices = []struct{ key, name, about string }{
-	{keyKeymap, "Keymap", "Shortcuts from the editor your hands know."},
+	{keyKeymap, "Which keys do you know?", ""},
 	{keyTheme, "Theme", "The colors of code and interface."},
 	{keyMode, "Appearance", "Light, dark, or as the system is."},
 }
@@ -205,8 +209,11 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 		seg.Open, seg.Highlighted = o.open == c.key, o.index
 		setup = append(setup, kit.Setting{Name: c.name, Description: c.about, Control: seg.Layout(), ControlW: 420}.Layout())
 	}
-	setup = append(setup, kit.Setting{Name: "Coding agents", Description: s.agentsFound(),
-		Control: layout.Button{NodeBase: layout.NodeBase{ID: idOnboardAgents}, Label: "Agent Settings…"}, ControlW: 420}.Layout())
+	agents := layout.Button{NodeBase: layout.NodeBase{ID: idOnboardAgents}, Label: "Agent Settings…"}
+	if a := &s.agents; slices.Contains(o.agents, agent.Claude) && a.url != "" && a.checked && (!a.installed || a.outdated) {
+		agents = layout.Button{NodeBase: layout.NodeBase{ID: idOnboardConnect}, Label: commandOf(mConnectClaude).label}
+	}
+	setup = append(setup, kit.Setting{Name: "Coding agents", Description: s.agentsFound(), Control: agents, ControlW: 420}.Layout())
 	page := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 2, Pad: 2}, Children: []layout.Node{
 		layout.Label{Text: "Welcome to Penne", Style: layout.TextStyle{Role: layout.TextPageTitle}},
 		layout.Label{Text: "Open a project, and choose how Penne looks and which shortcuts it speaks. Each choice shows at once; change any of it later in Settings.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true},

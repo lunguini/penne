@@ -81,6 +81,8 @@ type navigationPopup struct {
 	clipped    bool
 	name       string // usages: whose
 	declared   int    // usages: how many targets, the first, declare it
+	button     string // Back or Forward, which it hangs from ("": the anchor)
+	held       bool   // that button is still down: its release picks a row
 }
 
 type navigationResult struct {
@@ -523,25 +525,30 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	x, y, _, anchored := v.positionPoint(n.anchor, g)
 	anchor := ""
 	var nodes []layout.Node
-	if anchored {
+	if n.button != "" {
+		anchor = n.button
+	} else if anchored {
 		nodes = append(nodes, v.pointAnchor(idNavigationAnchor, x, y))
 		anchor = idNavigationAnchor
 	}
-	var rows []layout.Node
-	for _, row := range n.rows {
+	var rows []layout.Node // the ones in view, whole
+	top := min(n.top, max(len(n.rows)-navigationRows, 0))
+	for _, row := range n.rows[top:min(top+navigationRows, len(n.rows))] {
 		if row.target < 0 {
 			rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: row.group, Style: layout.TextStyle{Role: layout.TextSubtle, Bold: true}, Truncate: true})
 			continue
 		}
 		rows = append(rows, s.navigationRow(n.targets[row.target], navigationRowID(row.target), row.target == n.cursor).Layout())
 	}
-	visible := min(navigationRows, len(n.rows))
 	name, total := "Definitions", len(n.targets)
 	switch n.kind {
 	case navigationImplementations:
 		name = "Implementations"
 	case navigationLocations:
 		name = "Recent locations"
+		if n.button != "" {
+			name = map[bool]string{true: "Back", false: "Forward"}[n.button == idGoBack]
+		}
 	case navigationBookmarks:
 		name = "Bookmarks"
 	case navigationBookmarkKeys:
@@ -560,8 +567,7 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	} else {
 		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: count, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true})
 	}
-	children = append(children,
-		layout.Scroll{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1), H: layout.Fixed(visible)}, OffsetY: n.top, Child: layout.Col{Children: rows}})
+	children = append(children, layout.Col{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1)}, Children: rows})
 	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Header: header, Width: pickerWidth(frameW, g), Children: children}.Layout())
 }
 
@@ -578,7 +584,7 @@ func (s *State) navigationRow(target navigationTarget, id string, selected bool)
 			glyph = "●"
 		}
 		return kit.ListRow{ID: id, Glyph: glyph, Title: fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1), Meta: target.text,
-			Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}
+			Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path) + len(strconv.Itoa(target.line+1)) + 1}
 	}
 	if s.navigation.kind == navigationReferences {
 		runs := []layout.Run{{Text: strconv.Itoa(target.line+1) + "  ", Style: subtle}, {Text: target.text, Style: body}}
@@ -588,7 +594,7 @@ func (s *State) navigationRow(target navigationTarget, id string, selected bool)
 		return kit.ListRow{ID: id, Title: target.label, Meta: target.text, Selected: selected, Active: true, Plain: true}
 	}
 	return kit.ListRow{ID: id, Title: fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1), Meta: target.text,
-		Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}
+		Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path) + len(strconv.Itoa(target.line+1)) + 1}
 }
 
 func navigationRowID(index int) string { return idNavigationRow + strconv.Itoa(index) }
@@ -718,11 +724,16 @@ func (s *State) showRecentLocations() {
 		return
 	}
 	s.closeOverlay()
+	s.openNavigationPopup(navigationLocations, s.navigationAnchor(), s.placeTargets(places), len(places), false)
+}
+
+// placeTargets are places as rows of a list.
+func (s *State) placeTargets(places []place) []navigationTarget {
 	targets := make([]navigationTarget, len(places))
 	for i, p := range places {
 		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p), label: s.pagePlaceLabel(p)}
 	}
-	s.openNavigationPopup(navigationLocations, s.navigationAnchor(), targets, len(places), false)
+	return targets
 }
 
 // placeLine is the line a place is on, as its open file shows it ("" when
@@ -749,7 +760,16 @@ func (s *State) navigationAnchor() buffer.Pos {
 // goToLocation goes to row i of the recent locations (0 is where the
 // caret is): i steps back, or past the history's end, forward.
 func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
+	button := s.navigation.button
 	s.closeNavigation()
+	switch button { // its list starts one step away
+	case idGoBack:
+		s.navigateSteps(-i-1, fx)
+		return
+	case idGoForward:
+		s.navigateSteps(i+1, fx)
+		return
+	}
 	if s.arrive().path == "" {
 		i++ // what is shown is no place: the list starts at the last one left
 	}
@@ -982,14 +1002,90 @@ func (s *State) goToLastEdit(fx flatte.Effects[State]) {
 	s.openAt(p, fx)
 }
 
-// historyButtons are Go Back and Go Forward at the tab strip's end, off when
-// there is nowhere to go; each says where it leads.
-func (s *State) historyButtons() []layout.Node {
-	button := func(id, cmd string, icon layout.IconName, label string, to *place) layout.Node {
-		if to != nil {
-			label += " to " + s.placeTitle(*to)
+// historyHoldDelay is how long Back or Forward is held before it lists where
+// it can go.
+const historyHoldDelay = 400 * time.Millisecond
+
+// historyHold is Back or Forward held down: a click goes one step, on the
+// release, and a longer hold lists the places.
+type historyHold struct {
+	button string
+	wait   pause
+}
+
+// pressHistory is a press on Back or Forward.
+func (s *State) pressHistory(button string, fx flatte.Effects[State]) {
+	s.historyHold.button = button
+	s.historyHold.wait.start(fx, "navigation.hold", historyHoldDelay, "", func(s *State) {
+		if s.listPlaces(button) {
+			s.historyHold.button = ""
+			s.navigation.held = true
 		}
-		return kit.Action{ID: id, Icon: icon, Tooltip: s.tip(label, cmd), Disabled: !s.canEditMenu(cmd)}.Layout()
+	})
+}
+
+// releaseHistory ends a press on Back or Forward: a step where it was a
+// click, or the place under the pointer in the list a hold opened.
+func (s *State) releaseHistory(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	button := s.historyHold.button
+	s.historyHold.wait.stop()
+	s.historyHold.button = ""
+	if n := s.navigation; n != nil && n.held {
+		n.held = false
+		if i, ok := listRowOf(m.Target, idNavigationRow); ok && !m.Cancel {
+			s.openNavigationIndex(i, fx)
+		}
+		return
+	}
+	if button == "" || m.Cancel || m.Target != button {
+		return
+	}
+	s.menu(historyCommand(button), fx)
+}
+
+func historyCommand(button string) string {
+	if button == idGoForward {
+		return mGoForward
+	}
+	return mGoBack
+}
+
+// listPlaces lists the places Back or Forward steps through, the nearest
+// first, under its button; false: there are none.
+func (s *State) listPlaces(button string) bool {
+	s.arrive()
+	places := slices.Clone(s.navigationForward)
+	if button == idGoBack {
+		places = slices.Clone(s.navigationBack)
+		slices.Reverse(places)
+	}
+	if len(places) == 0 {
+		return false
+	}
+	s.closeOverlay()
+	targets, names := s.placeTargets(places), make([]string, len(places))
+	for i, p := range places {
+		names[i] = p.path
+	}
+	for i, p := range places { // by name, as the tabs say them
+		if targets[i].label == "" {
+			targets[i].label = distinctName(p.path, append(tabFiles(s.allTabs()), names...)) + ":" + strconv.Itoa(targets[i].line+1)
+		}
+	}
+	s.openNavigationPopup(navigationLocations, buffer.Pos{}, targets, len(places), false)
+	s.navigation.button = button
+	return true
+}
+
+// historyButtons are Go Back and Go Forward, in a window's header, off when
+// there is nowhere to go; each says where it leads.
+func (s *State) historyButtons() layout.Node {
+	button := func(id string, icon layout.IconName, label string, to *place) layout.Node {
+		tip, open := label, s.navigation != nil && s.navigation.button == id
+		if to != nil {
+			tip += " to " + s.placeTitle(*to)
+		}
+		return titleIcon(id, icon, label, s.tip(tip, historyCommand(id)), !open && !s.canEditMenu(historyCommand(id)), open)
 	}
 	var back, forward *place
 	if n := len(s.navigationBack); s.onNoPlace() {
@@ -1000,18 +1096,18 @@ func (s *State) historyButtons() []layout.Node {
 	if len(s.navigationForward) > 0 {
 		forward = &s.navigationForward[0]
 	}
-	return []layout.Node{
-		button(idGoBack, mGoBack, layout.IconArrowLeft, "Back", back),
-		button(idGoForward, mGoForward, layout.IconArrowRight, "Forward", forward),
-	}
+	return layout.Row{Align: layout.AlignCenter, Children: []layout.Node{
+		button(idGoBack, layout.IconArrowLeft, "Back", back),
+		button(idGoForward, layout.IconArrowRight, "Forward", forward),
+	}}
 }
 
 // placeTitle is p in a tooltip: a file and its line, or a page's tab.
 func (s *State) placeTitle(p place) string {
 	if isPage(p.path) {
-		return s.tabNameAt(p.path, nil)
+		return s.tabName(p.path)
 	}
-	return baseName(p.path) + ":" + strconv.Itoa(p.line)
+	return distinctName(p.path, tabFiles(s.allTabs())) + ":" + strconv.Itoa(p.line)
 }
 
 // shiftNavigation keeps the history's places in f on their lines as its
