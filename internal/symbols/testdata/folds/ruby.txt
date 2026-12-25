@@ -6,9 +6,9 @@
   6  53 | module Deep
   7  52 |   class Box < Shape
   8  47 |     def open(a)
-  9  15 |       if a > 1
+  9  10 |       if a > 1
  10     |         b
- 11  14 |       elsif a > 0
+ 11  12 |       elsif a > 0
  12     |         c
  13  14 |       else
  14     |         d
@@ -26,7 +26,7 @@
  26  27 |       else
  27     |         c
  28     |       end
- 29  35 |       begin
+ 29  30 |       begin
  30     |         b
  31  32 |       rescue E => e
  32     |         c

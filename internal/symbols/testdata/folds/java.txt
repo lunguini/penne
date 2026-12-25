@@ -11,7 +11,7 @@
  11     |     @Override
  12  49 |     public int open(int a)
  13     |     {
- 14  18 |         if (a > 1) {
+ 14  15 |         if (a > 1) {
  15     |             return a;
  16  18 |         } else {
  17     |             b();
@@ -32,7 +32,7 @@
  32  33 |             default:
  33     |                 c();
  34     |         }
- 35  41 |         try {
+ 35  36 |         try {
  36     |             b();
  37  38 |         } catch (Exception e) {
  38     |             c();

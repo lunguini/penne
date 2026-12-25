@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// longSource is a file of about lines lines in lang: Go functions, or a
-// component with as long a script and template.
+// longSource is a file of about lines lines in lang: Go, TypeScript or
+// Python functions, or a component with as long a script and template.
 func longSource(lang string, lines int) string {
 	var b strings.Builder
 	switch lang {
@@ -15,6 +15,16 @@ func longSource(lang string, lines int) string {
 		b.WriteString("package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n")
 		for i := 0; strings.Count(b.String(), "\n") < lines; i++ {
 			fmt.Fprintf(&b, "\n// F%[1]d is one of\n// many.\nfunc F%[1]d(a, b int) (int, error) {\n\tfor i := range a {\n\t\tif i > b {\n\t\t\tfmt.Println(i, os.Args)\n\t\t} else {\n\t\t\tb += a * i\n\t\t}\n\t}\n\tswitch a {\n\tcase 1:\n\t\treturn b, nil\n\t}\n\tnames := []string{\n\t\t\"a\",\n\t\t\"b\",\n\t}\n\treturn len(names), nil\n}\n", i)
+		}
+	case "typescript":
+		b.WriteString("import { api } from './api'\n")
+		for i := 0; strings.Count(b.String(), "\n") < lines; i++ {
+			fmt.Fprintf(&b, "\n/**\n * Loads %[1]d.\n */\nexport async function load%[1]d(\n  id: number,\n): Promise<number> {\n  if (id > %[1]d) {\n    return api.get({\n      id,\n    })\n  } else {\n    id = 1\n  }\n  try {\n    await api.put(`/a/${id}`)\n  } catch (e) {\n    console.log(\"no\", e)\n  }\n  return id\n}\n", i)
+		}
+	case "python":
+		b.WriteString("import os\n")
+		for i := 0; strings.Count(b.String(), "\n") < lines; i++ {
+			fmt.Fprintf(&b, "\n\n# Loads one of\n# many.\ndef load%[1]d(\n    a,\n    b=1,\n):\n    \"\"\"Loads.\"\"\"\n    if a > %[1]d:\n        return {\n            \"a\": b,\n        }\n    else:\n        b += 1\n    for x in a:\n        print(x)\n    return [\n        b,\n    ]\n", i)
 		}
 	case "vue":
 		b.WriteString("<script setup lang=\"ts\">\nimport { ref } from 'vue'\n")

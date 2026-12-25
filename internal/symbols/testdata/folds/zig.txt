@@ -6,7 +6,7 @@
   6     |     size: u32,
   7     |
   8  30 |     fn open(self: Box) u32 {
-  9  13 |         if (self.size > 1) {
+  9  10 |         if (self.size > 1) {
  10     |             b();
  11  13 |         } else {
  12     |             c();

@@ -21,9 +21,9 @@
  21  56 | func (s *Store) Get(
  22     | 	a int,
  23  56 | ) int {
- 24  32 | 	if s.Value > a {
+ 24  25 | 	if s.Value > a {
  25     | 		return s.Value
- 26  32 | 	} else if a > 1 {
+ 26  27 | 	} else if a > 1 {
  27     | 		return a
  28  32 | 	} else {
  29  31 | 		fmt.Println(

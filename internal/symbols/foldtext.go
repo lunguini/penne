@@ -2,8 +2,6 @@ package symbols
 
 import (
 	"bytes"
-	"slices"
-	"strings"
 
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -14,16 +12,83 @@ type foldText struct {
 	source   []byte
 	starts   []int // of each line
 	tab      int
+	remark   string // what starts a line comment, "" when that is not known
 	comments map[int]bool
+	literal  map[int]bool // the lines of a string after its first
+	broken   bool         // the tree has errors
+	parts    map[int]int  // by the line a statement starts on, that of its next part (else, catch)
+	partOf   map[int]int  // the other way round
 }
 
-func newFoldText(source []byte, tab int) *foldText {
-	return &foldText{source: source, starts: lineStarts(source), tab: max(tab, 1), comments: map[int]bool{}}
+func newFoldText(lang string, source []byte, tab int) *foldText {
+	remark, _ := syntax.LineComment(lang)
+	return &foldText{source: source, starts: lineStarts(source), tab: max(tab, 1), remark: remark, comments: map[int]bool{}, literal: map[int]bool{}, parts: map[int]int{}, partOf: map[int]int{}}
 }
 
 func (t *foldText) comment(start, end int) {
 	for i := start; i <= end; i++ {
 		t.comments[i] = true
+	}
+}
+
+// part notes that a statement on line start goes on with another part on
+// line at, when that is as far in: one further in is written as a part of
+// the line above.
+func (t *foldText) part(start, at int) {
+	if t.indent(start) != t.indent(at) {
+		return
+	}
+	if old, ok := t.parts[start]; !ok || at < old {
+		t.parts[start] = at
+	}
+	if old, ok := t.partOf[at]; !ok || start < old {
+		t.partOf[at] = start
+	}
+}
+
+// branches is folds with those of a statement's part ending before the next.
+func (t *foldText) branches(folds []Fold) []Fold {
+	if len(t.parts) == 0 {
+		return folds
+	}
+	for i, f := range folds {
+		at, ok := t.parts[f.Start]
+		if !ok || f.End < at {
+			at = f.End
+			if start, ok := t.partOf[at]; !ok || start > f.Start {
+				continue
+			}
+		}
+		folds[i] = t.trimmed(Fold{Start: f.Start, End: at - 1}, false)
+	}
+	return folds
+}
+
+// runsOn reports a block comment on lines start to end in which another
+// starts a line: the first was never closed, and took in what follows it.
+func (t *foldText) runsOn(start, end int, text string) bool {
+	if lineComment(text) {
+		return false
+	}
+	for i := start + 1; i <= end; i++ {
+		if bytes.HasPrefix(bytes.TrimSpace(t.line(i)), []byte(text[:2])) {
+			return true
+		}
+	}
+	return false
+}
+
+// quote notes a string on lines start to end, unless its text is less far
+// in than it: that one was never closed, and took in what follows it.
+func (t *foldText) quote(start, end int) {
+	own := t.indent(start)
+	for i := start + 1; i <= end; i++ {
+		if in := t.indent(i); in >= 0 && in < own {
+			return
+		}
+	}
+	for i := start + 1; i <= end; i++ {
+		t.literal[i] = true
 	}
 }
 
@@ -141,30 +206,44 @@ func (t *foldText) indented(offside bool) []Fold {
 }
 
 // indentFolds is what folds in source without a tree of it: by its
-// indentation, its runs of line comments and its regions.
+// indentation, its comments and its regions.
 func indentFolds(lang string, source []byte, tab int) []Fold {
-	t := newFoldText(source, tab)
+	t, offside := newFoldText(lang, source, tab), syntax.Offside(lang)
+	folds := t.scanned(lang)
+	if _, ok := syntax.FoldQuery(lang); ok {
+		return settled(append(folds, t.mended(nil, offside)...))
+	}
+	return settled(append(folds, t.indented(offside)...))
+}
+
+// scanned is the runs of line comments, block comments and regions as the
+// lines alone show them. It notes the lines that are only comment.
+func (t *foldText) scanned(lang string) []Fold {
 	var folds, comments, marks []Fold
 	var markText []string
-	prefix, _ := syntax.LineComment(lang)
+	add := func(start, end int) {
+		if end > start {
+			folds = append(folds, Fold{Start: start, End: end})
+		}
+	}
 	from, to, block := syntax.BlockComment(lang)
 	in := false // in a block comment
 	start := 0
 	for i := range t.starts {
 		line := bytes.TrimSpace(t.line(i))
-		if !in && (prefix != "" && bytes.HasPrefix(line, []byte(prefix)) || bytes.HasPrefix(line, []byte("#"))) {
-			text := string(line)
-			switch {
+		remark := t.remark != "" && bytes.HasPrefix(line, []byte(t.remark))
+		if !in && (remark || bytes.HasPrefix(line, []byte("#"))) {
+			switch text := string(line); {
 			case regionMarker.MatchString(text):
 				marks, markText = append(marks, Fold{Start: i, End: i}), append(markText, text)
 				t.comment(i, i)
-			case prefix != "" && strings.HasPrefix(text, prefix):
+			case remark:
 				comments = append(comments, Fold{Start: i, End: i})
 				t.comment(i, i)
 			}
 			continue
 		}
-		if !in && block && bytes.HasPrefix(line, []byte(from)) {
+		if block && bytes.HasPrefix(line, []byte(from)) { // in one already: that was never closed
 			in, start, line = true, i, line[len(from):]
 		}
 		if in {
@@ -172,12 +251,11 @@ func indentFolds(lang string, source []byte, tab int) []Fold {
 				in = false
 				if len(bytes.TrimSpace(line[at+len(to):])) == 0 {
 					t.comment(start, i)
-					folds = append(folds, Fold{Start: start, End: i})
+					add(start, i)
 				}
 			}
 		}
 	}
-	commentRuns(comments, func(start, end int) { folds = append(folds, Fold{Start: start, End: end}) })
-	folds = append(folds, pairRegions(marks, markText)...)
-	return settled(slices.DeleteFunc(append(folds, t.indented(syntax.Offside(lang))...), func(f Fold) bool { return f.End <= f.Start }))
+	commentRuns(comments, add)
+	return append(folds, pairRegions(marks, markText)...)
 }

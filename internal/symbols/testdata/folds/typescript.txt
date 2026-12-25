@@ -33,7 +33,7 @@
  33     | }
  34     |
  35  65 | export async function load(id: number) {
- 36  40 |   if (id > 1) {
+ 36  37 |   if (id > 1) {
  37     |     return b(id)
  38  40 |   } else {
  39     |     a()
@@ -50,7 +50,7 @@
  50  51 |     default:
  51     |       b()
  52     |   }
- 53  59 |   try {
+ 53  54 |   try {
  54     |     a()
  55  56 |   } catch (e) {
  56     |     b(e)
