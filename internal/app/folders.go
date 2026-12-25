@@ -81,13 +81,16 @@ func (s *State) mouseTreeArea(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			// after does not undo it.
 			project, again := s.isProject(id), m.Clicks >= 2 && s.dirs[id]
 			s.selectTreeID(id)
-			if project && m.Clicks >= 2 || !project && !again {
-				s.activate(id, m.Clicks >= 2, fx)
-				if s.treeFind.active {
-					s.focus.Select(int(PaneTree))
-				}
+			file := !s.dirs[id]
+			if m.Action == flatte.MousePress {
+				s.holdTreeRow(id, file, !file && !project && !again, m)
 			}
-			s.holdTreeRow(id, s.dirs[id] && !project && !again, m)
+			if file && s.holdsTreeRow(id) {
+				return true // dropTreeRow opens it
+			}
+			if project && m.Clicks >= 2 || !project && !again {
+				s.openTreeRow(id, m.Clicks >= 2, fx)
+			}
 		} else if id, ok := strings.CutPrefix(m.Target, treePinPrefix); ok {
 			s.selectTreeID(id)
 		}

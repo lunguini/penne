@@ -215,6 +215,8 @@ type State struct {
 	renamePreview     *renamePreviewState
 	mover             movePicker // where to move a file (moveto.go)
 	treeDrag          treeDrag   // a row of Files held down (treemove.go)
+	treeSpring        pause      // until the folder under it opens
+	treeEdge          pause      // until the tree scrolls under it
 	treeCut           string     // the row of Files cut there, for a paste to move
 	madeFile          string     // a file just made in Files, which the servers hear of once it is open
 	docInfo           docInfo
@@ -981,7 +983,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.treeDrag.hold.held && k.Key == flatte.KeyEscape && k.Mod == 0 {
-		s.treeDrag = treeDrag{}
+		s.endTreeDrag("", false)
 		return
 	}
 	if s.settings.recording != "" && s.settingsShown() { // a chord being recorded is never run

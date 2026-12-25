@@ -2,7 +2,10 @@ package app
 
 import (
 	"image/color"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -20,9 +23,11 @@ const idTreeGhost = "tree.ghost"
 type treeDrag struct {
 	hold    pointerHold
 	id      string
-	toggled bool   // the press opened or closed it: undone when it is dragged
-	over    string // the row it would go into
-	on      bool   // it may go there
+	opens   bool     // a file: it opens when it is let go undragged
+	toggled bool     // the press opened or closed it: undone when it is dragged
+	over    string   // the row it would go into
+	on      bool     // it may go there
+	sprung  []string // the folders opened to go into: closed again unless it goes there
 	x, y    float64
 }
 
@@ -80,19 +85,41 @@ func (s *State) moveTo(op *treeOperation, folder string, fx flatte.Effects[State
 	}
 }
 
-// holdTreeRow is a press on row id, which may become a drag.
-func (s *State) holdTreeRow(id string, toggled bool, m flatte.MouseEvent) {
-	s.treeDrag = treeDrag{}
-	if m.Action == flatte.MousePress && m.Clicks < 2 && s.movable(id) {
-		s.treeDrag = treeDrag{id: id, toggled: toggled}
+// holdTreeRow is a press on row id, which may become a drag. A file opens
+// when it is let go (opens), its row selected meanwhile.
+func (s *State) holdTreeRow(id string, opens, toggled bool, m flatte.MouseEvent) {
+	s.endTreeDrag("", false)
+	if m.Clicks < 2 && s.movable(id) {
+		s.treeDrag = treeDrag{id: id, opens: opens, toggled: toggled}
 		s.treeDrag.hold.press(m, moveDragThreshold)
+	}
+}
+
+// holdsTreeRow reports whether a press on row id waits for its release.
+func (s *State) holdsTreeRow(id string) bool { return s.treeDrag.hold.held && s.treeDrag.id == id }
+
+// endTreeDrag lets go of what is held in Files. The folders opened on the way
+// close again, but for those on the way to the row at, when it goes there.
+func (s *State) endTreeDrag(at string, goes bool) {
+	s.treeSpring.stop()
+	s.treeEdge.stop()
+	d := s.treeDrag
+	s.treeDrag = treeDrag{}
+	tree := s.filesTree()
+	for _, id := range slices.Backward(d.sprung) {
+		if goes && (at == id || strings.HasPrefix(at, id+"/")) {
+			continue
+		}
+		if treeExpanded(tree, id) {
+			tree.Toggle(id)
+		}
 	}
 }
 
 func (s *State) dragTreeRow(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	d := &s.treeDrag
 	if m.Button != flatte.MouseLeft {
-		s.treeDrag = treeDrag{}
+		s.endTreeDrag("", false)
 		return
 	}
 	was := d.hold.moved
@@ -103,8 +130,65 @@ func (s *State) dragTreeRow(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.toggle(d.id, fx)
 	}
 	d.x, d.y = m.Point()
-	d.over, d.on = s.treeDropAt(m.Target)
-	d.on = d.on && s.movesInto(d.id, d.over)
+	over, on := s.treeDropAt(m.Target)
+	s.treeOver(over, on, fx)
+	s.edgeOfTree(s.treeEdgeAt(m.X, m.Y), edgeDelay, fx)
+}
+
+// treeOver has what is dragged over row id (on: there is one). A closed
+// folder that it may go into opens after a while.
+func (s *State) treeOver(id string, on bool, fx flatte.Effects[State]) {
+	d := &s.treeDrag
+	d.over, d.on = id, on && s.movesInto(d.id, id)
+	tree := s.filesTree()
+	if !on || !s.expandable[id] || treeExpanded(tree, id) || id == d.id {
+		s.treeSpring.stop()
+		return
+	}
+	s.treeSpring.start(fx, "files.drag.spring", springDelay, id, func(s *State) {
+		if d := &s.treeDrag; d.hold.moved && d.over == id && !treeExpanded(s.filesTree(), id) {
+			s.toggle(id, fx)
+			d.sprung = append(d.sprung, id)
+		}
+	})
+}
+
+// treeEdgeAt is which way the tree scrolls for a pointer at (x, y): up at its
+// first row or above, down at its last or below, else not (0).
+func (s *State) treeEdgeAt(x, y int) int {
+	body := s.rects[idTreeBody]
+	switch {
+	case x < body.X || x >= body.X+body.W:
+		return 0
+	case y <= body.Y:
+		return -1
+	case y >= body.Y+body.H-1:
+		return 1
+	}
+	return 0
+}
+
+// edgeOfTree scrolls the tree a row by, after wait, and goes on while the
+// pointer stays. The row that comes under it is where the drag is then.
+func (s *State) edgeOfTree(by int, wait time.Duration, fx flatte.Effects[State]) {
+	if by == 0 {
+		s.treeEdge.stop()
+		return
+	}
+	s.treeEdge.start(fx, "files.drag.edge", wait, strconv.Itoa(by), func(s *State) {
+		tree := s.filesTree()
+		was := tree.Offset()
+		tree.Scroll(by)
+		s.treeFrac = 0
+		if !s.treeDrag.hold.moved || tree.Offset() == was {
+			return
+		}
+		if at, ok := tree.IndexOf(s.treeDrag.over); ok {
+			rows := tree.VisibleRows()
+			s.treeOver(rows[min(max(at+tree.Offset()-was, 0), len(rows)-1)].ID, true, fx)
+		}
+		s.edgeOfTree(by, edgeStep, fx)
+	})
 }
 
 // treeDropAt is the row under the pointer; under the rows it is the project.
@@ -122,9 +206,21 @@ func (s *State) dropTreeRow(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.dragTreeRow(flatte.MouseEvent{Button: flatte.MouseLeft, X: m.X, Y: m.Y, Target: m.Target}, fx) // where it is let go
 	}
 	d := s.treeDrag
-	s.treeDrag = treeDrag{}
-	if d.hold.moved && d.on {
+	goes := d.hold.moved && d.on
+	s.endTreeDrag(d.over, goes)
+	switch {
+	case goes:
 		s.moveInto(d.id, d.over, fx)
+	case !d.hold.moved && d.opens:
+		s.openTreeRow(d.id, false, fx)
+	}
+}
+
+// openTreeRow is a click on row id: a folder folds, a file opens.
+func (s *State) openTreeRow(id string, keep bool, fx flatte.Effects[State]) {
+	s.activate(id, keep, fx)
+	if s.treeFind.active {
+		s.focus.Select(int(PaneTree))
 	}
 }
 
@@ -183,3 +279,9 @@ func (s *State) pasteItem(id string) flatte.MenuItem {
 	item.Disabled = s.treeCut == "" || !s.movesInto(s.treeCut, id)
 	return item
 }
+
+const (
+	springDelay = 700 * time.Millisecond // how long a folder is held under what is dragged before it opens
+	edgeDelay   = 300 * time.Millisecond // how long the tree's edge is, before it scrolls
+	edgeStep    = 60 * time.Millisecond  // a row each
+)
