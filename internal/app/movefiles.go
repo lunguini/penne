@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -296,6 +297,11 @@ func missedWords(err error) string {
 		return ""
 	case errors.Is(err, context.DeadlineExceeded):
 		return "the language server did not answer in time"
+	case errors.Is(err, fs.ErrNotExist):
+		var at *fs.PathError
+		if errors.As(err, &at) {
+			return filepath.Base(at.Path) + " is not on disk any more"
+		}
 	}
 	return sayLine(err.Error())
 }

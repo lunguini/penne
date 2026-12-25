@@ -464,7 +464,7 @@ func (s *State) branchWriteOver(stash bool, label string, work func(context.Cont
 		},
 		func(s *State, _ struct{}, err error) {
 			s.branchWriteActive = false
-			defer s.gitEnded(err, fx)
+			defer s.writeEnded(err, fx)
 			if !s.finishBranchBusy(busy, dir) {
 				return
 			}

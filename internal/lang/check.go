@@ -180,12 +180,66 @@ func (f Folders) With() (*Set, []Problem) {
 			}
 		}
 	}
+	for _, id := range f.IDs() {
+		if raw, ok := f.byID[id].keys["server"]; ok {
+			whole := f.wholeServer(id, raw, builtin, extends)
+			if whole == nil {
+				wrong = append(wrong, f.DropKey(id, "server", "a server needs a command"))
+				continue
+			}
+			f.byID[id].keys["server"] = whole
+		}
+	}
 	s, err := assemble(builtin, f.byID)
 	if err != nil { // what Read lets through fits
 		return Builtin(), append(wrong, Problem{File: ".", Text: err.Error()})
 	}
 	s.rev = f.revision()
 	return s, wrong
+}
+
+// wholeServer is raw, the server a user's folder gives language id: as it
+// is when it has a command, else over the one id has without it, that of
+// Penne or of what it extends (nil: there is none).
+func (f Folders) wholeServer(id string, raw json.RawMessage, builtin map[string]folder, extends func(string) string) json.RawMessage {
+	var own map[string]any
+	if json.Unmarshal(raw, &own) != nil || own == nil {
+		return raw // null: none
+	}
+	if command, _ := own["command"].(string); command != "" {
+		return raw
+	}
+	under := builtin[id].keys["server"]
+	for at := extends(id); under == nil && at != ""; at = extends(at) {
+		if theirs, ok := f.byID[at].keys["server"]; ok {
+			under = f.wholeServer(at, theirs, builtin, extends)
+		} else {
+			under = builtin[at].keys["server"]
+		}
+	}
+	var base map[string]any
+	if json.Unmarshal(under, &base) != nil || base == nil {
+		return nil
+	}
+	overlay(base, own)
+	whole, err := json.Marshal(base)
+	if err != nil {
+		return nil
+	}
+	return whole
+}
+
+// overlay puts what over has on base, object by object.
+func overlay(base, over map[string]any) {
+	for key, v := range over {
+		into, a := base[key].(map[string]any)
+		from, b := v.(map[string]any)
+		if a && b {
+			overlay(into, from)
+			continue
+		}
+		base[key] = v
+	}
 }
 
 // revision tells apart what the folders say of how text is read into a tree

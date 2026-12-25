@@ -940,3 +940,53 @@ func TestAMoveWithESLintAlone(t *testing.T) {
 	openAll(t, l.d, "src/start.ts")
 	l.waitSaid(t, "a rule")
 }
+
+// A Go folder an agent or git took away, while Files still shows it, is an
+// error to say, not a crash.
+func TestMovingAGoFolderThatIsGone(t *testing.T) {
+	t.Parallel()
+	d, root := openShop(t, true)
+	s := d.State()
+	s.reveal("cart")
+	d.Settle()
+	s.focus.Select(int(PaneTree))
+	s.beginTreeRename("cart")
+	if err := os.Rename(filepath.Join(root, "cart"), filepath.Join(root, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	s.treeEdit.name.Value = "basket"
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "a word about it", func(s *State) bool { return idle(s) && (s.notice != "" || s.renamePreview != nil) })
+	if p := s.renamePreview; p == nil || p.failed != "cart is not on disk any more" {
+		t.Errorf("notice %q, preview %+v", s.notice, p)
+	}
+}
+
+// Quitting waits for a move under way, and for its imports.
+func TestQuitWaitsForAMove(t *testing.T) {
+	t.Parallel()
+	d, root, _ := openWeb(t)
+	typeRename(t, d, "src/lib/note.txt", "word.txt")
+	if s := d.State(); s.fileOp == nil || !s.fileOp.running {
+		t.Fatal("it does not move yet")
+	}
+	d.Send(flatte.QuitRequest{})
+	if d.Quit() {
+		t.Fatal("quits while the file moves")
+	}
+	d.Settle()
+	if !d.Quit() {
+		t.Fatal("does not quit after it")
+	}
+	readFile(t, root, "src/lib/word.txt")
+
+	d, root, _ = openWeb(t)
+	typeRename(t, d, "src/cart.ts", "basket.ts")
+	waitFor(t, d, "the preview", func(s *State) bool { return s.renamePreview != nil && len(s.renamePreview.rows) > 0 })
+	d.Send(key(flatte.KeyEnter))
+	d.State().leaveAfterChange = "quitting" // asked while it moved: the driver has no moment between
+	waitFor(t, d, "quitting", func(*State) bool { return d.Quit() })
+	hasImport(t, root, "src/main.ts", "./basket")
+	hasImport(t, root, "src/pages/home.ts", "../basket")
+	readFile(t, root, "src/basket.ts")
+}
