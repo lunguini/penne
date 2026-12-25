@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.lsp.dev/jsonrpc2"
@@ -56,8 +57,12 @@ type client struct {
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
 	features                              // workspace symbols, hierarchies, inlay hints (features.go)
 	pulls                                 // diagnostics given when asked (pull.go)
+	fileOperations                        // the files it follows (filemoves.go)
+	says                                  // what it says of itself (says.go)
+	preparesRename               bool     // it says beforehand what can be renamed
 
 	onDiagnostics func(Diagnostics)
+	onMessage     func(*protocol.ShowMessageParams)
 	onWatch       func(edit func([]watch) []watch) // the files to tell of changed (watch.go)
 	onApplyEdit   func(context.Context, WorkspaceEdit) (applied bool, reason string)
 }
@@ -83,6 +88,9 @@ func (c *client) initialize(ctx context.Context) error {
 		ClientInfo:   protocol.ClientInfo{Name: "penne"},
 		Capabilities: capabilities(),
 	}
+	if c.movesFiles {
+		params.Capabilities.Workspace.WorkspaceEdit.ResourceOperations = []protocol.ResourceOperationKind{protocol.ResourceOperationKindRename}
+	}
 	params.InitializationOptions = c.options
 	params.WorkspaceFolders = protocol.NewNullable([]protocol.WorkspaceFolder{c.folder})
 	ctx, cancel := context.WithTimeout(ctx, initializeTimeout)
@@ -91,6 +99,7 @@ func (c *client) initialize(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("initialize: %w", err)
 	}
+	c.name = strings.Clone(result.ServerInfo.Name)
 	c.readCapabilities(result.Capabilities)
 	if err := c.server.Initialized(ctx, &protocol.InitializedParams{}); err != nil {
 		return fmt.Errorf("initialized: %w", err)
@@ -142,7 +151,7 @@ func capabilities() protocol.ClientCapabilities {
 			CodeAction:     codeActionCapabilities(),
 			Definition:     &protocol.DefinitionClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
 			Implementation: &protocol.ImplementationClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
-			Rename:         &protocol.RenameClientCapabilities{DynamicRegistration: boolPointer(false), PrepareSupport: boolPointer(false)},
+			Rename:         &protocol.RenameClientCapabilities{DynamicRegistration: boolPointer(false), PrepareSupport: boolPointer(true)},
 			References:     &protocol.ReferenceClientCapabilities{DynamicRegistration: boolPointer(false)},
 			Hover: &protocol.HoverClientCapabilities{
 				DynamicRegistration: boolPointer(false),
@@ -166,6 +175,8 @@ func capabilities() protocol.ClientCapabilities {
 	featureCapabilities(&cs)
 	pullCapabilities(&cs)
 	watchCapabilities(&cs)
+	fileOperationCapabilities(&cs)
+	saysCapabilities(&cs)
 	return cs
 }
 
@@ -184,6 +195,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	c.readCodeActionCapabilities(cs)
 	c.readFeatures(cs)
 	c.readPulls(cs)
+	c.readFileOperations(cs)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 		c.resolvesCompletion = p.ResolveProvider != nil && *p.ResolveProvider
@@ -191,6 +203,9 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	c.definition = served(cs.DefinitionProvider)
 	c.implementation = served(cs.ImplementationProvider)
 	c.rename = served(cs.RenameProvider)
+	if o, ok := cs.RenameProvider.(*protocol.RenameOptions); ok && o != nil {
+		c.preparesRename = o.PrepareProvider != nil && *o.PrepareProvider
+	}
 	c.references = served(cs.ReferencesProvider)
 	c.hover = served(cs.HoverProvider)
 	c.signatureHelp = cs.SignatureHelpProvider != nil

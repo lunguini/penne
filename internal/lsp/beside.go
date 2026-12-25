@@ -38,6 +38,7 @@ var unsupported = []error{
 	ErrDefinitionUnsupported, ErrImplementationUnsupported, ErrReferencesUnsupported, ErrRenameUnsupported,
 	ErrHoverUnsupported, ErrSignatureHelpUnsupported, ErrCompletionUnsupported, ErrCodeActionsUnsupported,
 	ErrCallHierarchyUnsupported, ErrTypeHierarchyUnsupported, ErrInlayHintsUnsupported, ErrSemanticTokensUnsupported,
+	ErrPrepareRenameUnsupported,
 }
 
 // together asks every service that answers for s's documents, at once. A
@@ -174,7 +175,8 @@ func mergeHovers(answers []*Hover) *Hover {
 }
 
 // mergeEdits is one edit of what each server would change: a document's
-// edits together, one two servers make once.
+// edits together, one two servers make once. Where two would write
+// different things in one place, the first's is it.
 func mergeEdits(answers []WorkspaceEdit) WorkspaceEdit {
 	var out WorkspaceEdit
 	at := map[string]int{}
@@ -185,8 +187,9 @@ func mergeEdits(answers []WorkspaceEdit) WorkspaceEdit {
 				i, at[file.URI] = len(out.Files), len(out.Files)
 				out.Files = append(out.Files, FileEdit{URI: file.URI, Version: file.Version})
 			}
+			before := out.Files[i].Edits[:len(out.Files[i].Edits):len(out.Files[i].Edits)] // the answers' before this one
 			for _, e := range file.Edits {
-				if !slices.Contains(out.Files[i].Edits, e) {
+				if !slices.Contains(out.Files[i].Edits, e) && !slices.ContainsFunc(before, func(b TextEdit) bool { return b.Range.overlaps(e.Range) }) {
 					out.Files[i].Edits = append(out.Files[i].Edits, e)
 				}
 			}

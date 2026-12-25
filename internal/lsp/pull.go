@@ -72,6 +72,23 @@ func (c *client) pullDocument(ctx context.Context, ask pullAsk) {
 	c.onDiagnostics(Diagnostics{URI: ask.uri, Version: &version, Items: diagnosticsFrom(r.Items), Pulled: true})
 }
 
+// askDiagnosticsAgain has every open document's diagnostics asked for once
+// more.
+func (s *Service) askDiagnosticsAgain() {
+	s.mu.Lock()
+	s.repull = true
+	s.mu.Unlock()
+	s.wakeWorker()
+}
+
+func (s *Service) takeRepull() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	again := s.repull
+	s.repull = false
+	return again
+}
+
 // WorkspaceDiagnostics asks a running server for every file's diagnostics
 // it has, as one publish each. It waits for a server that is starting,
 // until ctx is done.

@@ -10,8 +10,11 @@ package lsp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,13 +59,19 @@ type Diagnostics struct {
 type EventKind uint8
 
 const (
-	EventReady             EventKind = iota + 1 // the server is initialized
-	EventRestarting                             // it crashed: a new one starts after a delay
-	EventFailed                                 // it crashed once too often: given up
-	EventUnavailable                            // there is no such program: never started
-	EventDiagnostics                            // the server published diagnostics
-	EventApplyEdit                              // the server asks for Edit to be applied: answer by Reply
-	EventInlayHintsRefresh                      // the server's inlay hints changed: ask again
+	EventReady              EventKind = iota + 1 // the server is initialized
+	EventRestarting                              // it crashed: a new one starts after a delay
+	EventFailed                                  // it crashed once too often: given up
+	EventUnavailable                             // there is no such program: never started
+	EventDiagnostics                             // the server published diagnostics
+	EventApplyEdit                               // the server asks for Edit to be applied: answer by Reply
+	EventInlayHintsRefresh                       // the server's inlay hints changed: ask again
+	EventTokensRefresh                           // its semantic tokens did
+	EventDiagnosticsRefresh                      // the diagnostics it gives when asked did
+	EventProgress                                // what it is doing (Progress), or its log while watched, changed
+	EventMessage                                 // it says Message: an error or a warning
+	EventQuestion                                // it asks Message, and waits for Choose
+	EventShow                                    // it wants Show shown, and waits for Done
 )
 
 // Event is one report from a running service.
@@ -73,6 +82,8 @@ type Event struct {
 	Attempt     int // the restart that follows (1: the first)
 	Edit        WorkspaceEdit
 	Reply       func(applied bool, reason string) // once; an unanswered request fails after a while
+	Message     ServerMessage
+	Show        Show
 }
 
 // ErrStopped is what requests get once the service gave up or was stopped;
@@ -97,6 +108,7 @@ type document struct {
 	version  int32
 	reopen   uint64 // the close since the server last opened this document
 	save     bool   // a save landed since the last sync
+	lent     bool   // no editor has it open (lend)
 }
 
 // syncedDocument is what the server has: the text it was last told.
@@ -118,6 +130,7 @@ type Service struct {
 	settings   []byte   // the server's settings as JSON, for its configuration requests
 	init       []byte   // its initialization options as JSON (nil: none)
 	sections   bool     // it asks for its settings by section
+	extensions []string // the files a plugin of it answers for
 	beside     *Service // the TypeScript server that answers for the documents too (beside.go)
 	root       string
 	factory    Factory
@@ -140,6 +153,14 @@ type Service struct {
 	wake      chan struct{}  // a snapshot changed: the loop looks again
 	done      chan struct{}
 	stopped   bool // Run returned
+
+	operations []FileOperation // done by the user, not told yet (filemoves.go)
+	repull     bool            // every open document's diagnostics are to be asked for
+	works      []Progress      // what the server is doing (says.go)
+	newsAt     time.Time       // when that was last told of
+	newsWaits  bool            // it will be again
+	log        []LogLine
+	logWatched bool
 }
 
 // NewService returns a service for root that runs server (its settings are
@@ -157,7 +178,7 @@ func NewService(server Server, root string, factory Factory) *Service {
 		options, _ = protocol.Marshal(server.Init)
 	}
 	return &Service{
-		init: options, sections: server.Sections,
+		init: options, sections: server.Sections, extensions: server.Extensions,
 		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
 		docs: map[string]document{}, reopens: map[string]uint64{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
 		healthyRun: healthyRun, flushLimit: flushTimeout,
@@ -170,6 +191,11 @@ func NewService(server Server, root string, factory Factory) *Service {
 func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
 	s.mu.Lock()
 	d := s.docs[uri]
+	if d.lent { // an editor's own now, whatever the text lent
+		d.lent = false
+		s.reopenSeq++
+		s.reopens[uri] = s.reopenSeq
+	}
 	d.uri, d.language, d.text, d.version, d.reopen = uri, language, text, version, s.reopens[uri]
 	s.docs[uri] = d
 	s.mu.Unlock()
@@ -247,6 +273,7 @@ func (s *Service) Run(ctx context.Context, emit func(Event)) {
 		if ctx.Err() != nil {
 			return
 		}
+		s.note(SeverityError, fmt.Sprintf("Stopped: %v", err), emit)
 		if ready && time.Since(started) >= s.healthyRun {
 			attempt = 0 // it served well: a crash after a good while is a fresh start
 		}
@@ -267,7 +294,8 @@ func (s *Service) Run(ctx context.Context, emit func(Event)) {
 func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (ready bool, err error) {
 	wait := make(chan error, 1)
 	go func() { wait <- proc.Wait() }()
-	stream := jsonrpc2.NewStream(proc)
+	var stream jsonrpc2.Stream = saysStream{Stream: jsonrpc2.NewStream(proc),
+		progress: func(params []byte) { s.progressed(params, emit) }, log: func(params []byte) { s.logged(params, emit) }}
 	var c *client
 	connected := make(chan struct{})
 	if s.beside != nil {
@@ -281,7 +309,10 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 		}}
 	}
 	c = newClient(stream, s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
-	c.options, c.sections = s.init, s.sections
+	c.options, c.sections, c.extensions = s.init, s.sections, s.extensions
+	c.movesFiles = strings.TrimSuffix(filepath.Base(s.command), ".exe") == goplsName
+	c.onMessage = func(params *protocol.ShowMessageParams) { s.showMessage(params, emit) }
+	c.emit, c.repull = emit, s.askDiagnosticsAgain
 	close(connected)
 	c.onApplyEdit = applyEditHandler(emit)
 	c.onInlayRefresh = func() { emit(Event{Kind: EventInlayHintsRefresh}) }
@@ -303,6 +334,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 	clear(s.synced)
 	s.signalLocked()
 	s.mu.Unlock()
+	s.note(SeverityInformation, "Started "+s.command, emit)
 	emit(Event{Kind: EventReady})
 	// Syncing is not cut short by ctx (a write cancelled midway would end
 	// the session without the shutdown handshake): the loop below sees ctx
@@ -396,12 +428,15 @@ func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map
 	asks, err := s.flushDocuments(flushCtx, c, opened)
 	if err == nil {
 		var told bool
-		if told, err = s.flushFiles(flushCtx, c); told { // what it says of the open ones may differ now
+		if told, err = s.flushFiles(flushCtx, c); told || s.takeRepull() { // what it says of the open ones may differ now
 			asks = asks[:0]
 			for uri, d := range opened {
 				asks = append(asks, pullAsk{uri: uri, version: d.version})
 			}
 		}
+	}
+	if err == nil {
+		err = s.flushOperations(flushCtx, c)
 	}
 	if !stopKill() {
 		<-killed // don't return while the deadline kill can still race with teardown
@@ -562,6 +597,7 @@ func (s *Service) clearClient(c *client) {
 	s.mu.Lock()
 	if s.client == c {
 		s.client, s.watches, s.changes, s.told = nil, nil, nil, s.toldOf
+		s.operations, s.works = nil, nil
 		clear(s.synced)
 		s.signalLocked()
 	}
