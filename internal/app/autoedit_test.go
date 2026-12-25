@@ -362,3 +362,18 @@ func TestEnterAfterOpenersAndComments(t *testing.T) {
 		}
 	}
 }
+
+// Two carets, one inside a word and one at a line's end: a quote closes at
+// both or at neither, so typing the whole of it leaves none behind.
+func TestQuotesAtCaretsThatDiffer(t *testing.T) {
+	t.Parallel()
+	d := templating(t, "main.go", "package main\n\ntype item struct {\n\tPrice int x\n\tCount int \n}\n", 4)
+	s := d.State()
+	v := s.currentFile().doc
+	v.SetCursor(buffer.Pos{Line: 3, Col: 11}, false)
+	v.AddCursor(buffer.Pos{Line: 4, Col: 11})
+	typeText(d, "`json:\"a\"`")
+	if got := fileText(s); !strings.Contains(got, "\tPrice int `json:\"a\"`x\n\tCount int `json:\"a\"`\n") {
+		t.Errorf("typed:\n%s", got)
+	}
+}

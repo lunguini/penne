@@ -117,6 +117,7 @@ func (s *State) typeRune(f *openFile, d *editor.View, r rune) editor.Edit {
 	sels, _ := d.Sels()
 	reps := make([]editor.Replacement, len(sels))
 	special, over := false, len(sels) > 0
+	pairs := s.autoClose() && s.pairsAtAll(f, doc, sels, r)
 	for i, sel := range sels {
 		from, to := sel.Range()
 		reps[i] = editor.Replacement{From: from, To: to, Text: text}
@@ -132,6 +133,9 @@ func (s *State) typeRune(f *openFile, d *editor.View, r rune) editor.Edit {
 			case typedOver:
 				continue
 			case typedPair:
+				if !pairs {
+					break
+				}
 				reps[i].Text, reps[i].Back = p.Open+p.Close, len(p.Close)
 				special, over = true, false
 				continue
@@ -150,6 +154,24 @@ func (s *State) typeRune(f *openFile, d *editor.View, r rune) editor.Edit {
 		return d.Insert(text)
 	}
 	return d.TypeEach(reps)
+}
+
+// pairsAtAll reports whether r, where it closes at one of several carets,
+// does at all of them: a closer at some alone would stay behind when the
+// text typed next ends with its own.
+func (s *State) pairsAtAll(f *openFile, doc buffer.Text, sels []editor.Sel, r rune) bool {
+	if len(sels) < 2 {
+		return true
+	}
+	for _, sel := range sels {
+		from, _ := sel.Range()
+		line := doc.Line(from.Line)
+		kind, _ := typingAt(s.pairsFor(f.langAt(from)), r, line[:from.Col], line[from.Col:], func() string { return s.literalAt(f, doc, from) })
+		if sel.Empty() && kind != typedPair {
+			return false
+		}
+	}
+	return true
 }
 
 // dedentedCloser is typing the closing bracket r at from, when it is the
