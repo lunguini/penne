@@ -148,6 +148,7 @@ const (
 	mNewFile              = "file.newFile"
 	mRenameFile           = "file.rename"
 	mMoveFile             = "file.move"
+	mShowMove             = "file.showMove"
 	mTrashFile            = "file.trash"
 	mSplit                = "view.split"
 	mSplitDown            = "view.splitDown"
@@ -284,6 +285,7 @@ var commands = []command{
 	{id: mNewFile, label: "New File…", keys: []string{"cmd+n", "ctrl+n"}, scope: inFiles},
 	{id: mRenameFile, label: "Rename…", keys: []string{"f2"}, scope: inFiles},
 	{id: mMoveFile, label: "Move to Folder…", scope: inFiles, also: "imports refactor"},
+	{id: mShowMove, label: "Show Waiting Move", also: "imports rename preview answer"},
 	{id: mTrashFile, label: treeTrashLabel(), keys: []string{"cmd+backspace", "ctrl+backspace"}, scope: inFiles, terminal: "alt+backspace"},
 	// As Fold All and Unfold All in the editor: the pane with the keyboard
 	// folds. (⌘- and ⌘= zoom the text in every keymap.)

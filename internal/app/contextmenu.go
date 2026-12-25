@@ -703,6 +703,9 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	case actCutPath:
 		s.treeCut = arg
 	case actPastePath:
+		if s.fileOpBusy() {
+			return true
+		}
 		cut := s.treeCut
 		s.treeCut = ""
 		s.moveInto(cut, arg, fx)

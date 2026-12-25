@@ -247,7 +247,7 @@ func Menus(s *State) []flatte.Menu {
 	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
-			item(mNewFile), s.moveFileItem(), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
+			item(mNewFile), s.moveFileItem(), s.showMoveItem(), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
 			sep, item(mNewWorkspace), item(mOpenWorkspace), item(mSwitchWorkspace), saveWorkspaceAs, renameWorkspace,
 			item(mAddFolder), removeFolder,
 			sep, save, saveAll,
@@ -428,7 +428,7 @@ func (s *State) canEditMenu(id string) bool {
 		return mv.canStepBack(id == mRedo)
 	}
 	if s.focused() == PaneTree && (id == mUndo || id == mRedo) {
-		return s.fileOp == nil && s.lastMove(id == mRedo) != nil
+		return s.lastMove(id == mRedo) != nil
 	}
 	if s.focused() == PaneTree && (id == mCut || id == mPaste) {
 		return s.canCutTree(id == mPaste)
@@ -480,7 +480,9 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		return
 	}
 	if s.focused() == PaneTree && (id == mUndo || id == mRedo) {
-		s.askStep(s.lastMove(id == mRedo), id == mRedo, nil, fx)
+		if !s.fileOpBusy() {
+			s.askStep(s.lastMove(id == mRedo), id == mRedo, nil, fx)
+		}
 		return
 	}
 	if s.focused() == PaneTree && id == mCut {
@@ -897,6 +899,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.expandTree(fx)
 	case mSelectOpened:
 		s.selectOpened(fx)
+	case mShowMove:
+		s.showMove()
 	case mMoveFile:
 		s.openMover(s.filesTree().CursorID(), fx)
 	case mTrashFile:

@@ -33,7 +33,7 @@ type treeDrag struct {
 
 // movable reports a row that can be moved: a file or folder of a project.
 func (s *State) movable(id string) bool {
-	return id != "" && !s.isSection(id) && !strings.HasSuffix(id, placeholderSuffix) && s.fileOp == nil && !s.scanning
+	return id != "" && !s.isSection(id) && !strings.HasSuffix(id, placeholderSuffix) && !s.scanning
 }
 
 // folderAt is the folder a drop or a paste at row id goes to: the row's own,
@@ -76,7 +76,8 @@ func (s *State) moveInto(id, at string, fx flatte.Effects[State]) {
 func (s *State) moveTo(op *treeOperation, folder string, fx flatte.Effects[State]) {
 	op.to = pathJoin(folder, pathBase(op.from))
 	switch {
-	case s.root != op.stateRoot || !s.treeRootLive(op.root) || s.fileOp != nil:
+	case s.fileOpBusy():
+	case s.root != op.stateRoot || !s.treeRootLive(op.root):
 		s.notice = "Files changed meanwhile: " + pathBase(op.from) + " was not moved"
 	case s.targetOpen(op.root, op.to, op.from):
 		s.notice = "A file with that name is already open"
@@ -258,7 +259,7 @@ func (s *State) treeGhost(g bool, pal *theme.Palette) layout.Node {
 func (s *State) canCutTree(paste bool) bool {
 	id := s.filesTree().CursorID()
 	if paste {
-		return s.treeCut != "" && s.fileOp == nil && !s.scanning && id != ""
+		return s.treeCut != "" && !s.scanning && id != ""
 	}
 	return s.movable(id)
 }
@@ -268,6 +269,9 @@ func (s *State) canCutTree(paste bool) bool {
 func (s *State) cutTree() { s.treeCut = s.filesTree().CursorID() }
 
 func (s *State) pasteTree(fx flatte.Effects[State]) {
+	if s.fileOpBusy() { // what was cut stays so
+		return
+	}
 	id := s.treeCut
 	s.treeCut = ""
 	s.moveInto(id, s.filesTree().CursorID(), fx)

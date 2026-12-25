@@ -53,7 +53,7 @@ func (s *State) openMover(id string, fx flatte.Effects[State]) {
 	case s.scanning:
 		s.notice = "Files are still scanning"
 		return
-	case s.fileOp != nil || id == "" || s.isSection(id) || strings.HasSuffix(id, placeholderSuffix):
+	case s.fileOpBusy() || id == "" || s.isSection(id) || strings.HasSuffix(id, placeholderSuffix):
 		return
 	}
 	root, rel, ok := s.treeLocation(id)

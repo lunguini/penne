@@ -92,7 +92,13 @@ var errTaken = errors.New("that name already exists")
 // imports, and the user about what they answer (renamepreview.go), first.
 // Every way to move a file in Files comes through here, but Undo's.
 func (s *State) startMove(op *treeOperation, fx flatte.Effects[State]) {
-	op.mend = &mending{}
+	op.mend, op.inputs = &mending{}, s.inputs
+	if p := s.moveAsk; p != nil && p.moving.stateRoot == s.root {
+		s.dropMove(op)
+		s.notice = "First answer for " + p.oldName + ", which waits to be moved"
+		return
+	}
+	s.moveAsk = nil
 	if s.settings.cfg.Files.UpdateImports == config.UpdateImportsNever {
 		s.runTreeOperation(op, fx)
 		return
@@ -108,8 +114,13 @@ func (s *State) startMove(op *treeOperation, fx flatte.Effects[State]) {
 	given, giveUp := context.WithCancel(context.Background())
 	s.fileOp, op.giveUp = op, giveUp
 	s.renameWait.start(fx, "files.imports.wait", navigationPatience, "", func(s *State) {
-		if s.fileOp == op && !op.running && s.activeOverlay() == overlayNone {
-			s.renamePreview = &renamePreviewState{open: true, moving: op, waiting: true, pane: s.pane, oldName: pathBase(op.from), newName: op.target()}
+		if s.fileOp != op || op.running {
+			return
+		}
+		op.slow = true
+		if s.stillAt(op) {
+			s.renamePreview = s.previewOf(op)
+			s.renamePreview.waiting = true
 		}
 	})
 	budget, writes, root := s.deps.importsBudget, s.shared().writes, s.root
@@ -153,10 +164,92 @@ func (s *State) waitedForImports() {
 // offerMove says that the imports of op's file could not be looked up, and
 // offers to move it anyway.
 func (s *State) offerMove(op *treeOperation, reason string) {
+	p := s.previewOf(op)
+	p.failed = reason
+	s.askMove(p)
+}
+
+// previewOf is an empty preview of op.
+func (s *State) previewOf(op *treeOperation) *renamePreviewState {
+	return &renamePreviewState{open: true, moving: op, root: s.rootAbs(), pane: s.pane, oldName: pathBase(op.from), newName: op.target()}
+}
+
+// countInput counts what the user does, but for scrolling and pointing.
+func (s *State) countInput(ev flatte.Event) {
+	switch e := ev.(type) {
+	case flatte.KeyEvent, flatte.PasteEvent, flatte.MenuEvent:
+		s.inputs++
+	case flatte.MouseEvent:
+		if e.Action == flatte.MousePress && !isWheel(e.Button) {
+			s.inputs++
+		}
+	}
+}
+
+// stillAt reports that the user did nothing since they asked for op: what it
+// has to say may take the keyboard.
+func (s *State) stillAt(op *treeOperation) bool {
+	return s.inputs == op.inputs && s.activeOverlay() == overlayNone
+}
+
+// lookingForImports reports a move whose servers have not answered.
+func (s *State) lookingForImports() bool {
+	return s.fileOp != nil && s.fileOp.mend != nil && !s.fileOp.running
+}
+
+// askMove shows p, a move's question, to a user who waits for it: they did
+// nothing else since, or have its panel open. To another it is a line in the
+// status bar (moveNews), and takes no key meant for something else.
+func (s *State) askMove(p *renamePreviewState) {
+	op := p.moving
+	waited := s.stillAt(op) || s.renamePreview != nil && s.renamePreview.open && s.renamePreview.moving == op
 	s.waitedForImports()
-	s.dropMove(op)
+	s.dropMove(op) // nothing waits while the user looks
+	if waited {
+		s.renamePreview = p
+	} else {
+		s.moveAsk = p
+	}
+}
+
+const idMoveShow = "move.show"
+
+// moveNews is what the status bar says of a move that waits, for its servers
+// or for the user ("": of none, or its panel shows).
+func (s *State) moveNews() string {
+	if p := s.moveAsk; p != nil && p.moving.stateRoot == s.root {
+		name := p.moving.label()
+		if p.failed != "" {
+			return name + ": imports could not be looked up"
+		}
+		return name + ": " + p.changes()
+	}
+	if p := s.renamePreview; s.lookingForImports() && s.fileOp.slow && (p == nil || !p.waiting) {
+		return "Looking for the imports of " + pathBase(s.fileOp.from) + "…"
+	}
+	return ""
+}
+
+// showMove shows the move that waits, with the keyboard.
+func (s *State) showMove() {
+	if s.moveNews() == "" {
+		s.notice = "No move waits for an answer"
+		return
+	}
 	s.closeOverlay()
-	s.renamePreview = &renamePreviewState{open: true, moving: op, failed: reason, pane: s.pane, oldName: pathBase(op.from), newName: op.target()}
+	if p := s.moveAsk; p != nil {
+		s.moveAsk, p.pane = nil, s.pane
+		s.renamePreview = p
+		return
+	}
+	s.renamePreview = s.previewOf(s.fileOp)
+	s.renamePreview.waiting = true
+}
+
+func (s *State) showMoveItem() flatte.MenuItem {
+	item := s.commandItem(mShowMove)
+	item.Disabled = s.moveNews() == ""
+	return item
 }
 
 // stopMove gives up a move whose imports are being looked for.
@@ -363,16 +456,15 @@ func (s *State) planMove(op *treeOperation, edit lsp.WorkspaceEdit, writes uint6
 				s.runTreeOperation(op, fx)
 				return
 			}
-			s.waitedForImports()
-			p := &renamePreviewState{open: true, moving: op, root: s.rootAbs(), pane: s.pane, writes: writes,
-				oldName: pathBase(op.from), newName: op.target(), files: files, rows: previewRows(files, false)}
+			p := s.previewOf(op)
+			p.writes, p.files, p.rows = writes, files, previewRows(files, false)
 			if s.settings.cfg.Files.UpdateImports == config.UpdateImportsAlways && op.mend.missed == "" {
+				s.waitedForImports()
+				p.unasked = true
 				s.applyMove(p, fx)
 				return
 			}
-			s.dropMove(op) // nothing waits while the user looks
-			s.closeOverlay()
-			s.renamePreview = p
+			s.askMove(p)
 		})
 }
 
@@ -392,7 +484,11 @@ func (s *State) leaveImports(fx flatte.Effects[State]) {
 
 // canMoveNow reports whether op can still be done, and says when not.
 func (s *State) canMoveNow(op *treeOperation) bool {
-	if s.root != op.stateRoot || !s.treeRootLive(op.root) || s.fileOp != nil && s.fileOp != op {
+	if s.fileOp != op && s.fileOpBusy() {
+		s.notice += ": " + pathBase(op.from) + " was not moved"
+		return false
+	}
+	if s.root != op.stateRoot || !s.treeRootLive(op.root) {
 		s.notice = "Files changed meanwhile: " + pathBase(op.from) + " was not moved"
 		return false
 	}
@@ -457,6 +553,10 @@ func (s *State) applyMove(p *renamePreviewState, fx flatte.Effects[State]) {
 		case !s.canMoveNow(op):
 			s.dropMove(op)
 			return
+		case p.unasked && !s.stillAt(op) && (now.ask.size > 0 || len(now.ask.readOnly) > 0):
+			p.unasked = false
+			s.askMove(p)
+			return
 		case now.ask.size > 0 || len(now.ask.readOnly) > 0:
 			s.askToMove(p, now.ask, fx)
 			return
@@ -494,7 +594,7 @@ func (s *State) mendImports(op *treeOperation, m *fileMove, fx flatte.Effects[St
 	if mend == nil {
 		return // Undo's own move
 	}
-	set := &changeSet{name: op.label(), move: &movedPath{from: m.from, to: m.to}}
+	set := &changeSet{name: op.label(), move: &movedPath{from: m.from, to: m.to, made: op.made}}
 	done := func(s *State, steps []changeStep, missed string) {
 		s.shared().keepChange(set, s.deps.undoLimit)
 		if len(steps) > 0 {
@@ -563,6 +663,7 @@ func (s *State) mendImports(op *treeOperation, m *fileMove, fx flatte.Effects[St
 type movedPath struct {
 	from, to string
 	undone   bool
+	made     []string // the folders made for where it is, by absolute path
 }
 
 // now is where it is, and other where Undo (or Redo, once undone) puts it.
@@ -587,13 +688,16 @@ func (m *movedPath) follow(move *fileMove) {
 	} else {
 		m.to = move.disk(m.to)
 	}
+	for i, dir := range m.made {
+		m.made[i] = move.disk(dir)
+	}
 }
 
-// moveBack puts what set moved where it was (Redo: where it went); done
-// hears why it could not ("": it did).
-func (s *State) moveBack(set *changeSet, fx flatte.Effects[State], done func(s *State, reason string)) {
-	from, to, undoing := set.move.now(), set.move.other(), !set.move.undone
-	op := &treeOperation{kind: treeRename, stateRoot: s.root, root: s.rootAbs()}
+// movedBack is the operation that puts what set moved where it was (Redo:
+// where it went), and why there is none.
+func (s *State) movedBack(set *changeSet) (op *treeOperation, reason string) {
+	from, to := set.move.now(), set.move.other()
+	op = &treeOperation{kind: treeRename, stateRoot: s.root, root: s.rootAbs()}
 	rel, ok := within(op.root, from)
 	if f := s.folderOf(from); !ok && f != nil {
 		op.root = f.path
@@ -602,22 +706,49 @@ func (s *State) moveBack(set *changeSet, fx flatte.Effects[State], done func(s *
 	next, inside := within(op.root, to)
 	switch {
 	case !ok || !inside:
-		done(s, filepath.Base(from)+" is in another workspace")
-		return
-	case s.fileOp != nil || s.scanning:
-		done(s, "Files is busy")
-		return
+		return nil, filepath.Base(from) + " is in another workspace"
+	case s.fileOp != nil:
+		return nil, s.fileOpWords()
+	case s.scanning:
+		return nil, "Files are still scanning"
 	}
 	op.from, op.to = filepath.ToSlash(rel), filepath.ToSlash(next)
+	op.folder, op.clear = pathParent(op.to), set.move.made
+	return op, ""
+}
+
+// blocked is why op, of movedBack, cannot be done on disk ("": it can). It
+// runs off the loop.
+func (op *treeOperation) blocked() string {
+	from, to := op.path(op.from), op.path(op.to)
+	at, err := os.Lstat(from)
+	if err != nil {
+		return filepath.Base(from) + " is gone"
+	}
+	if there, err := os.Lstat(to); err == nil && !os.SameFile(at, there) {
+		return filepath.Base(to) + " is there again"
+	}
+	return ""
+}
+
+// moveBack puts what set moved where it was (Redo: where it went); done
+// hears why it could not ("": it did).
+func (s *State) moveBack(set *changeSet, fx flatte.Effects[State], done func(s *State, reason string)) {
+	from, to, undoing := set.move.now(), set.move.other(), !set.move.undone
+	op, reason := s.movedBack(set)
+	if reason != "" {
+		done(s, reason)
+		return
+	}
 	op.done = func(s *State, err error) {
 		if err != nil {
 			done(s, fileOperationNotice(treeRename, err))
 			return
 		}
 		if undoing { // by the names from before: this very move was followed too
-			set.move = &movedPath{from: to, to: from, undone: true}
+			set.move = &movedPath{from: to, to: from, undone: true, made: op.made}
 		} else {
-			set.move = &movedPath{from: from, to: to}
+			set.move = &movedPath{from: from, to: to, made: op.made}
 		}
 		done(s, "")
 	}

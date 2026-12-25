@@ -42,6 +42,7 @@ const (
 type renamePreviewState struct {
 	open          bool
 	moving        *treeOperation // it is of a file that moves, with these changes (movefiles.go)
+	unasked       bool           // the setting answered for the user (Always)
 	waiting       bool           // the imports are being looked for
 	failed        string         // or could not be, and why
 	root          string
