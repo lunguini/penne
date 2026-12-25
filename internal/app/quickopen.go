@@ -28,6 +28,8 @@ const (
 	quickLimit              = 200 // results ranked and kept
 	quickWidth              = 84  // panel columns, at most
 	quickPoints             = 520 // panel width in a window, at most
+	launcherWidest          = 110 // the launcher's in a wide frame, in columns
+	launcherPoints          = 760 // and in points
 	recentFiles             = 20  // opened files remembered for the empty query
 	quickRecentFiles        = 6
 	quickOpenTabs           = 8
@@ -61,6 +63,7 @@ const (
 	quickEntryCalc      // an arithmetic result, copied on Enter
 	quickEntryTheme     // a theme to switch to (Settings ▸ Theme's choices)
 	quickEntryWorkspace // a workspace to open (the switcher's)
+	quickEntryText      // find the query in the files' text (the Find window)
 )
 
 // quickOpen is the finder's state. candidates is a snapshot of the workspace's
@@ -171,10 +174,20 @@ type quickRank struct {
 
 // rows is how many results show at once (0 shown: not said yet).
 func (q *quickOpen) rows() int {
+	n := quickRows
 	if q.shown > 0 {
-		return q.shown
+		n = q.shown
 	}
-	return quickRows
+	if q.findsText() { // its row stays under them
+		n = max(n-1, 1)
+	}
+	return n
+}
+
+// findsText reports that the last entry is "Find '…' in Files", which
+// stays in view under the others as they scroll.
+func (q *quickOpen) findsText() bool {
+	return len(q.entries) > 0 && q.entries[len(q.entries)-1].kind == quickEntryText
 }
 
 // quickRoom is how many results the launcher has room for in the frame, beside
@@ -183,15 +196,24 @@ func (s *State) quickRoom() int { return s.popoverRows(quickRows, 4) }
 
 // quickSpan are the results drawn: those from the list's top, less at its end
 // when a low window has no room for the captions between them too, and moved
-// down so that the picked one is among them.
+// down so that the picked one is among them. The row that finds the query
+// in files is drawn under them and not counted.
 func (s *State) quickSpan(g bool) (top, end int) {
 	q := &s.quick
-	top, end = q.top, min(q.top+q.rows(), len(q.entries))
+	count := len(q.entries)
+	if q.findsText() {
+		count--
+	}
+	top = min(q.top, max(count-q.rows(), 0))
+	end = min(top+q.rows(), count)
 	if !g || s.line <= 0 {
 		return top, end
 	}
 	size := s.design().Size
 	room := float64(s.frameH)*s.line - TitleBarPoints - size.Control - 2*size.MenuInset
+	if q.findsText() {
+		room -= size.MenuRow
+	}
 	if q.footer(g) != "" { // two lines of it
 		room -= 2*size.Control + 2*size.MenuInset
 	}
@@ -498,7 +520,10 @@ func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, me
 			return nil, "Reading unsaved files' symbols…", false
 		}
 		sources := mergeServerSymbols(s.projectQuickSymbolSources(), s.serverSymbolSources(needle, fx))
-		return func() quickRank { return quickRank{entries: rankQuickSymbols(sources, needle, true)} }, "", false
+		catalog := q.catalog
+		return func() quickRank {
+			return quickRank{entries: append(rankQuickSymbols(sources, needle, true), quickTextEntry(catalog, needle)...)}
+		}, "", false
 	}
 	candidates, catalog := q.candidates, q.catalog
 	return func() quickRank { return rankQuickEntries(candidates, catalog, input, places) }, "", false
@@ -739,6 +764,9 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		s.closeQuick()
 		fx.SetClipboard(entry.result)
 		s.notice = "Copied " + entry.result
+	case quickEntryText:
+		s.closeQuick()
+		s.openFindFor(false, entry.result, "", fx)
 	case quickEntrySymbol:
 		s.acceptQuickSymbol(entry, fx, alternate)
 	}
@@ -855,11 +883,26 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	in.W = layout.Grow(1)
 
 	top, end := s.quickSpan(g)
-	rows := make([]kit.ListRow, 0, max(end-top, 0))
+	rows := make([]kit.ListRow, 0, max(end-top, 0)+1)
+	var others []string // the files drawn, to tell those of one name apart
 	for i := top; i < end; i++ {
+		if q.entries[i].kind == quickEntryFile {
+			others = append(others, q.entries[i].file.label)
+		}
+	}
+	add := func(i int) {
 		row := s.quickEntryRow(i, q.entries[i], i == q.cursor, g)
 		row.Group = q.entries[i].group
+		if q.entries[i].kind == quickEntryFile {
+			row.KeepEnd = keepDiffering(q.entries[i].file.label, others)
+		}
 		rows = append(rows, row)
+	}
+	for i := top; i < end; i++ {
+		add(i)
+	}
+	if q.findsText() {
+		add(len(q.entries) - 1)
 	}
 	empty := q.message
 	if empty == "" {
@@ -868,7 +911,7 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 			empty = "No matching files"
 		}
 	}
-	pop := kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer(g)}
+	pop := kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: launcherWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer(g)}
 	if g { // the title bar's search field opens into it: one surface, the query where the field was
 		pop.Anchor, pop.Over, pop.FieldIcon = idGoToFile, true, layout.IconSearch
 	}
@@ -925,6 +968,8 @@ func (q *quickOpen) footer(cmd bool) string {
 		hint = "↩ go to line"
 	case quickEntryCalc:
 		hint = "↩ copy result"
+	case quickEntryText:
+		hint = "↩ open Find in Files"
 	}
 	if q.entries[0].group != q.entries[len(q.entries)-1].group {
 		hint += "     ⇥ next section"
@@ -996,6 +1041,13 @@ func quickResultRuns(text string, labelRunes int, pos []int) []layout.Run {
 	return runs
 }
 
+// launcherWidth is the launcher's width: a picker's, or half the frame when
+// that is more, up to a line as long as is read at a glance: its rows are
+// names with their paths.
+func launcherWidth(frameW int, g bool) layout.Size {
+	return panelWidth(frameW, g, min(max(quickWidth, frameW/2), launcherWidest), max(quickPoints, launcherPoints))
+}
+
 // pickerWidth is the width of a finder-style panel (quick open, the
 // language and symbol pickers): quickWidth columns, less in a narrow
 // frame, and at most quickPoints in a window.
@@ -1044,6 +1096,33 @@ func (s *State) quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
 		r.Icon, r.IconColor = fileIcon(h.label), s.fileIconColor(h.label)
 	}
 	return r
+}
+
+// keepDiffering is how many bytes at the end of path's folder a row too
+// narrow for it keeps: from the folder that sets it apart from the other
+// paths of its name, or its last one.
+func keepDiffering(path string, others []string) int {
+	dir, name := parentPath(path), baseName(path)
+	if dir == "" {
+		return 0
+	}
+	parts, same := strings.Split(dir, "/"), 0
+	for _, other := range others {
+		if other == path || baseName(other) != name {
+			continue
+		}
+		folders := strings.Split(parentPath(other), "/")
+		n := 0
+		for n < len(parts)-1 && n < len(folders) && parts[len(parts)-1-n] == folders[len(folders)-1-n] {
+			n++
+		}
+		same = max(same, n)
+	}
+	keep := strings.Join(parts[len(parts)-1-same:], "/")
+	if len(keep) < len(dir) {
+		return len(keep) + 1 // and the slash before it
+	}
+	return len(keep)
 }
 
 // highlightRuns splits text (which starts at rune offset off in the

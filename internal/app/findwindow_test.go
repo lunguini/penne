@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/search"
 )
 
@@ -189,5 +191,180 @@ func TestFindWindowWheelScrollsItsList(t *testing.T) {
 	d.Send(key(flatte.KeyDown))
 	if fw.cursor != 1 || fw.top != 1 {
 		t.Fatalf("after ↓: pick %d, top %d", fw.cursor, fw.top)
+	}
+}
+
+// The launcher's last row, whatever else it found, looks for the words in
+// the files' text: it opens the Find window with them.
+func TestLauncherGoesOnToTheFilesText(t *testing.T) {
+	t.Parallel()
+	d, _, _ := searchWorkspace(t)
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "func handler")
+	d.Settle()
+	if e := s.quick.entries; len(e) != 1 || !strings.Contains(frameText(d.Frame()), "Find “func handler” in Files") {
+		t.Fatalf("%d entries:\n%s", len(e), frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if fw := &s.findWin; !fw.open || fw.files || fw.search.query.Value != "func handler" || len(hitTexts(&State{search: fw.search})) != 2 {
+		t.Fatalf("open %v, query %q, hits %v", fw.open, fw.search.query.Value, hitTexts(&State{search: fw.search}))
+	}
+	d.Send(key(flatte.KeyEscape))
+
+	// Under results it stays in view as they scroll; ↓ reaches it last,
+	// and a click takes it.
+	d.Resize(200, 14)
+	d.Send(cmdKey('p'))
+	typeText(d, "o")
+	d.Settle()
+	q := &s.quick
+	n := len(q.entries)
+	if n <= q.rows()+1 {
+		t.Fatalf("%d entries in %d rows: nothing to scroll", n, q.rows())
+	}
+	for i := range n {
+		text := frameText(d.Frame())
+		if q.cursor != i || !strings.Contains(text, "Find “o” in Files") {
+			t.Fatalf("at %d of %d (step %d):\n%s", q.cursor, n, i, text)
+		}
+		if _, ok := s.rects[quickRowPrefix+strconv.Itoa(i)]; !ok {
+			t.Fatalf("the picked row %d is not drawn:\n%s", i, text)
+		}
+		d.Send(key(flatte.KeyDown))
+	}
+	clickTarget(t, d, quickRowPrefix+strconv.Itoa(n-1))
+	d.Settle()
+	if !s.findWin.open || s.findWin.search.query.Value != "o" {
+		t.Fatalf("click: open %v, query %q", s.findWin.open, s.findWin.search.query.Value)
+	}
+	// Commands and lines are no text to look for.
+	for _, query := range []string{">zzz", ":4", ""} {
+		if r := rankQuickEntries(nil, q.catalog, query, false); (&quickOpen{entries: r.entries}).findsText() {
+			t.Errorf("%q ends in the files' text", query)
+		}
+	}
+}
+
+// Find in Folder…, and ⇧⌘F from a folder in Files, search that folder;
+// the next search is everywhere again, unless the user typed the globs.
+func TestFindInAFolder(t *testing.T) {
+	t.Parallel()
+	d, _, lib := searchWorkspace(t)
+	s := d.State()
+	hits := func() []string { return hitTexts(&State{search: s.findWin.search}) }
+	menu := func(id string) {
+		t.Helper()
+		if !slices.ContainsFunc(ContextMenu(s, treeRowPrefix+id), func(it flatte.MenuItem) bool { return it.Label == "Find in Folder…" }) {
+			t.Fatalf("no Find in Folder… for %q", id)
+		}
+		d.Send(flatte.MenuEvent{ID: action(actFindInFolder, id, "").ID})
+		d.Settle()
+	}
+	menu("api")
+	typeText(d, "handler")
+	d.Settle()
+	if got := hits(); s.findWin.search.include.Value != "./api" || !slices.Equal(got, []string{"api/routes.go:3", "api/routes.go:4"}) {
+		t.Fatalf("in api (%q): %v", s.findWin.search.include.Value, got)
+	}
+	d.Send(key(flatte.KeyEscape))
+	menu(filepath.ToSlash(lib))
+	if got := hits(); len(got) != 2 || !strings.HasSuffix(got[0], "serve.go:3") {
+		t.Fatalf("in lib (%q): %v", s.findWin.search.include.Value, got)
+	}
+	d.Send(key(flatte.KeyEscape))
+	menu(rootID)
+	if got := hits(); s.findWin.search.include.Value != "" || len(got) != 5 {
+		t.Fatalf("in the project (%q): %v", s.findWin.search.include.Value, got)
+	}
+	d.Send(key(flatte.KeyEscape))
+
+	// Where the tree's cursor starts is no folder picked.
+	s.focus.Select(int(PaneTree))
+	s.selectTreeID("api")
+	s.treePicked = ""
+	d.Send(cmdKey('f', flatte.ModShift))
+	if s.findWin.search.include.Value != "" {
+		t.Fatalf("⇧⌘F with nothing picked: %q", s.findWin.search.include.Value)
+	}
+	d.Send(key(flatte.KeyEscape))
+	clickTarget(t, d, treeRowPrefix+"api")
+	d.Send(cmdKey('f', flatte.ModShift))
+	d.Settle()
+	if got := hits(); s.findWin.search.include.Value != "./api" || len(got) != 2 {
+		t.Fatalf("⇧⌘F on api (%q): %v", s.findWin.search.include.Value, got)
+	}
+	d.Send(key(flatte.KeyEscape))
+	s.focus.Select(int(PaneEditor))
+	d.Send(cmdKey('f', flatte.ModShift))
+	d.Settle()
+	if got := hits(); s.findWin.search.include.Value != "" || len(got) != 5 {
+		t.Fatalf("⇧⌘F elsewhere (%q): %v", s.findWin.search.include.Value, got)
+	}
+	s.findWin.search.include.InsertText("*.md")
+	d.Send(key(flatte.KeyEscape))
+	d.Send(cmdKey('f', flatte.ModShift))
+	if s.findWin.search.include.Value != "*.md" {
+		t.Fatalf("the user's own glob: %q", s.findWin.search.include.Value)
+	}
+}
+
+// The Find window's replace field is folded away until its arrow or ⇧⌘H
+// opens it, then stays, in this window's life and the next.
+func TestFindWindowFoldsReplaceAway(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d, _, _ := searchWorkspace(t, stateAt(dir))
+	s := d.State()
+	s.focus.Select(int(PaneEditor))
+	shown := func() bool {
+		t.Helper()
+		_, ok := s.rects[idFindWin+strings.TrimPrefix(idSearchReplace, idSearchPane)]
+		if ok != s.findWin.replace {
+			t.Fatalf("the field shows: %v, want %v", ok, s.findWin.replace)
+		}
+		return ok
+	}
+	d.Send(cmdKey('f', flatte.ModShift))
+	typeText(d, "handler")
+	d.Settle()
+	rows := s.findWinRows()
+	if shown() {
+		t.Fatal("Replace shows at first")
+	}
+	d.Send(key(flatte.KeyTab))
+	if s.findWin.search.field != idSearchInclude {
+		t.Fatalf("Tab from the query: %s", s.findWin.search.field)
+	}
+	clickTarget(t, d, idFindWinArrow)
+	if !shown() || s.findWin.search.field != idSearchReplace || s.findWinRows() >= rows {
+		t.Fatalf("the arrow: shown %v, field %s, %d rows of %d", s.findWin.replace, s.findWin.search.field, s.findWinRows(), rows)
+	}
+	typeText(d, "serve")
+	if text := frameText(d.Frame()); !strings.Contains(text, "handlerserve") {
+		t.Fatalf("no preview of the replacement:\n%s", text)
+	}
+	d.Send(key(flatte.KeyEscape))
+	d.Send(cmdKey('f', flatte.ModShift))
+	d.Settle()
+	if !shown() || s.findWin.search.field != idSearchQuery {
+		t.Fatalf("opened again: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
+	}
+	if !restore.LoadPlace(s.restore.dir, idFindWin).Replace {
+		t.Fatal("not kept for the next launch")
+	}
+	// Folded, nothing previews a replacement and Replace is not in Tab's way.
+	clickTarget(t, d, idFindWinArrow)
+	if text := frameText(d.Frame()); shown() || strings.Contains(text, "handlerserve") {
+		t.Fatalf("folded:\n%s", text)
+	}
+	d.Send(cmdKey('h', flatte.ModShift))
+	if !shown() || s.findWin.search.field != idSearchReplace {
+		t.Fatalf("⇧⌘H: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
+	}
+	d.Send(cmdKey('h', flatte.ModShift))
+	if shown() || s.findWin.search.field != idSearchQuery {
+		t.Fatalf("⇧⌘H again: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
 	}
 }

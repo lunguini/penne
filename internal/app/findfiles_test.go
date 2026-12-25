@@ -10,10 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -561,5 +566,40 @@ func TestFindInFilesControlsInsideTheFields(t *testing.T) {
 	clickTarget(t, d, idSearchReplace)
 	if s.search.field != idSearchReplace {
 		t.Fatalf("a click on the replace text: field %q", s.search.field)
+	}
+}
+
+// A result's line is cut by its row's room: from its start where the match
+// then shows, else from a word before the match.
+func TestResultsAreCutByTheirRoom(t *testing.T) {
+	t.Parallel()
+	const line = "    const { firstOption, secondOption, thirdOption } = await loader.authStore(props.identifier, options);"
+	h := search.Hit{Text: line, Match: editor.Match{From: buffer.Pos{Col: strings.Index(line, "authStore")}, To: buffer.Pos{Col: strings.Index(line, "authStore") + len("authStore")}}}
+	row := func(h search.Hit, cols int) string {
+		node := hitRowFit(kit.ListRow{Plain: true}, h, func(text string, from, to int) []layout.Run {
+			return []layout.Run{{Text: text[:from]}, {Text: text[from:to]}, {Text: text[to:]}}
+		})
+		out, _ := layout.SolveAndCompose(node, cols, 1)
+		return strings.TrimSpace(ansi.Strip(out))
+	}
+	for _, tc := range []struct {
+		cols       int
+		start, end string
+	}{
+		{120, "const { firstOption", "options);"},
+		{90, "const { firstOption", "…"},
+		{60, "…thirdOption }", "…"},
+		{45, "…await loader.authStore(", "…"},
+		{24, "…loader.authStore(", "…"},
+	} {
+		got := row(h, tc.cols)
+		if !strings.HasPrefix(got, tc.start) || !strings.HasSuffix(got, tc.end) || !strings.Contains(got, "authStore") {
+			t.Errorf("%d columns: %q", tc.cols, got)
+		}
+	}
+	// A match near the start keeps the whole line's start, however narrow.
+	h = search.Hit{Text: "const authStore = useAuthStore();", Match: editor.Match{From: buffer.Pos{Col: 18}, To: buffer.Pos{Col: 30}}}
+	if got := row(h, 60); got != "const authStore = useAuthStore();" {
+		t.Errorf("with room: %q", got)
 	}
 }

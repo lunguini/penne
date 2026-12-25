@@ -8,19 +8,21 @@ import (
 
 // MatchTail reports a path one of patterns (path.Match globs) names: a
 // pattern matches its name, or the end of its path ("build/out" matches
-// every build/out). Files ▸ Hide and Find in Files' globs read patterns so.
+// every build/out), or, begun with "./", all of it ("./build" matches only
+// the one at the top). Files ▸ Hide and Find in Files' globs read patterns so.
 func MatchTail(patterns []string, p string) bool {
 	if len(patterns) == 0 {
 		return false
 	}
 	parts := strings.Split(filepath.ToSlash(p), "/")
 	for _, pat := range patterns {
-		pat = strings.Trim(strings.TrimSpace(pat), "/")
+		pat, top := strings.CutPrefix(strings.TrimSpace(pat), "./")
+		pat = strings.Trim(pat, "/")
 		if pat == "" {
 			continue
 		}
 		n := strings.Count(pat, "/") + 1
-		if n > len(parts) {
+		if n > len(parts) || top && n != len(parts) {
 			continue
 		}
 		if ok, err := path.Match(pat, strings.Join(parts[len(parts)-n:], "/")); err == nil && ok {

@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,9 +13,11 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // shopUsages opens the shop with Total's usages in the popover, or, kept,
@@ -173,5 +177,100 @@ func TestFindUsagesWithoutAFile(t *testing.T) {
 	d.Settle()
 	if d.State().navigation != nil {
 		t.Fatal("usages of nothing")
+	}
+}
+
+// The popover of usages is up to half the window tall, its rows whole and
+// their code in the editor's font and colors, cut around the name.
+func TestUsagesPopupShowsHalfAWindowOfCode(t *testing.T) {
+	t.Parallel()
+	d := launch(t, languageFixture(t))
+	f := openMain(t, d)
+	s := d.State()
+	r := navigationResult{}
+	for i := range 40 {
+		line := fmt.Sprintf("\t\treturn useStore(%d) // here", i)
+		if i == 3 {
+			line = "\tconst " + strings.Repeat("aVeryLongName, ", 20) + "store = useStore()"
+		}
+		r.targets = append(r.targets, navigationTarget{path: f.path, line: i, col: strings.Index(line, "useStore"), text: line, spans: lineSpans(f.path, line)})
+	}
+	r.total = len(r.targets)
+	s.showUsages("useStore", buffer.Pos{Line: 1}, r)
+	for _, window := range []bool{true, false} {
+		for _, height := range []int{50, 30} {
+			rects := listFrame(s, window, 180, height)
+			list, panel := rects[idNavigationList], rects[idNavigationPanel]
+			line := 1.0
+			if window {
+				line = windowMetrics.Line
+			}
+			half := float64(height) * line / 2
+			if panel.H > half+1 || panel.H < half*0.75 {
+				t.Errorf("window %v, %d lines: the popover is %v tall, want up to %v", window, height, panel.H, half)
+			}
+			shown := 0
+			for i := range r.targets {
+				row, ok := rects[navigationRowID(i)]
+				if !ok {
+					continue
+				}
+				shown++
+				if row.Y < list.Y-0.01 || row.Y+row.H > list.Y+list.H+0.01 {
+					t.Errorf("window %v: row %d is cut: %+v in %+v", window, i, row, list)
+				}
+			}
+			if want := s.navigationRows() - 1; shown != want { // and the file's
+				t.Errorf("window %v: %d usages shown, want %d", window, shown, want)
+			}
+		}
+	}
+	// ↓ to the last one and back up keeps the pick in view, with its file.
+	for range 45 {
+		d.Send(key(flatte.KeyDown))
+	}
+	if _, ok := listFrame(s, false, 180, 50)[navigationRowID(39)]; !ok || s.navigation.cursor != 39 {
+		t.Fatalf("the last usage is out of view: cursor %d, top %d", s.navigation.cursor, s.navigation.top)
+	}
+	for range 45 {
+		d.Send(key(flatte.KeyUp))
+	}
+	if s.navigation.top != 0 {
+		t.Fatalf("back at the first, the file's row is out of view: top %d", s.navigation.top)
+	}
+
+	pal := s.termPalette()
+	kinds := codePaletteOf(&pal).kinds
+	runs := codeRuns("return useStore(0)", 2, r.targets[0].spans, kinds, 7, 15)
+	var text string
+	colored, bold := map[string]bool{}, ""
+	for _, run := range runs {
+		text += run.Text
+		if run.Style.Role != layout.TextCode {
+			t.Errorf("%q is not in the code font", run.Text)
+		}
+		if run.Style.Fg != nil {
+			colored[run.Text] = true
+		}
+		if run.Style.Bold {
+			bold += run.Text
+		}
+	}
+	if text != "return useStore(0)" || !colored["return"] || bold != "useStore" {
+		t.Errorf("runs %+v", runs)
+	}
+}
+
+// A line of a Vue file is read as its script's, or as its template's when
+// it starts with a tag.
+func TestLineSpansOfAVueFile(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string]syntax.Kind{
+		"const store = useStore();": syntax.KindKeyword,
+		"  <NCheckbox />":           syntax.KindTag,
+	} {
+		if !slices.ContainsFunc(lineSpans("a.vue", line), func(sp syntax.Span) bool { return sp.Kind == want }) {
+			t.Errorf("%q: %+v has no kind %v", line, lineSpans("a.vue", line), want)
+		}
 	}
 }

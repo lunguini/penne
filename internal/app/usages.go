@@ -1,8 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
+
+	"charm.land/lipgloss/v2"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -11,6 +16,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // Find Usages shows a popover for the quick look; "Open in Pane" keeps the
@@ -132,13 +138,110 @@ func (s *State) keepUsages() {
 		if i == n.cursor {
 			sr.sel = len(sr.rows)
 		}
-		col := min(t.col, len(t.text))
-		m := editor.Match{From: buffer.Pos{Line: t.line, Col: col}, To: buffer.Pos{Line: t.line, Col: wordEnd(t.text, col)}}
-		sr.rows = append(sr.rows, searchRow{kind: searchHit, section: in, path: t.path, hit: search.HitIn(t.text, m)})
+		sr.rows = append(sr.rows, searchRow{kind: searchHit, section: in, path: t.path, hit: t.hit()})
 	}
 	s.closeNavigation()
 	s.setTool(toolSearch, true)
 	s.focus.Select(int(PaneSearch))
+}
+
+// hit is the target as a search's hit: the name on its line.
+func (t navigationTarget) hit() search.Hit {
+	col := min(t.col, len(t.text))
+	return search.Hit{Text: t.text, Match: editor.Match{From: buffer.Pos{Line: t.line, Col: col}, To: buffer.Pos{Line: t.line, Col: wordEnd(t.text, col)}}}
+}
+
+// usageColored is the longest line of a usage that is highlighted.
+const usageColored = 1000
+
+// colorUsages highlights the popover's lines off the loop, each by itself:
+// its file may not be open, and is not read whole for it.
+func (s *State) colorUsages(fx flatte.Effects[State]) {
+	n := s.navigation
+	if n == nil || n.kind != navigationReferences {
+		return
+	}
+	targets := slices.Clone(n.targets)
+	flatte.Latest(fx, "navigation.colors", func(ctx context.Context) ([][]syntax.Span, error) {
+		spans := make([][]syntax.Span, len(targets))
+		for i, t := range targets {
+			if ctx.Err() != nil {
+				break
+			}
+			if len(t.text) <= usageColored {
+				spans[i] = lineSpans(t.path, t.text)
+			}
+		}
+		return spans, ctx.Err()
+	}, func(s *State, spans [][]syntax.Span, err error) {
+		if err != nil || s.navigation != n || len(n.targets) != len(spans) {
+			return
+		}
+		for i := range n.targets {
+			n.targets[i].spans = spans[i]
+		}
+	})
+}
+
+// lineSpans highlights a line of path's by itself. A line of a file whose
+// language holds others (Vue) is its script's unless it starts with a tag.
+func lineSpans(path, line string) []syntax.Span {
+	lang, ok := syntax.Language(path)
+	if !ok {
+		return nil
+	}
+	if syntax.Holds(lang) && !strings.HasPrefix(strings.TrimSpace(line), "<") {
+		lang = "typescript"
+	}
+	if r, ok := syntax.HighlightLanguage(path, lang, []string{line}); ok && len(r.Lines) > 0 {
+		return r.Lines[0]
+	}
+	return nil
+}
+
+// usageRow is a usage in the popover: its line's number, then its code in
+// the editor's font and colors, cut around the name as a search's hit is.
+func (s *State) usageRow(t navigationTarget, digits int, r kit.ListRow, kinds map[syntax.Kind]lipgloss.Style) layout.Node {
+	meta := layout.TextStyle{Role: layout.TextMeta}
+	r.Code = true
+	r.Leading = []layout.Node{layout.Label{Align: layout.AlignEnd, Text: strconv.Itoa(t.line + 1), Style: meta, Reserve: []layout.Run{{Text: strings.Repeat("8", digits), Style: meta}}}}
+	if r.Selected { // plain on the selection's fill
+		kinds = nil
+	}
+	h := t.hit()
+	return hitRowFit(r, h, func(text string, from, to int) []layout.Run {
+		return codeRuns(text, h.Match.From.Col-from, t.spans, kinds, from, to)
+	})
+}
+
+// codeRuns is text, a piece of a line whose byte 0 is the line's byte at,
+// in the colors of the line's spans, with [from, to) bold.
+func codeRuns(text string, at int, spans []syntax.Span, kinds map[syntax.Kind]lipgloss.Style, from, to int) []layout.Run {
+	cuts := []int{0, from, to, len(text)}
+	styles := make([]layout.TextStyle, len(text))
+	for i := range styles {
+		styles[i].Role = layout.TextCode
+		styles[i].Bold = i >= from && i < to
+	}
+	for _, sp := range spans {
+		st, ok := kinds[sp.Kind]
+		a, z := min(max(sp.Start-at, 0), len(text)), min(max(sp.End-at, 0), len(text))
+		if !ok || a >= z {
+			continue
+		}
+		cuts = append(cuts, a, z)
+		for i := a; i < z; i++ {
+			styles[i].Fg, styles[i].Italic, styles[i].Underline = st.GetForeground(), st.GetItalic(), st.GetUnderline()
+		}
+	}
+	slices.Sort(cuts)
+	var runs []layout.Run
+	for i, a := range cuts[:len(cuts)-1] {
+		if z := cuts[i+1]; a < z {
+			runs = append(runs, layout.Run{Text: text[a:z], Style: styles[a]})
+		}
+	}
+	return runs
 }
 
 // leaveUsages gives the pane back to Find in Files, its last query run

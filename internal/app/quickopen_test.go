@@ -164,12 +164,8 @@ func TestQuickOpenKeysAndMouse(t *testing.T) {
 	// Typing never reaches the editor or the tree while the finder is open.
 	typeText(d, "zzzz")
 	d.Settle()
-	if len(s.quick.hits) != 0 || !strings.Contains(frameText(d.Frame()), "No matching results") {
+	if len(s.quick.hits) != 0 || len(s.quick.entries) != 1 || !strings.Contains(frameText(d.Frame()), "Find “READMEzzzz” in Files") {
 		t.Fatalf("no-match state: %v\n%s", quickPaths(s), frameText(d.Frame()))
-	}
-	d.Send(key(flatte.KeyEnter)) // nothing to open: stays open
-	if !s.quick.open {
-		t.Fatal("enter with no hits closed the finder")
 	}
 	d.Send(key(flatte.KeyEscape))
 	if s.quick.open {
@@ -731,5 +727,38 @@ func TestProjectSymbolIndexFirstPassIsNotRestarted(t *testing.T) {
 	s.syncProjectSymbolIndex([]string{"a.go"}, fx)
 	if index.generation != generation || index.pending["b.go"] != pending["b.go"] || index.pending["a.go"] == pending["a.go"] {
 		t.Fatalf("restarted: generation %d (was %d), pending %v (was %v)", index.generation, generation, index.pending, pending)
+	}
+}
+
+// A file's path too long for its row is cut in its middle: the folder that
+// tells files of one name apart stays.
+func TestQuickOpenKeepsTheFolderThatDiffers(t *testing.T) {
+	t.Parallel()
+	all := []string{"src/a/general/index.vue", "src/a/layout/index.vue", "src/login/modules/index.vue", "src/home/modules/index.vue", "main.go", "src/login/modules/other.vue"}
+	for path, want := range map[string]string{
+		all[0]: "/general",
+		all[1]: "/layout",
+		all[2]: "/login/modules",
+		all[3]: "/home/modules",
+		all[4]: "",
+		all[5]: "/modules",
+	} {
+		dir := parentPath(path)
+		if got := dir[len(dir)-keepDiffering(path, all):]; got != want {
+			t.Errorf("%s keeps %q, want %q", path, got, want)
+		}
+	}
+	long := "src/layouts/advanced/components/modules/theme-drawer/panels/sections/appearance/"
+	root := restoreRoot(t, map[string]string{long + "general/index.vue": "x\n", long + "layout/index.vue": "x\n"})
+	d := launch(t, root)
+	d.Resize(80, 40)
+	d.Send(cmdKey('p'))
+	typeText(d, "index.vue")
+	d.Settle()
+	text := frameText(d.Frame())
+	for _, want := range []string{"…/general", "…/layout"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q:\n%s", want, text)
+		}
 	}
 }

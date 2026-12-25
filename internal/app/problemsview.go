@@ -334,7 +334,7 @@ func (s *State) problemsPane(frameW int, g bool) layout.Node {
 	}
 	kids = append(kids, s.spacerLines(below))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idProblemsContent, W: layout.Grow(1)}, Children: kids}
-	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idProblemsView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, s.problems.scroll)
+	view := inPane(s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idProblemsView, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, s.problems.scroll))
 	return layout.Col{NodeBase: layout.NodeBase{ID: idProblemsPane, W: layout.Fixed(s.treeWidth(frameW)), H: layout.Grow(1), Box: s.paneBox()}, Children: []layout.Node{
 		header,
 		filters,

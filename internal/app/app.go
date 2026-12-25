@@ -108,6 +108,7 @@ type State struct {
 	joined     map[string]string               // folders without a row of their own, by the row that has them (joinFolders)
 	treeShown  string                          // the open file the tree last followed (followOpened)
 	treeTyping nameTyping                      // a name typed in the tree: Space is part of it
+	treePicked string                          // the row last picked in the tree, by key or click: not where its cursor starts
 	treeRowPts float64                         // a tree row's height in points (a window)
 	line       float64                         // a window's line height in points; 0 in a terminal
 	column     float64                         // and a column's width
@@ -976,6 +977,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			}
 		default:
 			s.tree.Handle(idTreeRows, k)
+			s.treePicked = s.tree.CursorID()
 		}
 		return
 	}
@@ -1059,6 +1061,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 	if s.focused() == PaneTree {
 		s.treeKey(k, fx)
+		s.treePicked = s.filesTree().CursorID()
 	}
 }
 
@@ -1111,6 +1114,7 @@ func (s *State) selectTreeID(id string) {
 	tree := s.filesTree()
 	if i, ok := tree.IndexOf(s.treeRowOf(id)); ok {
 		tree.SelectVisible(i)
+		s.treePicked = tree.CursorID()
 	}
 }
 

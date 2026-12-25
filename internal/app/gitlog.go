@@ -620,7 +620,7 @@ func (s *State) logClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // logWheel scrolls the list or the details under the wheel.
 func (s *State) logWheel(m flatte.MouseEvent) bool {
 	return s.gitLog.open && (s.glideList(&s.gitLog.scroll, m, idLogView, idLogContent, logRowPrefix) ||
-		s.glideList(&s.gitLog.tree.scroll, m, idLogTreeView, idLogTreeContent, logRefPrefix) ||
+		s.glideList(&s.gitLog.tree.scroll, m, idLogTreeView, idLogTreeContent, logRefPrefix, idLogTree) ||
 		s.glideList(&s.gitLog.detail.scroll, m, idLogDetails, idLogDetailsBody, logFilePrefix))
 }
 

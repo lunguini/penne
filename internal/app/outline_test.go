@@ -145,28 +145,31 @@ func TestOutlineKeysFilterAndJump(t *testing.T) {
 	if got := selected(); got != "Store" || len(s.outlineRows()) != 4 {
 		t.Fatalf("Left twice: %s rows %q", got, outlineNames(s.outlineRows()))
 	}
-	d.Send(char('l'))
+	d.Send(key(flatte.KeyRight))
 	if len(s.outlineRows()) != 7 {
-		t.Fatalf("l did not open the type: %q", outlineNames(s.outlineRows()))
+		t.Fatalf("Right did not open the type: %q", outlineNames(s.outlineRows()))
 	}
-	d.Send(char('j'))
+	d.Send(key(flatte.KeyDown))
 	if got := selected(); got != "Value" {
-		t.Fatalf("j: %s", got)
+		t.Fatalf("Down: %s", got)
 	}
 	d.Send(key(flatte.KeyEnter))
 	if s.focused() != PaneEditor || f.doc.Cursor() != (buffer.Pos{Line: 3, Col: 1}) {
 		t.Fatalf("Enter: focus %v cursor %+v", s.focused(), f.doc.Cursor())
 	}
 
-	// / types in the filter; Down returns to the rows.
+	// / types in the filter, where the arrows still move the pick.
 	s.focus.Select(int(PaneOutline))
 	d.Send(char('/'))
 	typeText(d, "get")
 	if got := outlineNames(s.outlineRows()); !slices.Equal(got, []string{"Store", " Get"}) || s.outline.filter.Value != "get" {
 		t.Fatalf("filter %q: %q", s.outline.filter.Value, got)
 	}
+	d.Send(key(flatte.KeyUp))
+	if got := selected(); got != "Store" || !s.outline.filterFocused {
+		t.Fatalf("Up in the filter: %s", got)
+	}
 	d.Send(key(flatte.KeyDown))
-	d.Send(key(flatte.KeyEnd))
 	d.Send(key(flatte.KeyEnter))
 	if f.doc.Cursor().Line != 7 || s.focused() != PaneEditor {
 		t.Fatalf("filtered jump: cursor %+v focus %v", f.doc.Cursor(), s.focused())
@@ -254,5 +257,59 @@ func TestOutlineViewWritesNoState(t *testing.T) {
 	s.outline.memo = memo
 	if s.outline.lines.view <= 0 {
 		t.Fatalf("the pane's height was not recorded: %v", s.outline.lines.view)
+	}
+}
+
+// Typing in the Outline narrows it, and Enter goes to the first match, not
+// the type it is listed under.
+func TestOutlineNarrowsAsANameIsTyped(t *testing.T) {
+	t.Parallel()
+	d := outlineApp(t, "main.go", outlineFixture)
+	s := d.State()
+	f := s.currentFile()
+	pick := func() string {
+		rows := s.outlineRows()
+		if i := outlineRowIndex(rows, s.outline.selected); i >= 0 {
+			return rows[i].symbol.Name
+		}
+		return ""
+	}
+	for _, tc := range []struct {
+		typed, pick string
+		line        int
+	}{
+		{"get", "Get", 7},
+		{"la", "Label", 10}, // l and j were moves once
+		{"st", "Store", 2},
+		{"NAME", "Name", 4},
+	} {
+		s.focus.Select(int(PaneOutline))
+		typeText(d, tc.typed)
+		if s.outline.filter.Value != tc.typed || pick() != tc.pick {
+			t.Fatalf("typed %q: filter %q, picked %q", tc.typed, s.outline.filter.Value, pick())
+		}
+		d.Send(key(flatte.KeyEnter))
+		if s.focused() != PaneEditor || f.doc.Cursor().Line != tc.line {
+			t.Fatalf("Enter on %q: focus %v, line %d", tc.pick, s.focused(), f.doc.Cursor().Line)
+		}
+		if s.outline.filter.Value != "" || len(s.outlineRows()) != 7 {
+			t.Fatalf("still narrowed to %q after the jump", s.outline.filter.Value)
+		}
+	}
+	// Escape gives the whole outline back, then the editor its keyboard;
+	// Enter with no match does nothing.
+	s.focus.Select(int(PaneOutline))
+	typeText(d, "zzz")
+	d.Send(key(flatte.KeyEnter))
+	if s.focused() != PaneOutline || s.outline.filter.Value != "zzz" {
+		t.Fatalf("Enter without a match: focus %v, filter %q", s.focused(), s.outline.filter.Value)
+	}
+	d.Send(key(flatte.KeyEscape))
+	if s.focused() != PaneOutline || len(s.outlineRows()) != 7 {
+		t.Fatalf("Escape: focus %v, rows %q", s.focused(), outlineNames(s.outlineRows()))
+	}
+	d.Send(key(flatte.KeyEscape))
+	if s.focused() != PaneEditor {
+		t.Fatalf("Escape again: focus %v", s.focused())
 	}
 }

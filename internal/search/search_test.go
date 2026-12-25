@@ -59,7 +59,8 @@ func TestRunFindsMatchesWithPreviews(t *testing.T) {
 	var got []string
 	for _, r := range results {
 		for _, h := range r.Hits {
-			got = append(got, r.File.Rel+":"+string(rune('0'+h.Match.From.Line))+":"+h.Preview[h.PFrom:h.PTo])
+			text, from, to := h.Preview(8)
+			got = append(got, r.File.Rel+":"+string(rune('0'+h.Match.From.Line))+":"+text[from:to])
 		}
 	}
 	want := []string{"deep/x/y.go:0:handler", "main.go:2:handler", "main.go:3:Handler", "main.go:3:handler", "vendor/lib.go:0:handler"}
@@ -72,8 +73,8 @@ func TestRunFindsMatchesWithPreviews(t *testing.T) {
 	}
 	for _, r := range results {
 		for _, h := range r.Hits {
-			if strings.HasPrefix(h.Preview, " ") || strings.HasPrefix(h.Preview, "\t") || len(h.Preview) > maxPreview+len("…") {
-				t.Errorf("%s: preview %q not trimmed", r.File.Rel, h.Preview)
+			if text, _, _ := h.Preview(200); strings.HasPrefix(text, " ") || strings.HasPrefix(text, "\t") || len(text) > maxPreview+200+2*len("…") {
+				t.Errorf("%s: preview %q not trimmed", r.File.Rel, text)
 			}
 		}
 		if r.File.Rel == "main.go" && (r.Hits[0].Match.From.Col != 6 || r.Hits[0].Match.To.Col != 13) {
@@ -182,20 +183,20 @@ func TestRunStopsWhenCancelled(t *testing.T) {
 
 func TestPreviewKeepsTheMatchInView(t *testing.T) {
 	t.Parallel()
-	line := "\t\t" + strings.Repeat("a", 200) + "needle" + strings.Repeat("b", 200)
+	line := "\t\t" + strings.Repeat("a", 200) + "needle" + strings.Repeat("b", 300)
 	from := strings.Index(line, "needle")
-	p, a, b := preview(line, from, from+6)
+	p, a, b := preview(line, from, from+6, 8)
 	if p[a:b] != "needle" || !strings.HasPrefix(p, "…") || !strings.HasSuffix(p, "…") || len(p) > maxPreview+2*len("…") {
 		t.Fatalf("preview %q [%d:%d]", p, a, b)
 	}
-	if p, a, b := preview("  x := needle()", 7, 13); p != "x := needle()" || p[a:b] != "needle" {
+	if p, a, b := preview("  x := needle()", 7, 13, 8); p != "x := needle()" || p[a:b] != "needle" {
 		t.Fatalf("short preview %q [%d:%d]", p, a, b)
 	}
 	// A match far into a short line still shows near the start.
 	short := "// tabStrip lays out a pane's tabs."
 	from = strings.LastIndex(short, "tabs")
-	p, a, b = preview(short, from, from+4)
-	if p[a:b] != "tabs" || a > previewLead+len("…") || !strings.HasPrefix(p, "…") {
+	p, a, b = preview(short, from, from+4, 8)
+	if p[a:b] != "tabs" || a > 8+len("…") || !strings.HasPrefix(p, "…") {
 		t.Fatalf("late match preview %q [%d:%d]", p, a, b)
 	}
 	if p != "…pane's tabs." {
@@ -204,12 +205,12 @@ func TestPreviewKeepsTheMatchInView(t *testing.T) {
 	// A cut that would fall in a short word takes the whole word.
 	code := "\treturn kit.Tabs{Items: s.tabItems(p)}.Layout()"
 	from = strings.Index(code, "Tabs")
-	if p, a, b := preview(code, from, from+4); p != "return kit.Tabs{Items: s.tabItems(p)}.Layout()" || p[a:b] != "Tabs" {
+	if p, a, b := preview(code, from, from+4, 8); p != "return kit.Tabs{Items: s.tabItems(p)}.Layout()" || p[a:b] != "Tabs" {
 		t.Fatalf("short word preview %q [%d:%d]", p, a, b)
 	}
 	code = "x := aVeryMuchLongerIdentifierName.Tabs()"
 	from = strings.Index(code, "Tabs")
-	if p, a, b := preview(code, from, from+4); p != "…Tabs()" || p[a:b] != "Tabs" {
+	if p, a, b := preview(code, from, from+4, 8); p != "…Tabs()" || p[a:b] != "Tabs" {
 		t.Fatalf("long word preview %q [%d:%d]", p, a, b)
 	}
 }
@@ -272,5 +273,30 @@ func TestRunKeepsContextLines(t *testing.T) {
 	}
 	if rs, _ := collect(t, files, Query{Text: "hit"}, 10); rs[0].Hits[0].Before != nil {
 		t.Fatal("context kept unasked")
+	}
+}
+
+// A folder's glob takes the files under it and in no other of its name,
+// whatever is in the name, in the project or a folder beside it.
+func TestFolderGlob(t *testing.T) {
+	t.Parallel()
+	files := slices.Concat(
+		tree(t, "", map[string]string{"api/a.go": "hit\n", "pkg/api/b.go": "hit\n", "blog/[slug], all/c.go": "hit\n"}),
+		tree(t, "lib", map[string]string{"api/d.go": "hit\n", "e.go": "hit\n"}))
+	lib := ""
+	for _, f := range files {
+		if f.Rel == "e.go" {
+			lib = filepath.Dir(f.Path)
+		}
+	}
+	for folder, want := range map[string]string{
+		"pkg/api":                      "pkg/api/b.go",
+		"blog/[slug], all":             "blog/[slug], all/c.go",
+		filepath.ToSlash(lib) + "/api": "api/d.go",
+	} {
+		rs, _ := collect(t, files, Query{Text: "hit", Include: []string{FolderGlob(folder)}}, 10)
+		if len(rs) != 1 || rs[0].File.Rel != want {
+			t.Errorf("under %q (%s): %+v", folder, FolderGlob(folder), rs)
+		}
 	}
 }

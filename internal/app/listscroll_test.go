@@ -91,7 +91,9 @@ func TestNavigationWheelScrollsTheList(t *testing.T) {
 	f := openMain(t, d)
 	s := d.State()
 	var targets []navigationTarget
-	for i := range navigationRows + 2 {
+	s.frameH = 24
+	const rows = 24/2 - 3 // half the frame, less the head and the borders
+	for i := range rows + 2 {
 		targets = append(targets, navigationTarget{path: f.path, line: 1, text: fmt.Sprintf("target %d", i)})
 	}
 	s.openNavigationPopup(navigationDefinitions, buffer.Pos{Line: 1}, targets, len(targets), false)

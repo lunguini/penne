@@ -33,20 +33,21 @@ func pickerRect(t *testing.T, s *State, id string, cols int) (layout.PointRect, 
 // 84 columns in a terminal.
 func checkPickerWidth(t *testing.T, s *State, id string, centered bool) {
 	t.Helper()
-	checkPickerWidthOn(t, s, id, centered, "")
+	checkPickerWidthOn(t, s, id, centered, "", 520, 520)
 }
 
 // checkPickerWidthOn is checkPickerWidth for a picker centered on the
 // node over (the title bar's search field), not the frame, when over is
-// set: its top level with that node's, where the field was.
-func checkPickerWidthOn(t *testing.T, s *State, id string, centered bool, over string) {
+// set: its top level with that node's, where the field was; and as wide as
+// at140 and at200 in frames of those columns.
+func checkPickerWidthOn(t *testing.T, s *State, id string, centered bool, over string, at140, at200 float64) {
 	t.Helper()
 	for _, tc := range []struct {
 		cols int
 		want float64
 	}{
-		{140, 520},
-		{200, 520},
+		{140, at140},
+		{200, at200},
 		{81, 73 * windowMetrics.Column}, // below the cap: the frame less eight columns
 		{60, 52 * windowMetrics.Column},
 	} {
@@ -72,14 +73,14 @@ func checkPickerWidthOn(t *testing.T, s *State, id string, centered bool, over s
 	}
 }
 
-func TestQuickOpenIsAtMost520PointsWide(t *testing.T) {
+func TestQuickOpenWidensWithTheWindow(t *testing.T) {
 	t.Parallel()
 	d := started(t)
 	d.Send(cmdKey('p'))
 	if !d.State().quick.open {
 		t.Fatal("⌘P did not open the finder")
 	}
-	checkPickerWidthOn(t, d.State(), idQuickOpen, true, idGoToFile)
+	checkPickerWidthOn(t, d.State(), idQuickOpen, true, idGoToFile, 84*windowMetrics.Column, 100*windowMetrics.Column)
 }
 
 func TestLanguagePickerIsAtMost520PointsWide(t *testing.T) {

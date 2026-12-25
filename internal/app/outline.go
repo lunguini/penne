@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ const (
 type outlineState struct {
 	filter        flatui.TextField
 	filterFocused bool
+	filtered      string // the filter the row picked is the first match of
 	selected      string
 	caret         string // the row last marked for the caret
 	collapsed     map[string]bool
@@ -141,7 +143,7 @@ func (s *State) syncOutline(fx flatte.Effects[State]) {
 		s.ensureStructure(f.openFile, fx)
 	}
 	if f.structure.loaded {
-		s.outlineRows() // the memo the view reads
+		s.pickOutlineMatch() // and the memo the view reads
 		s.revealOutlineCaret()
 	}
 }
@@ -187,6 +189,33 @@ func (s *State) revealOutlineCaret() {
 	}
 	s.outline.selected, s.outline.caret = rows[index].key, rows[index].key
 	s.revealOutlineRow(index)
+}
+
+// pickOutlineMatch picks the filter's first match when the filter has
+// changed: the first row that has its text, not the type it is shown under.
+// Cleared, the pick stays where it was.
+func (s *State) pickOutlineMatch() {
+	o, rows := &s.outline, s.outlineRows()
+	if o.filter.Value == o.filtered {
+		return
+	}
+	o.filtered = o.filter.Value
+	query := outlineQuery(o.filtered)
+	index := slices.IndexFunc(rows, func(r outlineRow) bool { return query != "" && outlineMatch(r.symbol, query) })
+	if index < 0 {
+		index = outlineRowIndex(rows, o.selected)
+	}
+	if index >= 0 {
+		o.selected = rows[index].key
+		s.revealOutlineRow(index)
+	}
+}
+
+// outlineQuery is the filter's text as names are matched with it.
+func outlineQuery(filter string) string { return strings.ToLower(strings.TrimSpace(filter)) }
+
+func outlineMatch(sym symbols.Symbol, query string) bool {
+	return strings.Contains(strings.ToLower(sym.Name), query)
 }
 
 func (s *State) outlineTypeKey(name string) (string, bool) {
@@ -246,10 +275,8 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 		}
 		rows = append(rows, s.listSpacer(len(outline)-end, per))
 	}
-	// The view holds the pane's inset, not the content: a long file's
-	// content is thousands of rows tall, and a padded node is painted whole.
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idOutlineContent, W: layout.Grow(1)}, Children: rows}
-	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idOutlineView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, s.outline.scroll)
+	view := inPane(s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idOutlineView, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, s.outline.scroll))
 	field := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true}, Children: []layout.Node{
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{filter}},
 	}}
@@ -358,10 +385,11 @@ func outlineRowNode(row outlineRow, selected, focused bool) layout.Node {
 	return r.Layout()
 }
 
-// outlineKey handles a key while the Outline has focus, as the Files tree
-// does: arrows (or hjkl) move and open or shut a type, Enter jumps, Escape
-// returns to the editor, and / types in the filter. It reports whether it
-// used the key.
+// outlineKey handles a key while the Outline has focus: arrows move and
+// open or shut a type, Enter jumps, Escape returns to the editor. Typing a
+// name narrows the rows to it, its first match picked; there ↑, ↓ and the
+// pages still move the pick, Enter jumps to it, and Escape clears the
+// filter. It reports whether it used the key.
 func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	o := &s.outline
 	if o.filterFocused {
@@ -369,15 +397,20 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		case flatte.KeyTab:
 			o.filterFocused = false
 			return false // Tab moves focus as anywhere else
-		case flatte.KeyEnter, flatte.KeyEscape, flatte.KeyDown:
-			o.filterFocused = false
+		case flatte.KeyEscape:
+			s.clearOutlineFilter()
+			return true
+		case flatte.KeyEnter, flatte.KeyUp, flatte.KeyDown, flatte.KeyPageUp, flatte.KeyPageDown:
+		default:
+			return s.inputEvent(k, fx)
+		}
+	} else if printableTreeQuery(k) && k.Rune != ' ' {
+		o.filterFocused = true
+		if k.Rune == '/' { // to the filter, as it is
 			return true
 		}
+		o.filter.SelectAll() // a new name
 		return s.inputEvent(k, fx)
-	}
-	if isRune(k, '/') {
-		o.filterFocused = true
-		return true
 	}
 	if k.Key == flatte.KeyEscape {
 		s.focusEditor()
@@ -385,28 +418,18 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	rows := s.outlineRows()
 	if len(rows) == 0 {
-		return false
+		return o.filterFocused
 	}
 	index := max(outlineRowIndex(rows, o.selected), 0)
 	row := rows[index]
-	page := s.outline.lines.page()
-	switch {
-	case k.Key == flatte.KeyUp || isRune(k, 'k'):
-		index--
-	case k.Key == flatte.KeyDown || isRune(k, 'j'):
-		index++
-	case k.Key == flatte.KeyPageUp:
-		index -= page
-	case k.Key == flatte.KeyPageDown:
-		index += page
-	case k.Key == flatte.KeyHome:
-		index = 0
-	case k.Key == flatte.KeyEnd:
-		index = len(rows) - 1
-	case k.Key == flatte.KeyEnter:
+	switch k.Key {
+	case flatte.KeyEnter:
+		if o.filterFocused {
+			s.clearOutlineFilter()
+		}
 		s.jumpOutlineRow(row)
 		return true
-	case k.Key == flatte.KeyLeft || isRune(k, 'h'):
+	case flatte.KeyLeft:
 		switch {
 		case row.children && row.open:
 			o.setCollapsed(row.key, true)
@@ -415,18 +438,31 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 				index--
 			}
 		}
-	case k.Key == flatte.KeyRight || isRune(k, 'l'):
+	case flatte.KeyRight:
 		if row.children && !row.open {
 			o.setCollapsed(row.key, false)
 		}
 	default:
-		return false
+		var list flatui.List
+		list.SetCount(len(rows))
+		list.SetHeight(s.outline.lines.page())
+		list.Select(index)
+		if !list.Handle(idOutlineView, k) {
+			return false
+		}
+		index = list.Cursor()
 	}
 	rows = s.outlineRows() // a type opened or shut
 	index = min(max(index, 0), len(rows)-1)
 	o.selected = rows[index].key
 	s.revealOutlineRow(index)
 	return true
+}
+
+// clearOutlineFilter lists every row again, the keyboard on them.
+func (s *State) clearOutlineFilter() {
+	s.cancelFieldPaste(&s.outline.filter)
+	s.outline.filter, s.outline.filterFocused = flatui.TextField{}, false
 }
 
 func (s *State) jumpOutlineRow(row outlineRow) {
@@ -471,7 +507,7 @@ func (s *State) mouseOutlineScroll(m flatte.MouseEvent) bool {
 }
 
 func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]bool) []outlineRow {
-	query = strings.ToLower(strings.TrimSpace(query))
+	query = outlineQuery(query)
 	groups := make(map[string]*outlineGroup)
 	var roots []outlineRow
 	for _, sym := range all {
@@ -509,11 +545,11 @@ func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]b
 	var rows []outlineRow
 	for _, root := range roots {
 		group := groups[root.symbol.Name]
-		rootMatch := query == "" || strings.Contains(strings.ToLower(root.symbol.Name), query)
+		rootMatch := query == "" || outlineMatch(root.symbol, query)
 		childMatches := 0
 		if group != nil {
 			for _, child := range group.children {
-				if query == "" || strings.Contains(strings.ToLower(child.Name), query) {
+				if query == "" || outlineMatch(child, query) {
 					childMatches++
 				}
 			}
@@ -526,7 +562,7 @@ func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]b
 			continue
 		}
 		for _, child := range group.children {
-			if query != "" && !rootMatch && !strings.Contains(strings.ToLower(child.Name), query) {
+			if query != "" && !rootMatch && !outlineMatch(child, query) {
 				continue
 			}
 			rows = append(rows, outlineRow{key: outlineSymbolKey(child), symbol: child, depth: 1})
