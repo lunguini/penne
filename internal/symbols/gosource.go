@@ -35,10 +35,15 @@ func (f goFile) pos(p token.Pos) buffer.Pos {
 	return buffer.Pos{Line: at.Line - 1, Col: at.Column - 1}
 }
 
-// GoMethods is where a Go file declares methods, each with what has it:
-// Logger.Logf.
-func GoMethods(source string) map[buffer.Pos]string {
-	out := map[buffer.Pos]string{}
+// GoMethod is a method as a Go file declares it.
+type GoMethod struct {
+	Of       string // Logger.Logf
+	Abstract bool   // an interface's
+}
+
+// GoMethods is where a Go file declares methods.
+func GoMethods(source string) map[buffer.Pos]GoMethod {
+	out := map[buffer.Pos]GoMethod{}
 	file, ok := readGo(source)
 	if !ok {
 		return out
@@ -48,7 +53,7 @@ func GoMethods(source string) map[buffer.Pos]string {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
 			if n.Recv != nil && len(n.Recv.List) == 1 {
-				out[file.pos(n.Name.Pos())] = cmp.Or(baseName(n.Recv.List[0].Type), "type") + "." + n.Name.Name
+				out[file.pos(n.Name.Pos())] = GoMethod{Of: cmp.Or(baseName(n.Recv.List[0].Type), "type") + "." + n.Name.Name}
 			}
 		case *ast.TypeSpec:
 			if t, ok := n.Type.(*ast.InterfaceType); ok {
@@ -57,7 +62,7 @@ func GoMethods(source string) map[buffer.Pos]string {
 		case *ast.InterfaceType:
 			for _, m := range n.Methods.List {
 				for _, name := range m.Names {
-					out[file.pos(name.Pos())] = cmp.Or(in[n], "interface") + "." + name.Name
+					out[file.pos(name.Pos())] = GoMethod{cmp.Or(in[n], "interface") + "." + name.Name, true}
 				}
 			}
 		}

@@ -52,13 +52,13 @@ func TestGoZeros(t *testing.T) {
 func TestGoMethods(t *testing.T) {
 	t.Parallel()
 	got := GoMethods("package p\n\ntype L interface{ A(); B() }\n\nfunc (l *T[K]) C() {}\n\nvar x interface{ D() }\n\nfunc E() {}\n\nfunc (T) F() { x. }\n")
-	want := map[buffer.Pos]string{{Line: 2, Col: 18}: "L.A", {Line: 2, Col: 23}: "L.B", {Line: 4, Col: 15}: "T.C", {Line: 6, Col: 17}: "interface.D", {Line: 10, Col: 9}: "T.F"}
+	want := map[buffer.Pos]GoMethod{{Line: 2, Col: 18}: {"L.A", true}, {Line: 2, Col: 23}: {"L.B", true}, {Line: 4, Col: 15}: {"T.C", false}, {Line: 6, Col: 17}: {"interface.D", true}, {Line: 10, Col: 9}: {"T.F", false}}
 	if len(got) != len(want) {
 		t.Errorf("got %v", got)
 	}
 	for at, name := range want {
 		if got[at] != name {
-			t.Errorf("at %v is %q, want %q", at, got[at], name)
+			t.Errorf("at %v is %v, want %v", at, got[at], name)
 		}
 	}
 }
