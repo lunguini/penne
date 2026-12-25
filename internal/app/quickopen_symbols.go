@@ -357,57 +357,64 @@ func (s *State) projectQuickSymbolSources() func() []quickSymbolSource {
 	})
 }
 
+// rankQuickSymbols ranks sources' symbols by their names. A project has tens
+// of thousands: only those that are shown become entries.
 func rankQuickSymbols(sources []quickSymbolSource, query string, project bool) []quickEntry {
-	var entries []quickEntry
+	type ref struct{ source, symbol int }
+	n := 0
 	for _, source := range sources {
-		for _, symbol := range source.symbols {
+		n += len(source.symbols)
+	}
+	refs, names := make([]ref, 0, n), make([]string, 0, n)
+	for i, source := range sources {
+		for j := range source.symbols {
+			symbol := &source.symbols[j]
 			if project && (symbol.Kind == symbols.KindField || symbol.Kind == symbols.KindInterfaceMethod || symbol.Container != "" && symbol.Kind != symbols.KindMethod && !symbol.Member) {
 				continue
 			}
-			indent := ""
-			if symbol.Container != "" {
-				indent = "  "
-			}
-			label := indent + symbolKindGlyph(symbol.Kind) + " " + symbol.Name
-			detail := quickSymbolKind(symbol.Kind)
-			if symbol.Container != "" {
-				detail += " · " + symbol.Container
-			}
-			switch {
-			case project && source.path != "":
-				detail += " · " + filepath.ToSlash(source.path) + ":" + fmt.Sprint(symbol.Line+1)
-			default: // the current file: its name is already in the tab
-				detail += " · line " + fmt.Sprint(symbol.Line+1)
-			}
-			text := quickDisplayText(label, detail, "")
-			entries = append(entries, quickEntry{
-				kind: quickEntrySymbol, group: "Symbols", key: fmt.Sprintf("symbol:%s:%d:%d:%s", source.openPath, symbol.Line, symbol.Col, symbol.Name),
-				symbolPath: source.openPath, symbol: symbol, projectSymbol: project,
-				label: label, detail: detail, text: text, labelRunes: len([]rune(label)), icon: layout.IconBlank,
-			})
+			refs, names = append(refs, ref{i, j}), append(names, symbol.Name)
 		}
-	}
-	if query == "" {
-		return entries[:min(len(entries), quickLimit)]
-	}
-	texts := make([]string, len(entries))
-	for i := range entries {
-		texts[i] = entries[i].symbol.Name
 	}
 	var ranked []quickEntry
-	for _, hit := range fuzzy.Rank(query, texts, quickLimit) {
-		entry := entries[hit.Index]
-		entry.pos, entry.score = hit.Pos, hit.Score
-		shift := 2 // the kind's mark and a space
-		if entry.symbol.Container != "" {
-			shift += 2 // child labels have a two-cell visual indent
-		}
-		for i := range entry.pos {
-			entry.pos[i] += shift
+	for _, hit := range fuzzy.Rank(query, names, quickLimit) {
+		r := refs[hit.Index]
+		entry := quickSymbolEntry(sources[r.source], sources[r.source].symbols[r.symbol], project)
+		if query != "" {
+			entry.pos, entry.score = hit.Pos, hit.Score
+			shift := 2 // the kind's mark and a space
+			if entry.symbol.Container != "" {
+				shift += 2 // child labels have a two-cell visual indent
+			}
+			for i := range entry.pos {
+				entry.pos[i] += shift
+			}
 		}
 		ranked = append(ranked, entry)
 	}
 	return ranked
+}
+
+func quickSymbolEntry(source quickSymbolSource, symbol symbols.Symbol, project bool) quickEntry {
+	indent := ""
+	if symbol.Container != "" {
+		indent = "  "
+	}
+	label := indent + symbolKindGlyph(symbol.Kind) + " " + symbol.Name
+	detail := quickSymbolKind(symbol.Kind)
+	if symbol.Container != "" {
+		detail += " · " + symbol.Container
+	}
+	switch {
+	case project && source.path != "":
+		detail += " · " + filepath.ToSlash(source.path) + ":" + fmt.Sprint(symbol.Line+1)
+	default: // the current file: its name is already in the tab
+		detail += " · line " + fmt.Sprint(symbol.Line+1)
+	}
+	return quickEntry{
+		kind: quickEntrySymbol, group: "Symbols", key: fmt.Sprintf("symbol:%s:%d:%d:%s", source.openPath, symbol.Line, symbol.Col, symbol.Name),
+		symbolPath: source.openPath, symbol: symbol, projectSymbol: project,
+		label: label, detail: detail, text: quickDisplayText(label, detail, ""), labelRunes: len([]rune(label)), icon: layout.IconBlank,
+	}
 }
 
 // symbolKindGlyph is a definition kind's mark in the launcher's symbol

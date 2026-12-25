@@ -12,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/symbols"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -121,5 +122,25 @@ func TestGraftLeavesTheListsReadElsewhere(t *testing.T) {
 	}
 	if findEntry(&s.entries, "a/b/c.go") == nil || !slices.ContainsFunc(s.quickFiles().all()(), func(c quickCandidate) bool { return c.path == "a/b/c.go" }) {
 		t.Error("the folder's file is not listed")
+	}
+}
+
+// Of a project's symbols, only those the launcher shows become its entries.
+func TestSymbolEntriesAreMadeForWhatShows(t *testing.T) {
+	source := func(n int) []quickSymbolSource {
+		out := quickSymbolSource{path: "a.go", openPath: "a.go"}
+		for i := range n {
+			out.symbols = append(out.symbols, symbols.Symbol{Name: fmt.Sprintf("Handler%d", i), Kind: symbols.KindFunction, Line: i})
+		}
+		return []quickSymbolSource{out}
+	}
+	few, many := source(quickLimit), source(40*quickLimit)
+	if n := len(rankQuickSymbols(many, "hand", true)); n != quickLimit {
+		t.Fatalf("%d entries", n)
+	}
+	a := testing.AllocsPerRun(3, func() { rankQuickSymbols(few, "hand", true) })
+	b := testing.AllocsPerRun(3, func() { rankQuickSymbols(many, "hand", true) })
+	if b > 2*a {
+		t.Errorf("%v allocations for %d symbols, %v for %d", a, quickLimit, b, 40*quickLimit)
 	}
 }
