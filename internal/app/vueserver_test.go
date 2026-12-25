@@ -291,3 +291,40 @@ func TestAcceptedCompletionMakesItsImport(t *testing.T) {
 		t.Fatalf("%q, caret %v", f.doc.Line(2), got)
 	}
 }
+
+// An import that comes when another file shows is followed in the file it
+// was made in.
+func TestAnImportThatComesLateIsFollowedInItsFile(t *testing.T) {
+	t.Parallel()
+	ts, answer := lsptest.New(), make(chan struct{})
+	ts.Completion = func(context.Context, *protocol.CompletionParams) (protocol.CompletionResult, error) {
+		return protocol.CompletionItemSlice{{Label: "computed"}}, nil
+	}
+	ts.ResolveCompletion = func(ctx context.Context, it *protocol.CompletionItem) (*protocol.CompletionItem, error) {
+		select {
+		case <-answer:
+		case <-ctx.Done():
+		}
+		it.AdditionalTextEdits = []protocol.TextEdit{{Range: appRange(0, 0, 0, 0), NewText: "import { computed } from 'vue'\n"}}
+		return it, nil
+	}
+	d := launch(t, restoreRoot(t, map[string]string{"package.json": "{}", "a.ts": "const a = 1\nconst b = \n", "b.ts": "const c = 1\n"}), withVueServers(lsptest.New(), ts, "node", "typescript-language-server"))
+	openAll(t, d, "b.ts", "a.ts")
+	s := d.State()
+	f := s.files["a.ts"]
+	waitFor(t, d, "a server that completes", func(s *State) bool { return s.completingService(f) != nil })
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 1, Col: 10}, false)
+	typeText(d, "comp")
+	d.Send(ctrlSpace)
+	waitFor(t, d, "the suggestion", func(s *State) bool { return s.completion.open && len(s.completion.hits) > 0 })
+	d.Send(key(flatte.KeyTab))
+	d.Send(flatte.MenuEvent{ID: mPrevTab}) // not settled: the answer is still out
+	if s.currentFile().path != "b.ts" {
+		t.Fatalf("shows %q", s.currentFile().path)
+	}
+	close(answer)
+	waitFor(t, d, "the import", func(*State) bool { return f.doc.Line(0) == "import { computed } from 'vue'" })
+	if _, left := f.doc.TakeChange(); left {
+		t.Fatal("what is tied to a.ts's lines did not follow the import")
+	}
+}

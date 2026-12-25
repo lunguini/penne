@@ -531,7 +531,7 @@ func (s *State) importAccepted(f *paneFileView, it completionItem, text buffer.T
 					return
 				}
 			}
-			s.afterEdit(d.ReplaceRanges(at, texts, true), fx)
+			s.afterFileEdit(f.openFile, d.ReplaceRanges(at, texts, true), fx) // another file may show by now
 		})
 }
 
