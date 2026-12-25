@@ -1,0 +1,67 @@
+  1   4 | use a::b;
+  2   4 | use a::{
+  3     |     c,
+  4     | };
+  5     |
+  6   7 | /// One
+  7     | /// two.
+  8     | #[derive(Debug)]
+  9  11 | pub struct Box {
+ 10     |     size: u32,
+ 11     | }
+ 12     |
+ 13  15 | enum Kind {
+ 14     |     A,
+ 15     | }
+ 16     |
+ 17  19 | trait Named {
+ 18     |     fn name(&self) -> String;
+ 19     | }
+ 20     |
+ 21  40 | impl Named for Box {
+ 22  39 |     fn name(&self) -> String {
+ 23  24 |         if self.size > 1 {
+ 24     |             a()
+ 25  27 |         } else {
+ 26     |             b()
+ 27     |         }
+ 28  30 |         for i in 0..2 {
+ 29     |             b(i);
+ 30     |         }
+ 31  38 |         match self.size {
+ 32  34 |             1 => {
+ 33     |                 a()
+ 34     |             }
+ 35  37 |             _ => b(
+ 36     |                 1,
+ 37     |             ),
+ 38     |         }
+ 39     |     }
+ 40     | }
+ 41     |
+ 42  54 | mod tests {
+ 43  53 |     fn one() {
+ 44  46 |         let x = vec![
+ 45     |             1,
+ 46     |         ];
+ 47  49 |         let y = Box {
+ 48     |             size: 1,
+ 49     |         };
+ 50  52 |         let z = [
+ 51     |             1,
+ 52     |         ];
+ 53     |     }
+ 54     | }
+ 55     |
+ 56  60 | macro_rules! pick {
+ 57  59 |     ($a:expr) => {
+ 58     |         $a
+ 59     |     };
+ 60     | }
+ 61     |
+ 62  67 | fn load<T>(x: T)
+ 63     | where
+ 64     |     T: Named,
+ 65  67 | {
+ 66     |     x.name()
+ 67     | }

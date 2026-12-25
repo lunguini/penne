@@ -1,0 +1,71 @@
+  1     | <?php
+  2     |
+  3     | namespace A;
+  4     |
+  5   6 | use A\B;
+  6     | use A\C;
+  7     |
+  8  10 | /**
+  9     |  * A box.
+ 10     |  */
+ 11     | #[Entity]
+ 12  56 | class Box extends Shape
+ 13     | {
+ 14     |     use Named;
+ 15     |
+ 16  55 |     public function open(int $a): int
+ 17     |     {
+ 18  19 |         if ($a > 1) {
+ 19     |             b();
+ 20  21 |         } elseif ($a > 0) {
+ 21     |             c();
+ 22  24 |         } else {
+ 23     |             d();
+ 24     |         }
+ 25  27 |         foreach ($list as $x) {
+ 26     |             b($x);
+ 27     |         }
+ 28  30 |         for ($i = 0; $i < 1; $i++) {
+ 29     |             b($i);
+ 30     |         }
+ 31  33 |         while ($a > 1) {
+ 32     |             $a--;
+ 33     |         }
+ 34  38 |         switch ($a) {
+ 35  37 |             case 1:
+ 36     |                 b();
+ 37     |                 break;
+ 38     |         }
+ 39  41 |         $m = match ($a) {
+ 40     |             1 => b(),
+ 41     |         };
+ 42  43 |         try {
+ 43     |             b();
+ 44  45 |         } catch (E $e) {
+ 45     |             c();
+ 46  48 |         } finally {
+ 47     |             d();
+ 48     |         }
+ 49  51 |         $f = function () {
+ 50     |             return 1;
+ 51     |         };
+ 52  54 |         return [
+ 53     |             'a' => 1,
+ 54     |         ];
+ 55     |     }
+ 56     | }
+ 57     |
+ 58  61 | interface Named
+ 59     | {
+ 60     |     public function name();
+ 61     | }
+ 62     |
+ 63  66 | trait Sized
+ 64     | {
+ 65     |     public $size;
+ 66     | }
+ 67     |
+ 68  71 | function load()
+ 69     | {
+ 70     |     return 1;
+ 71     | }

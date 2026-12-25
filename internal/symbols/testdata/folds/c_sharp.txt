@@ -1,0 +1,98 @@
+  1   2 | using System;
+  2     | using System.Linq;
+  3     |
+  4  98 | namespace Deep
+  5     | {
+  6   7 |     /// One
+  7     |     /// two.
+  8     |     [Table("box")]
+  9  82 |     public class Box : Shape
+ 10     |     {
+ 11  19 |         #region Sizes
+ 12  18 |         public int Size
+ 13     |         {
+ 14  17 |             get
+ 15     |             {
+ 16     |                 return 1;
+ 17     |             }
+ 18     |         }
+ 19     |         #endregion
+ 20     |
+ 21     |         [HttpGet]
+ 22  76 |         public int Open(int a)
+ 23     |         {
+ 24  27 |             if (a > 1)
+ 25     |             {
+ 26     |                 B();
+ 27     |             }
+ 28  31 |             else
+ 29     |             {
+ 30     |                 C();
+ 31     |             }
+ 32  35 |             foreach (var x in list)
+ 33     |             {
+ 34     |                 B(x);
+ 35     |             }
+ 36  38 |             for (int i = 0; i < a; i++) {
+ 37     |                 B(i);
+ 38     |             }
+ 39  42 |             while (a > 1)
+ 40     |             {
+ 41     |                 a--;
+ 42     |             }
+ 43  51 |             switch (a)
+ 44     |             {
+ 45  47 |                 case 1:
+ 46     |                     B();
+ 47     |                     break;
+ 48  50 |                 default:
+ 49     |                     C();
+ 50     |                     break;
+ 51     |             }
+ 52  55 |             try
+ 53     |             {
+ 54     |                 B();
+ 55     |             }
+ 56  59 |             catch (Exception e)
+ 57     |             {
+ 58     |                 C();
+ 59     |             }
+ 60  63 |             finally
+ 61     |             {
+ 62     |                 D();
+ 63     |             }
+ 64  67 |             using (var f = Open())
+ 65     |             {
+ 66     |                 B(f);
+ 67     |             }
+ 68  71 |             list.ForEach(x =>
+ 69     |             {
+ 70     |                 B(x);
+ 71     |             });
+ 72  75 |             return new Point
+ 73     |             {
+ 74     |                 X = 1,
+ 75     |             };
+ 76     |         }
+ 77     |
+ 78  81 |         public Box()
+ 79     |         {
+ 80     |             B();
+ 81     |         }
+ 82     |     }
+ 83     |
+ 84  87 |     public interface INamed
+ 85     |     {
+ 86     |         string Name();
+ 87     |     }
+ 88     |
+ 89  92 |     public enum Kind
+ 90     |     {
+ 91     |         A,
+ 92     |     }
+ 93     |
+ 94  97 |     public struct Point
+ 95     |     {
+ 96     |         public int X;
+ 97     |     }
+ 98     | }

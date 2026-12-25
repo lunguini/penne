@@ -1,0 +1,66 @@
+  1     | package a;
+  2     |
+  3   4 | import a.B;
+  4     | import a.C;
+  5     |
+  6   8 | /**
+  7     |  * A box.
+  8     |  */
+  9     | @Entity
+ 10  54 | public class Box extends Shape {
+ 11     |     @Override
+ 12  49 |     public int open(int a)
+ 13     |     {
+ 14  15 |         if (a > 1) {
+ 15     |             return a;
+ 16  18 |         } else {
+ 17     |             b();
+ 18     |         }
+ 19  21 |         for (int i = 0; i < a; i++) {
+ 20     |             b(i);
+ 21     |         }
+ 22  24 |         for (int i : list) {
+ 23     |             b(i);
+ 24     |         }
+ 25  27 |         while (a > 1) {
+ 26     |             a--;
+ 27     |         }
+ 28  34 |         switch (a) {
+ 29  31 |             case 1:
+ 30     |                 b();
+ 31     |                 break;
+ 32  33 |             default:
+ 33     |                 c();
+ 34     |         }
+ 35  36 |         try {
+ 36     |             b();
+ 37  38 |         } catch (Exception e) {
+ 38     |             c();
+ 39  41 |         } finally {
+ 40     |             d();
+ 41     |         }
+ 42  44 |         Runnable r = () -> {
+ 43     |             b();
+ 44     |         };
+ 45  47 |         int[] x = {
+ 46     |             1,
+ 47     |         };
+ 48     |         return a;
+ 49     |     }
+ 50     |
+ 51  53 |     Box() {
+ 52     |         super();
+ 53     |     }
+ 54     | }
+ 55     |
+ 56  58 | interface Named {
+ 57     |     String name();
+ 58     | }
+ 59     |
+ 60  62 | enum Kind {
+ 61     |     A,
+ 62     | }
+ 63     |
+ 64  66 | record Point(int x) {
+ 65     |     static int y;
+ 66     | }

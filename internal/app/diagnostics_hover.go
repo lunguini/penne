@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -37,6 +39,7 @@ type diagnosticHoverState struct {
 	pointerY int
 	anchor   buffer.Pos
 	items    []diagnostic
+	link     string  // where the link under the pointer leads
 	word     [2]int  // the name under the pointer, in bytes of the line; none: equal
 	version  uint64  // the document's, which doc is of
 	doc      docText // the name's documentation; none yet, or none at all: no blocks
@@ -45,7 +48,9 @@ type diagnosticHoverState struct {
 }
 
 // says reports that the hover has something to show.
-func (h *diagnosticHoverState) says() bool { return len(h.items) > 0 || len(h.doc.doc.Blocks) > 0 }
+func (h *diagnosticHoverState) says() bool {
+	return len(h.items) > 0 || len(h.doc.doc.Blocks) > 0 || h.link != ""
+}
 
 func (s *State) stopDiagnosticHover() {
 	if s.diagnosticHover.scope != nil {
@@ -117,11 +122,18 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 		}
 	}
 	width := pickerWidth(frameW, g)
+	if h.link != "" {
+		children = append(children, layout.Label{Text: h.link, Truncate: true})
+		if len(h.items) == 0 {
+			width = layout.Fixed(infoWidth(ansi.StringWidth(h.link), v.body.W))
+		}
+	}
 	if doc := h.doc; len(doc.doc.Blocks) > 0 && h.version == h.file.doc.Version() {
-		if len(h.items) > 0 {
+		if len(children) > 0 {
 			children = append(children, layout.Rule{Hairline: true})
-		} else { // as wide as what it says, as Quick Documentation is
-			cells := infoWidth(doc.width, v.body.W)
+		}
+		if len(h.items) == 0 { // as wide as what it says, as Quick Documentation is
+			cells := infoWidth(max(doc.width, ansi.StringWidth(h.link)), v.body.W)
 			width = layout.Fixed(cells)
 			x = max(min(x, float64(v.body.W-cells)), 0)
 			mark = v.pointAnchor(idDiagnosticAnchor, x, y)
@@ -188,6 +200,12 @@ func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State])
 	if svc := s.servingService(f); !inGutter && svc != nil && !s.settings.cfg.Editor.NoHoverDocs {
 		word = nameAt(f.doc.Line(p.Line), p.Col)
 	}
+	leads := ""
+	if link, ok := codeLinkAt(f, p); ok && !inGutter && link.leads() {
+		if leads = s.linkSays(link); leads != "" {
+			word = [2]int{link.from, link.to}
+		}
+	}
 	if len(items) == 0 && word[0] == word[1] {
 		s.stopDiagnosticHover()
 		return
@@ -213,7 +231,7 @@ func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State])
 	s.diagnosticHover = diagnosticHoverState{
 		scope: scope, file: f, pane: s.pane, line: p.Line,
 		pointerX: m.X, pointerY: m.Y,
-		anchor: buffer.Pos{Line: p.Line, Col: anchorCol}, items: items, word: word, version: f.doc.Version(),
+		anchor: buffer.Pos{Line: p.Line, Col: anchorCol}, items: items, link: leads, word: word, version: f.doc.Version(),
 	}
 	_ = flatte.ScopeEvery(scope, fx, diagnosticHoverDelay, func(s *State, _ time.Time) {
 		if s.diagnosticHover.scope != scope {

@@ -63,6 +63,32 @@ func (s *Service) implementationOne(ctx context.Context, q PositionQuery) ([]Loc
 	return c.implementationRequest(ctx, q)
 }
 
+// TypeDefinition asks the server for the definition of the type of what is at
+// q.At, as Definition does for the name.
+func (s *Service) TypeDefinition(ctx context.Context, q PositionQuery) ([]Location, error) {
+	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.TypeDefinition }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
+		result, err := c.server.TypeDefinition(ctx, &protocol.TypeDefinitionParams{TextDocumentPositionParams: c.position(q)})
+		return definitionLocations(result), err
+	})
+}
+
+// Declaration asks the server for the declaration of the name at q.At, where
+// it tells that from the definition: a C function's in its header.
+func (s *Service) Declaration(ctx context.Context, q PositionQuery) ([]Location, error) {
+	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.Declaration }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
+		result, err := c.server.Declaration(ctx, &protocol.DeclarationParams{TextDocumentPositionParams: c.position(q)})
+		if links, ok := result.(protocol.DeclarationLinkSlice); ok {
+			out := make([]Location, len(links))
+			for i, link := range links {
+				out[i] = Location{URI: string(link.TargetURI), Range: rangeFrom(link.TargetSelectionRange)}
+			}
+			return out, err
+		}
+		places, _ := result.(protocol.DefinitionResult)
+		return definitionLocations(places), err
+	})
+}
+
 // References asks the server for the references at q.At after q.Version of
 // q.URI has synced.
 func (s *Service) References(ctx context.Context, q ReferenceQuery) ([]Location, error) {

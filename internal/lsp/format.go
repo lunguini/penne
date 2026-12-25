@@ -22,7 +22,8 @@ type DocumentQuery struct {
 }
 
 // Formatting asks the server to format the whole document; the edits are in
-// the document's LSP coordinates (UTF-16).
+// the document's LSP coordinates (UTF-16). Of two servers it is s's own: the
+// other knows only a part of the document.
 func (s *Service) Formatting(ctx context.Context, q DocumentQuery) ([]TextEdit, error) {
 	c, err := s.whenSynced(ctx, q.URI, q.Version)
 	if err != nil {
@@ -35,13 +36,33 @@ func (s *Service) Formatting(ctx context.Context, q DocumentQuery) ([]TextEdit, 
 	defer cancel()
 	result, err := c.server.Formatting(ctx, &protocol.DocumentFormattingParams{
 		TextDocument: c.identifier(q.URI),
-		Options: protocol.FormattingOptions{
-			TabSize:      q.TabSize,
-			InsertSpaces: q.InsertSpaces,
-		},
+		Options:      q.options(),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return textEdits(result), nil
+}
+
+// RangeFormatting is Formatting for r alone, from a server that offers it
+// (Offers.RangeFormatting).
+func (s *Service) RangeFormatting(ctx context.Context, q DocumentQuery, r Range) ([]TextEdit, error) {
+	c, err := s.whenSynced(ctx, q.URI, q.Version)
+	if err != nil {
+		return nil, err
+	}
+	if !c.offers.RangeFormatting {
+		return nil, ErrNotOffered
+	}
+	ctx, cancel := patiently(ctx)
+	defer cancel()
+	result, err := c.server.RangeFormatting(ctx, &protocol.DocumentRangeFormattingParams{TextDocument: c.identifier(q.URI), Range: protocolRange(r), Options: q.options()})
+	if err != nil {
+		return nil, err
+	}
+	return textEdits(result), nil
+}
+
+func (q DocumentQuery) options() protocol.FormattingOptions {
+	return protocol.FormattingOptions{TabSize: q.TabSize, InsertSpaces: q.InsertSpaces}
 }

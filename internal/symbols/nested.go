@@ -54,14 +54,21 @@ func (st *Stepper) nestedSteps(r Span) *steps {
 
 // inspectNested adds what lang's nested ranges hold to st: the
 // definitions and fold ranges of each, and the elements around them.
-func inspectNested(st *Structure, lang, source string, folds bool) {
+func inspectNested(st *Structure, lang, source string, folds bool, tab int) {
 	lines := strings.Split(source, "\n")
 	found := syntax.NestedIn(lang, lines)
 	for _, n := range found.Nested {
-		if n.Lang == "" || n.Expr && (!folds || n.Start.Line == n.End.Line) {
+		if n.Lang == "" && (n.Expr || !folds) || n.Expr && (!folds || n.Start.Line == n.End.Line) {
 			continue
 		}
-		in := inspect(n.Lang, syntax.Mask(lines, n), folds)
+		mode := inspectSymbols
+		switch {
+		case n.Expr:
+			mode = inspectInner
+		case folds:
+			mode = inspectFolds
+		}
+		in := inspect(n.Lang, syntax.Mask(lines, n), mode, tab)
 		if !n.Expr { // an expression's names are not the file's definitions
 			st.Symbols = append(st.Symbols, in.Symbols...)
 		}
@@ -74,5 +81,5 @@ func inspectNested(st *Structure, lang, source string, folds bool) {
 		st.Folds = append(st.Folds, Fold{Start: e.Start, End: e.End})
 	}
 	st.Folds = append(st.Folds, regionsIn(lines, markupMarker)...)
-	st.Folds = widest(st.Folds)
+	st.Folds = settled(st.Folds)
 }

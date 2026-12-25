@@ -200,6 +200,8 @@ type State struct {
 	navigation        *navigationPopup
 	bookmarks         []restore.Bookmark
 	hierarchy         *hierarchyPopup // an open call or type hierarchy
+	names             nameMarks       // the uses of the name at the caret (namemarks.go)
+	extras            pause           // before the shown files' links are asked for (codelinks.go)
 	inlay             inlayState      // the pending inlay-hint request (inlay.go)
 	navigationSeq     uint64
 	renameWait        pause // the wait before a rename that is out says so

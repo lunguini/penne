@@ -31,6 +31,44 @@ type stepQueue struct {
 	pending  int
 	inFlight bool
 	run      func(fx flatte.Effects[State])
+	trail    []stepTaken // Extend Selection's steps that led to the selections now
+}
+
+// stepTaken is a step of Extend Selection in a file, in one pane: Shrink Selection
+// takes it back while what it made is still selected.
+type stepTaken struct {
+	file          *openFile
+	pane          int // its viewID
+	version       uint64
+	before, after []editor.Sel
+	primary       int // the primary selection's index before
+}
+
+// took notes a step, the first of a new trail unless it goes on from the
+// last one.
+func (q *stepQueue) took(t stepTaken) {
+	if n := len(q.trail); n > 0 && !q.trail[n-1].leadsTo(t.file, t.pane, t.before) {
+		q.trail = nil
+	}
+	if !slices.Equal(t.before, t.after) {
+		q.trail = append(q.trail, t)
+	}
+}
+
+// back is the last step, taken off the trail, when it led to sels in f.
+func (q *stepQueue) back(f *openFile, pane int, sels []editor.Sel) (stepTaken, bool) {
+	n := len(q.trail)
+	if n == 0 || !q.trail[n-1].leadsTo(f, pane, sels) {
+		q.trail = nil
+		return stepTaken{}, false
+	}
+	t := q.trail[n-1]
+	q.trail = q.trail[:n-1]
+	return t, true
+}
+
+func (t stepTaken) leadsTo(f *openFile, pane int, sels []editor.Sel) bool {
+	return t.file == f && t.pane == pane && t.version == f.doc.Version() && slices.Equal(t.after, sels)
 }
 
 // queued reports whether press joins the steps waiting on a parse; it is
@@ -68,6 +106,14 @@ func (s *State) stepSelection(shrink bool, fx flatte.Effects[State]) {
 		return
 	}
 	sels, primary := v.Sels()
+	if shrink {
+		if t, ok := s.steps.back(f, s.activePane().viewID, sels); ok {
+			v.SetSels(t.before, t.primary)
+			s.ensureVisible()
+			s.steps.landed(false, fx)
+			return
+		}
+	}
 	source, lang, path, version, pane := v.Text().String(), f.lang, f.path, v.Version(), s.pane
 	flatte.Go(fx, "selection.step:"+path, func(context.Context) (stepResult, error) {
 		st := symbols.NewStepper(lang, source)
@@ -103,6 +149,10 @@ func (s *State) stepSelection(shrink bool, fx flatte.Effects[State]) {
 		}
 		v.SetSels(out, primary)
 		v.Move(true, func(p buffer.Pos) buffer.Pos { return p }) // each selection's goal is its own again
+		if !shrink {
+			after, _ := v.Sels()
+			s.steps.took(stepTaken{file: f, pane: s.activePane().viewID, version: version, before: sels, after: after, primary: primary})
+		}
 		s.ensureVisible()
 		s.steps.landed(false, fx) // the presses waiting follow this step
 	})

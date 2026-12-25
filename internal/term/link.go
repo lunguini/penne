@@ -268,7 +268,15 @@ func urlRangeAt(text []rune, i int) (string, int, int) {
 		return "", 0, 0
 	}
 	str := string(text)
-	b := len(string(text[:i]))
+	u, from, to := URLIn(str, len(string(text[:i])))
+	from = utf8.RuneCountInString(str[:from])
+	return u, from, from + utf8.RuneCountInString(str[to-len(u):to])
+}
+
+// URLIn is the web address written in str over byte b, and the bytes it
+// takes ("" and none: there is none), less the punctuation that ends a
+// sentence or closes a bracket it did not open.
+func URLIn(str string, b int) (u string, from, to int) {
 	for _, m := range webURL.FindAllStringIndex(str, -1) {
 		if b < m[0] || b >= m[1] {
 			continue
@@ -280,8 +288,7 @@ func urlRangeAt(text []rune, i int) (string, int, int) {
 		if p, err := url.Parse(u); err != nil || p.Host == "" {
 			return "", 0, 0
 		}
-		from := utf8.RuneCountInString(str[:m[0]])
-		return u, from, from + utf8.RuneCountInString(u)
+		return u, m[0], m[0] + len(u)
 	}
 	return "", 0, 0
 }

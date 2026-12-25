@@ -25,7 +25,8 @@ const organizeImports = string(protocol.CodeActionKindSourceOrganizeImports)
 
 // reformat asks the language server to format the whole file with the
 // editor's tab size and spaces, and applies what it answers (IntelliJ's
-// ⌥⌘L): one undo step, the carets where their text moved.
+// ⌥⌘L): one undo step, the carets where their text moved. With a selection
+// it formats the lines of that alone (formatselection.go).
 func (s *State) reformat(fx flatte.Effects[State]) {
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() {
@@ -36,29 +37,33 @@ func (s *State) reformat(fx flatte.Effects[State]) {
 		s.notice = s.needsServer("Reformat")
 		return
 	}
+	if ranges := selectedBlocks(s.currentFile().doc); len(ranges) > 0 {
+		s.reformatLines(svc, f, ranges, fx)
+		return
+	}
 	s.syncLanguageText(svc, f)
 	version, pane := f.doc.Version(), s.pane
 	query := s.formatQuery(f)
 	service := svc.service
-	flatte.Latest(fx, "edit.format", func(ctx context.Context) ([]lsp.TextEdit, error) {
+	text := f.doc.Text()
+	flatte.Latest(fx, "edit.format", func(ctx context.Context) ([]editor.Replacement, error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
-		return service.Formatting(ctx, query)
-	}, func(s *State, edits []lsp.TextEdit, err error) {
+		edits, err := service.Formatting(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		return formatEdits(ctx, text, edits)
+	}, func(s *State, reps []editor.Replacement, err error) {
 		if err != nil || s.files[f.path] != f || f.doc.Version() != version || s.pane != pane {
 			if err != nil && s.files[f.path] == f {
 				s.notice = "Reformat failed: " + err.Error()
 			}
 			return
 		}
-		if len(edits) == 0 {
+		if len(reps) == 0 {
 			s.notice = "Already formatted"
 			return
-		}
-		text := f.doc.Text()
-		reps := make([]editor.Replacement, len(edits))
-		for i, te := range edits {
-			reps[i] = editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText}
 		}
 		s.replaceInFile(f, reps, fx)
 		s.ensureVisible()
@@ -130,7 +135,7 @@ func (s *State) needsServer(what string) string {
 func commandName(id string) string { return strings.TrimSuffix(commandOf(id).label, "…") }
 
 // serverCommands need a language server for the file.
-var serverCommands = []string{mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+var serverCommands = []string{mGoToImplementation, mGoToTypeDefinition, mNextUse, mPrevUse, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 	mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy}
 
 // whyNot says in a line why a refactoring or navigation command cannot run
@@ -156,7 +161,7 @@ func (s *State) whyNot(id string) string {
 		return ""
 	}
 	f := s.currentFile()
-	if slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mFindUsages || id == mGoToTest || id == mGenerate {
+	if slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mGoToDeclaration || id == mFindUsages || id == mGoToTest || id == mGenerate {
 		if !f.ready() {
 			return commandName(id) + " works in a file's code"
 		}

@@ -63,7 +63,7 @@ func wantFolds(t *testing.T, folds []Fold, want ...[2]int) {
 func TestInspectVue(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{vueFixture, strings.ReplaceAll(vueFixture, "\n", "\r\n")} {
-		got := Inspect("vue", source)
+		got := Inspect("vue", source, 4)
 		wantFolds(t, got.Folds,
 			[2]int{0, 4}, [2]int{1, 3}, [2]int{6, 21}, [2]int{7, 8}, [2]int{10, 11}, [2]int{12, 14}, [2]int{15, 17}, [2]int{18, 20},
 			[2]int{23, 34}, [2]int{24, 33}, [2]int{25, 32}, [2]int{27, 31}, [2]int{36, 40}, [2]int{37, 39})
@@ -107,10 +107,10 @@ func TestFoldsOfElementsImportsAndRegions(t *testing.T) {
 		{"css", "/* #region a */\n.a {\n  b: c;\n}\n/* #endregion */\n", [][2]int{{0, 4}, {1, 3}}},
 		{"json", "{\n  \"a\": [\n    1\n  ]\n}\n", [][2]int{{0, 4}, {1, 3}}},
 	} {
-		got := Inspect(tt.lang, tt.source).Folds
+		got := Inspect(tt.lang, tt.source, 4).Folds
 		t.Run(tt.lang, func(t *testing.T) { wantFolds(t, got, tt.want...) })
 	}
-	mark := Inspect("swift", "// MARK: - One\nlet a = 1\n\n// MARK: - Two\nlet b = 1\n").Folds
+	mark := Inspect("swift", "// MARK: - One\nlet a = 1\n\n// MARK: - Two\nlet b = 1\n", 4).Folds
 	if len(mark) != 0 {
 		t.Errorf("a MARK folds: %v", mark)
 	}

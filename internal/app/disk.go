@@ -129,7 +129,7 @@ func (s *State) holdStale() {
 		}
 		f.outdated = !f.outdated
 		f.diagnostics = diagnostics{changes: f.diagnostics.changes + 1}
-		f.tokens, f.inlays = semanticTokens{}, inlayHints{}
+		f.tokens, f.inlays, f.extras = semanticTokens{}, inlayHints{}, codeExtras{}
 		if s.diagnosticHover.file == f {
 			s.stopDiagnosticHover()
 		}

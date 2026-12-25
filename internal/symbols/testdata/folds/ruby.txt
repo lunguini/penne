@@ -1,0 +1,53 @@
+  1     | require "a"
+  2     | require "b"
+  3     |
+  4   5 | # One
+  5     | # two.
+  6  53 | module Deep
+  7  52 |   class Box < Shape
+  8  47 |     def open(a)
+  9  10 |       if a > 1
+ 10     |         b
+ 11  12 |       elsif a > 0
+ 12     |         c
+ 13  14 |       else
+ 14     |         d
+ 15     |       end
+ 16  18 |       unless a
+ 17     |         b
+ 18     |       end
+ 19  21 |       while a
+ 20     |         a -= 1
+ 21     |       end
+ 22  28 |       case a
+ 23  25 |       when 1
+ 24     |         b
+ 25     |         c
+ 26  27 |       else
+ 27     |         c
+ 28     |       end
+ 29  30 |       begin
+ 30     |         b
+ 31  32 |       rescue E => e
+ 32     |         c
+ 33  34 |       ensure
+ 34     |         d
+ 35     |       end
+ 36  38 |       list.each do |x|
+ 37     |         b(x)
+ 38     |       end
+ 39  41 |       list.map { |x|
+ 40     |         b(x)
+ 41     |       }
+ 42  46 |       {
+ 43  45 |         a: [
+ 44     |           1,
+ 45     |         ],
+ 46     |       }
+ 47     |     end
+ 48     |
+ 49  51 |     def self.close
+ 50     |       1
+ 51     |     end
+ 52     |   end
+ 53     | end

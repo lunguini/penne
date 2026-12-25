@@ -461,6 +461,37 @@ func designSurfaces() []designSurface {
 			f.doc.SetCursor(buffer.Pos{Line: 14, Col: 4}, false)
 			return s
 		}},
+		{"name-marks", func(t *testing.T) *State { // count where it is used, beside a hint and a find match
+			s := hintedSurface(t)
+			f := s.currentFile()
+			f.inlays.set([]lsp.InlayHint{{At: lsp.Position{Line: 13, Character: 6}, Label: "int", Kind: lsp.InlayType, PaddingLeft: true}}, f.doc.Text(), 0, f.doc.Lines())
+			f.doc.SetCursor(buffer.Pos{Line: 15, Col: 20}, false)
+			s.names = nameMarks{file: f.openFile, version: f.doc.Version(), places: []namePlace{{13, 1, 6, true}, {14, 24, 29, false}, {15, 18, 23, false}}}
+			return s
+		}},
+		{"swatches", func(t *testing.T) *State { // before a style's colors, one of them the ground's; the other ways to write one
+			root := copyFixture(t)
+			src := ".shop {\n  color: #336699;\n  background: rgba(200, 60, 40, 0.5);\n  border-color: red;\n  outline: #1e1e1d;\n  fill: #fdfdfd;\n}\n"
+			if err := os.WriteFile(filepath.Join(root, "shop.css"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := testScannedState(t, root, "shop.css")
+			f := s.currentFile()
+			at := func(line, col int, c color.NRGBA) lsp.Color {
+				return lsp.Color{Range: lsp.Range{Start: lsp.Position{Line: uint32(line), Character: uint32(col)}}, Color: c}
+			}
+			f.extras.colors.lines = swatchLines([]lsp.Color{
+				at(1, 9, color.NRGBA{0x33, 0x66, 0x99, 0xff}), at(2, 14, color.NRGBA{200, 60, 40, 0x80}), at(3, 16, color.NRGBA{0xff, 0, 0, 0xff}),
+				at(4, 11, color.NRGBA{0x1e, 0x1e, 0x1d, 0xff}), at(5, 8, color.NRGBA{0xfd, 0xfd, 0xfd, 0xff}),
+			}, f.doc.Text())
+			f.doc.SetCursor(buffer.Pos{Line: 1, Col: 9}, false)
+			_, _ = s.openQuickFix(f, colorAsk)
+			s.quickFix.pending = false
+			for _, title := range []string{"rgb(51, 102, 153)", "hsl(210, 50%, 40%)", "oklch(50.35% 0.1 249.38)"} {
+				s.quickFix.actions = append(s.quickFix.actions, fixAction{title: title, code: true})
+			}
+			return s
+		}},
 		{"call-hierarchy", func(t *testing.T) *State {
 			s := hintedSurface(t)
 			f := s.currentFile()

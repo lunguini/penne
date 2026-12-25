@@ -1,0 +1,23 @@
+; A definition folds from its name's line: its description stays above it.
+(object_type_definition (name) @fold (fields_definition) @fold)
+(interface_type_definition (name) @fold (fields_definition) @fold)
+(input_object_type_definition (name) @fold (input_fields_definition) @fold)
+(enum_type_definition (name) @fold (enum_values_definition) @fold)
+(union_type_definition (name) @fold (union_member_types) @fold)
+[
+  (schema_definition)
+  (schema_extension)
+  (object_type_extension)
+  (interface_type_extension)
+  (input_object_type_extension)
+  (enum_type_extension)
+  (description)
+  (operation_definition)
+  (fragment_definition)
+  (inline_fragment)
+  (field)
+  (arguments)
+  (arguments_definition)
+  (object_value)
+  (list_value)
+] @fold

@@ -112,6 +112,13 @@ var followCases = map[string]followCase{
 		at: func(_ *State, f *openFile) int {
 			return firstLineOf(f, func(i int) bool { return len(f.inlays.lines[i].hints) > 0 })
 		}},
+	"swatches": {spoken: true,
+		tie: func(_ *State, f *openFile, line int) {
+			f.extras.colors.lines = map[int]inlayLine{line: {text: f.doc.Line(line), hints: []inlayHint{{label: swatchMark}}}}
+		},
+		at: func(_ *State, f *openFile) int {
+			return firstLineOf(f, func(i int) bool { return len(f.extras.colors.lines[i].hints) > 0 })
+		}},
 	"blame": {
 		tie: func(_ *State, f *openFile, line int) {
 			f.blame.lines = slices.Repeat([]int{-1}, f.doc.Lines())
@@ -371,6 +378,8 @@ var linesHeld = map[string]string{
 	"app.columnDrag.from":              "under the pointer: gone when it moves",
 	"app.tagLink.at":                   "of the text at its version only",
 	"app.tagLink.end":                  "of the text at its version only",
+	"app.codeLink.line":                "of the text at its version only",
+	"app.namePlace.line":               "of the text at its version only",
 	"app.completion.asked":             "closes when the caret leaves its word",
 	"app.completion.start":             "closes when the caret leaves its word",
 	"app.docInfo.caret":                "closes when the text changes",

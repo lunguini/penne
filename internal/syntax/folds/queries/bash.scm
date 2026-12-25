@@ -1,0 +1,16 @@
+[
+  (function_definition)
+  (compound_statement)
+  (subshell)
+  (command_substitution)
+  (if_statement)
+  (elif_clause)
+  (else_clause)
+  (for_statement)
+  (c_style_for_statement)
+  (while_statement)
+  (case_statement)
+  (case_item)
+  (array)
+  (redirected_statement)
+] @fold

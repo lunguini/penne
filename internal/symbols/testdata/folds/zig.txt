@@ -1,0 +1,43 @@
+  1     | const std = @import("std");
+  2     |
+  3   4 | /// One
+  4     | /// two.
+  5  31 | const Box = struct {
+  6     |     size: u32,
+  7     |
+  8  30 |     fn open(self: Box) u32 {
+  9  10 |         if (self.size > 1) {
+ 10     |             b();
+ 11  13 |         } else {
+ 12     |             c();
+ 13     |         }
+ 14  16 |         for (list) |x| {
+ 15     |             b(x);
+ 16     |         }
+ 17  19 |         while (true) {
+ 18     |             b();
+ 19     |         }
+ 20  25 |         switch (self.size) {
+ 21  23 |             1 => {
+ 22     |                 b();
+ 23     |             },
+ 24     |             else => c(),
+ 25     |         }
+ 26  28 |         const x = Point{
+ 27     |             .x = 1,
+ 28     |         };
+ 29     |         return 1;
+ 30     |     }
+ 31     | };
+ 32     |
+ 33  35 | const Kind = enum {
+ 34     |     a,
+ 35     | };
+ 36     |
+ 37  39 | pub fn main() !void {
+ 38     |     b();
+ 39     | }
+ 40     |
+ 41  43 | test "one" {
+ 42     |     b();
+ 43     | }

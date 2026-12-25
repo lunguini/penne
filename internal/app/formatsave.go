@@ -93,24 +93,24 @@ func (s *State) formatForSave(f *openFile, deadline time.Time, fx flatte.Effects
 	version := f.doc.Version()
 	query := s.formatQuery(f)
 	service := svc.service
-	flatte.Go(fx, "file.format:"+f.path, func(ctx context.Context) ([]lsp.TextEdit, error) {
+	text := f.doc.Text()
+	flatte.Go(fx, "file.format:"+f.path, func(ctx context.Context) ([]editor.Replacement, error) {
 		ctx, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
-		return service.Formatting(ctx, query)
-	}, func(s *State, edits []lsp.TextEdit, err error) {
+		edits, err := service.Formatting(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		return formatEdits(ctx, text, edits)
+	}, func(s *State, reps []editor.Replacement, err error) {
 		switch {
 		case s.files[f.path] != f || !f.ready():
 			done(s, "")
 		case err != nil:
 			done(s, formatFailure(err))
-		case f.doc.Version() != version || len(edits) == 0:
+		case f.doc.Version() != version || len(reps) == 0:
 			done(s, "") // typed in meanwhile, or already formatted
 		default:
-			text := f.doc.Text()
-			reps := make([]editor.Replacement, len(edits))
-			for i, te := range edits {
-				reps[i] = editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText}
-			}
 			s.replaceInFile(f, reps, fx)
 			done(s, "")
 		}

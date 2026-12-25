@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,6 +61,8 @@ type client struct {
 	fileOperations                        // the files it follows (filemoves.go)
 	says                                  // what it says of itself (says.go)
 	preparesRename               bool     // it says beforehand what can be renamed
+	typescript                   bool     // it passes requests on to a tsserver (tsserver.go)
+	offers                       Offers   // the rest (offers.go)
 
 	onDiagnostics func(Diagnostics)
 	onMessage     func(*protocol.ShowMessageParams)
@@ -173,6 +176,7 @@ func capabilities() protocol.ClientCapabilities {
 	}
 	workspaceEditCapabilities(cs.Workspace)
 	featureCapabilities(&cs)
+	offerCapabilities(&cs)
 	pullCapabilities(&cs)
 	watchCapabilities(&cs)
 	fileOperationCapabilities(&cs)
@@ -196,6 +200,8 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	c.readFeatures(cs)
 	c.readPulls(cs)
 	c.readFileOperations(cs)
+	c.offers = offersOf(cs)
+	c.typescript = slices.Contains(cs.ExecuteCommandProvider.Commands, commandTSServerRequest)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 		c.resolvesCompletion = p.ResolveProvider != nil && *p.ResolveProvider

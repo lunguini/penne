@@ -531,6 +531,10 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Editor.NoProjectStyle
 	case keyIndentGuides:
 		return &c.Editor.NoIndentGuides
+	case keyNameMarks:
+		return &c.Editor.NoNameMarks
+	case keySwatches:
+		return &c.Editor.NoSwatches
 	case keyHoverDocs:
 		return &c.Editor.NoHoverDocs
 	case keyFormatOnSave:

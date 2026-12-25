@@ -1,0 +1,58 @@
+  1   4 | import os
+  2   4 | from a import (
+  3     |     b,
+  4     | )
+  5     |
+  6   7 | # One
+  7     | # two.
+  8  10 | @decorated(
+  9     |     1,
+ 10     | )
+ 11  47 | def load(x,
+ 12     |          y):
+ 13  14 |     """Doc
+ 14     |     string."""
+ 15  16 |     if x:
+ 16     |         return 1
+ 17     |
+ 18     |     # why
+ 19  20 |     elif y:
+ 20     |         return 2
+ 21  23 |     else:
+ 22     |         z = 1
+ 23     |         z += 1
+ 24  26 |     for i in x:
+ 25     |         print(i)
+ 26     |         print(y)
+ 27  28 |     while x:
+ 28     |         x -= 1
+ 29  30 |     try:
+ 30     |         x()
+ 31  32 |     except ValueError:
+ 32     |         y()
+ 33  34 |     finally:
+ 34     |         x()
+ 35  36 |     with open(x) as f:
+ 36     |         f.read()
+ 37  41 |     match x:
+ 38  39 |         case 1:
+ 39     |             x()
+ 40  41 |         case _:
+ 41     |             y()
+ 42     |
+ 43  47 |     return {
+ 44  46 |         "a": [
+ 45     |             1,
+ 46     |         ],
+ 47     |     }
+ 48     |
+ 49     |
+ 50  54 | class Box:
+ 51     |     size = 1
+ 52     |
+ 53  54 |     def open(self):
+ 54     |         pass
+ 55     |
+ 56     |
+ 57     | # After
+ 58     | x = 1

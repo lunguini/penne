@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"go.lsp.dev/uri"
 )
 
 // What a TypeScript server's own protocol says that LSP does not: it
@@ -41,15 +43,26 @@ func (s *Service) typescript(ctx context.Context, command, file string, at Posit
 	if s.beside != nil {
 		s = s.beside
 	}
+	request, err := tsRequest(command, file, at)
+	if err != nil {
+		return err
+	}
+	body, err := s.tsserver(ctx, request)
+	return tsAnswer(body, err, answer)
+}
+
+// tsRequest is command about the place at in file, as tsserver reads it.
+func tsRequest(command, file string, at Position) ([]json.RawMessage, error) {
 	name, err := json.Marshal(command)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	arguments, err := json.Marshal(map[string]any{"file": file, "line": at.Line + 1, "offset": at.Character + 1})
-	if err != nil {
-		return err
-	}
-	body, err := s.tsserver(ctx, []json.RawMessage{name, arguments})
+	arguments, err := json.Marshal(map[string]any{"file": file, "line": at.Line + 1, "offset": at.Character + 1, "filesToSearch": []string{file}})
+	return []json.RawMessage{name, arguments}, err
+}
+
+// tsAnswer reads tsserver's body into answer.
+func tsAnswer(body json.RawMessage, err error, answer any) error {
 	if err != nil {
 		return err
 	}
@@ -96,6 +109,32 @@ func (s *Service) DefinitionPlaces(ctx context.Context, file string, at Position
 	var answer []tsSpan
 	err := s.typescript(ctx, "definition", file, at, &answer)
 	return fileRanges(answer), err
+}
+
+// tsHighlights is Highlights from tsserver, which tells the uses that give a
+// name its value; its language server calls them all reads.
+func (c *client) tsHighlights(ctx context.Context, q PositionQuery) ([]Highlight, error) {
+	request, err := tsRequest("documentHighlights", uri.URI(q.URI).FsPath(), q.At)
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.tsserver(ctx, request)
+	var answer []struct {
+		HighlightSpans []struct {
+			tsSpan
+			Kind string
+		}
+	}
+	if err := tsAnswer(body, err, &answer); err != nil {
+		return nil, err
+	}
+	var out []Highlight
+	for _, file := range answer { // the one asked about
+		for _, l := range file.HighlightSpans {
+			out = append(out, Highlight{Range: Range{Start: l.Start.position(), End: l.End.position()}, Write: l.Kind == "writtenReference"})
+		}
+	}
+	return out, nil
 }
 
 func fileRanges(spans []tsSpan) []FileRange {
