@@ -73,6 +73,7 @@ type lineSel struct {
 	eol    bool
 	carets []int
 	marks  [][2]int    // find matches and a snippet's other stops, highlighted under the selection
+	names  []namePlace // uses of the name at the caret (namemarks.go)
 	under  []underline // a diagnostic's bytes, underlined in its severity's color
 	guides []guide     // indent guides in the leading whitespace (indentguides.go)
 }
@@ -132,6 +133,7 @@ func (v paneView) lineSelections(first, end int, withCarets bool) map[int]lineSe
 			out[m.From.Line] = ls
 		}
 	}
+	v.markNames(first, end, out)
 	for _, item := range v.file.diagnostics.items {
 		if item.line >= first && item.line < end && item.from < item.to {
 			ls := out[item.line]
@@ -175,12 +177,16 @@ func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel 
 type codeStyle struct {
 	kinds     map[syntax.Kind]lipgloss.Style
 	selection lipgloss.Style
-	match     lipgloss.Style               // a find match's background
+	match     lipgloss.Style // a find match's background
+	name      lipgloss.Style // a use of the name at the caret, and one that gives it a value
+	nameSet   lipgloss.Style
 	caret     lipgloss.Style               // a secondary cursor's cell, where carets are cells
 	line      color.Color                  // the cursor's line's background (nil: not this line)
 	under     map[lsp.Severity]color.Color // a diagnostic's underline color, by severity
 	base      *lipgloss.Style              // under every plain segment (a struck-through done task)
 	tabs      editor.Tabs                  // the tab stops (zero: the default)
+	ground    color.NRGBA                  // what is behind the code
+	ring      lipgloss.Style               // a swatch of a color too close to that
 	inlay     lipgloss.Style               // an inlay hint's pill (inlay.go)
 	guide     color.Color                  // an indent guide, and the caret's block's
 	guideOn   color.Color
@@ -190,7 +196,8 @@ type codeStyle struct {
 // selection, find matches and secondary carets, diagnostics' underlines,
 // the tab stops and inlay hints.
 func (v paneView) codeStyleOf(p *theme.Palette, pal codePalette) codeStyle {
-	return codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.file.doc.Tabs(), inlay: v.state.inlayPill(p)}
+	read, write := v.state.nameStyles(p)
+	return codeStyle{kinds: pal.kinds, ground: v.state.codeGround(p), ring: fg(p.TextMuted), name: read, nameSet: write, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.file.doc.Tabs(), inlay: v.state.inlayPill(p)}
 }
 
 // underlinesOf is the underline colors of each diagnostic severity, from
@@ -363,6 +370,9 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 	for _, r := range sel.marks {
 		cuts = append(cuts, clamp(r[0]), clamp(r[1]))
 	}
+	for _, r := range sel.names {
+		cuts = append(cuts, clamp(r.from), clamp(r.to))
+	}
 	for _, r := range sel.under {
 		cuts = append(cuts, clamp(r.from), clamp(r.to))
 	}
@@ -410,6 +420,12 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 			style, styled = style.Background(st.selection.GetBackground()), true
 		case in(sel.marks, a, z):
 			style, styled = style.Background(st.match.GetBackground()), true
+		case nameOn(sel.names, a, z) != nil:
+			fill := st.name
+			if nameOn(sel.names, a, z).write {
+				fill = st.nameSet
+			}
+			style, styled = style.Background(fill.GetBackground()), true
 		case st.line != nil && !filled(style): // a run's own fill (an inlay hint's pill) shows on the caret's line too
 			style, styled = style.Background(st.line), true
 		}
@@ -472,6 +488,16 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 func filled(s lipgloss.Style) bool {
 	_, none := s.GetBackground().(lipgloss.NoColor)
 	return !none
+}
+
+// nameOn is the use that bytes [a, z) lie in (nil: none).
+func nameOn(names []namePlace, a, z int) *namePlace {
+	for i, p := range names {
+		if a >= p.from && z <= p.to {
+			return &names[i]
+		}
+	}
+	return nil
 }
 
 // underAt is the diagnostic whose bytes [a, z) lie in, when the line has

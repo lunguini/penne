@@ -24,6 +24,14 @@ type Features struct {
 
 	InlayHints func(ctx context.Context, params *protocol.InlayHintParams) ([]protocol.InlayHint, error)
 
+	TypeDefinition  func(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error)
+	Highlights      func(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error)
+	RangeFormatting func(ctx context.Context, params *protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error)
+	Links           func(ctx context.Context, params *protocol.DocumentLinkParams) ([]protocol.DocumentLink, error)
+	Colors          func(ctx context.Context, params *protocol.DocumentColorParams) ([]protocol.ColorInformation, error)
+	ColorNotations  func(ctx context.Context, params *protocol.ColorPresentationParams) ([]protocol.ColorPresentation, error)
+	Declaration     func(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error)
+
 	// DocumentDiagnostics answers textDocument/diagnostic with a document's
 	// problems; WorkspaceDiagnostics answers workspace/diagnostic with
 	// every file's, by URI. Either set makes the server offer pulls (the
@@ -46,6 +54,14 @@ func (f *Features) advertise(caps *protocol.ServerCapabilities) {
 	if f.InlayHints != nil {
 		caps.InlayHintProvider = protocol.Boolean(true)
 	}
+	caps.TypeDefinitionProvider = protocol.Boolean(f.TypeDefinition != nil)
+	caps.DocumentHighlightProvider = protocol.Boolean(f.Highlights != nil)
+	caps.DocumentRangeFormattingProvider = protocol.Boolean(f.RangeFormatting != nil)
+	if f.Links != nil {
+		caps.DocumentLinkProvider = &protocol.DocumentLinkOptions{}
+	}
+	caps.ColorProvider = protocol.Boolean(f.Colors != nil)
+	caps.DeclarationProvider = protocol.Boolean(f.Declaration != nil)
 	if f.DocumentDiagnostics != nil || f.WorkspaceDiagnostics != nil {
 		caps.DiagnosticProvider = &protocol.DiagnosticOptions{InterFileDependencies: true, WorkspaceDiagnostics: f.WorkspaceDiagnostics != nil}
 	}
@@ -167,6 +183,62 @@ func (h *handler) InlayHint(ctx context.Context, params *protocol.InlayHintParam
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.InlayHints(ctx, params)
+}
+
+func (h *handler) TypeDefinition(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error) {
+	h.s.record(protocol.MethodTextDocumentTypeDefinition, mustMarshal(params))
+	if h.s.TypeDefinition == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.TypeDefinition(ctx, params)
+}
+
+func (h *handler) Declaration(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error) {
+	h.s.record(protocol.MethodTextDocumentDeclaration, mustMarshal(params))
+	if h.s.Declaration == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Declaration(ctx, params)
+}
+
+func (h *handler) DocumentHighlight(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {
+	h.s.record(protocol.MethodTextDocumentDocumentHighlight, mustMarshal(params))
+	if h.s.Highlights == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Highlights(ctx, params)
+}
+
+func (h *handler) RangeFormatting(ctx context.Context, params *protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error) {
+	h.s.record(protocol.MethodTextDocumentRangeFormatting, mustMarshal(params))
+	if h.s.RangeFormatting == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.RangeFormatting(ctx, params)
+}
+
+func (h *handler) DocumentLink(ctx context.Context, params *protocol.DocumentLinkParams) ([]protocol.DocumentLink, error) {
+	h.s.record(protocol.MethodTextDocumentDocumentLink, mustMarshal(params))
+	if h.s.Links == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Links(ctx, params)
+}
+
+func (h *handler) DocumentColor(ctx context.Context, params *protocol.DocumentColorParams) ([]protocol.ColorInformation, error) {
+	h.s.record(protocol.MethodTextDocumentDocumentColor, mustMarshal(params))
+	if h.s.Colors == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Colors(ctx, params)
+}
+
+func (h *handler) ColorPresentation(ctx context.Context, params *protocol.ColorPresentationParams) ([]protocol.ColorPresentation, error) {
+	h.s.record(protocol.MethodTextDocumentColorPresentation, mustMarshal(params))
+	if h.s.ColorNotations == nil {
+		return []protocol.ColorPresentation{}, nil
+	}
+	return h.s.ColorNotations(ctx, params)
 }
 
 // Publish publishes diagnostics for document u to every session's client,

@@ -692,6 +692,9 @@ func mapSelection(sel lineSel, dl livemd.Display) lineSel {
 	for k, r := range sel.marks {
 		sel.marks[k] = [2]int{dl.Disp(r[0]), dl.DispEnd(r[1])}
 	}
+	for k, n := range sel.names {
+		sel.names[k].from, sel.names[k].to = dl.Disp(n.from), dl.DispEnd(n.to)
+	}
 	for k, c := range sel.carets {
 		sel.carets[k] = dl.Disp(c)
 	}
@@ -720,7 +723,8 @@ func (v paneView) content(i int, dl livemd.Display, from, to, col int, spans []s
 		if to < 0 {
 			to = len(dl.Text)
 		}
-		return renderStyled(dl.Text, from, to, col, v.hintedRuns(dl, hintSpans(spans, lst), lst.inlay), mapSelection(sel, dl), lst)
+		dl, styles := v.drawHints(i, dl, lst)
+		return renderStyled(dl.Text, from, to, col, hintedRuns(dl, hintSpans(spans, lst), styles), mapSelection(sel, dl), lst)
 	}
 	if dl.ToSrc == nil {
 		dl = v.display(i)

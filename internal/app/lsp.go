@@ -32,6 +32,7 @@ type languageService struct {
 	server   string // built-in program name, before PATH/managed resolution
 	service  *lsp.Service
 	cancel   context.CancelFunc
+	offered  lsp.Offers          // what its server says it answers, once ready (offers)
 	answered bool                // it has said where a name leads: the project is read
 	noTokens bool                // it does not serve tokens for ranges: stop asking
 	managed  *lspinstall.Install // Penne's own install it runs (nil: the user's or one on PATH)
@@ -313,6 +314,8 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	s.languageTokensLater(fx)
 	s.awaitLanguage(fx)
 	s.inlayHintsLater(fx)
+	s.nameMarksLater(fx)
+	s.extrasLater(fx)
 }
 
 // stopGoneFolderServers ends the services of folders no longer in Files
@@ -348,6 +351,7 @@ func (s *State) syncLanguageText(svc *languageService, f *openFile) {
 func forgetLanguage(f *openFile) {
 	f.lspVersion, f.lspDocVersion, f.lspDisk = 0, 0, nil
 	linted := slices.DeleteFunc(f.diagnostics.items, func(d diagnostic) bool { return !strings.HasPrefix(d.origin, lintOrigin("")) })
+	f.extras = codeExtras{}
 	f.diagnostics, f.tokens, f.inlays = diagnostics{items: linted, changes: f.diagnostics.changes + 1}, semanticTokens{}, inlayHints{}
 }
 
@@ -399,6 +403,8 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 			s.servers.failed[svc.key] = true
 			s.notice = fmt.Sprintf("%s language server stopped: %v", syntax.DisplayName(lang), e.Err)
 		}
+	case lsp.EventReady:
+		svc.offered = e.Offers
 	case lsp.EventDiagnostics:
 		s.languageDiagnostics(svc, e.Diagnostics)
 	case lsp.EventInlayHintsRefresh:

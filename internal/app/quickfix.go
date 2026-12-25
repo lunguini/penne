@@ -117,6 +117,10 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 	if ask.penne || ask.generate {
 		missing = s.missingFixes(f.openFile)
 	}
+	notations := func(context.Context) []fixAction { return nil }
+	if ask.penne {
+		notations = s.notations(f.openFile, f.doc.Cursor())
+	}
 	untested := func() []fixAction { return nil }
 	if ask.generate {
 		untested = s.untested(f)
@@ -128,6 +132,7 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 		if service == nil {
 			return nil, nil
 		}
+		own = append(own, notations(ctx)...)
 		return service.CodeActions(ctx, query)
 	}, func(s *State, actions []lsp.CodeAction, err error) {
 		s.quickFixesAnswered(seq, actions, own, err, fx)
@@ -634,10 +639,7 @@ func (s *State) planFileEdit(fe lsp.FileEdit, base editBase, fx flatte.Effects[S
 		return st, file, name + " " + stale
 	}
 	text := f.doc.Text()
-	reps := make([]editor.Replacement, 0, len(fe.Edits))
-	for _, te := range fe.Edits {
-		reps = append(reps, editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText})
-	}
+	reps := replacementsOf(fe.Edits, text)
 	file.before, file.beforeVer, file.newFinal = text, f.doc.Version(), f.newFinal
 	st.win, st.file, st.version = w, f, f.doc.Version()
 	st.edit = func(w hubWindow, f *openFile) { w.s.replaceInFile(f, reps, w.fx) }

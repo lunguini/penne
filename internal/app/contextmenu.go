@@ -193,8 +193,8 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 	changes, compare := item(mShowChanges), item(mCompareWith)
 	compare.Keys = nil // its chord is the Files tree's
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
-	var links []flatte.MenuItem // a live Markdown link under the pointer
-	if v.live() {
+	var links []flatte.MenuItem // a link under the pointer
+	if v.file.ready() && !isPage(v.file.path) {
 		// The menu is built before the press reaches Handle: the link is
 		// the one under the press, in the active pane (the caret's
 		// otherwise, as a choice moves the caret there).
@@ -202,7 +202,11 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		if press.Target != "" && v.index == s.pane {
 			at = s.posAt(s.codeCell(press, press.TargetRect))
 		}
-		links = s.linkItems(v, at)
+		if v.live() {
+			links = s.linkItems(v, at)
+		} else {
+			links = s.codeLinkItems(v.file.openFile, at)
+		}
 	}
 	if key, ok := diffOf(v.file.path); ok {
 		changes.Label = "Show File"
@@ -222,16 +226,17 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 	if !v.file.ready() || isPage(v.file.path) {
 		return nil
 	}
-	return append(append([]flatte.MenuItem{
+	return append(append(append(append([]flatte.MenuItem{
 		item(mCut), item(mCopy), item(mPaste), item(mSelectAll),
 		sep,
 		item(mFind), item(mReplace), item(mNextMatch),
-		sep, item(mGoToDefinition), item(mGoToTest), item(mFindUsages),
+		sep, item(mGoToDefinition),
+	}, s.typeItems(v.file.openFile)...), []flatte.MenuItem{item(mGoToTest), item(mFindUsages),
 		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
 		sep, s.sendMenu(sendFromCode),
 		sep, changes, compare, item(mCompareClipboard), {Label: "Git", Items: s.gitFileItems()}, s.localHistoryItems(), copyPath, sep,
-	}, links...), s.splitItemsAt(v.file.path, false)...)
+	}...), links...), s.splitItemsAt(v.file.path, false)...)
 }
 
 // contextChoice makes the place a context menu was opened on the one its
@@ -260,7 +265,7 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	s.focus.Select(int(PaneEditor))
 	s.find.focused = false
 	switch e.ID {
-	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mGoToTest, mFindUsages,
+	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mGoToDeclaration, mGoToTypeDefinition, mGoToTest, mFindUsages,
 		mRename, mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 	default:
 		if !strings.HasPrefix(e.ID, actSendAgent+actSep) || e.Press.Target == "" { // Send to Agent: the line under the pointer
@@ -645,6 +650,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		}
 	case actNeedleComment, actNeedleDismiss:
 		s.needleAction(act, arg, fx)
+	case actOpenLink:
+		s.openCodeLink(arg, fx)
 	case actFollowLink:
 		s.followLink(arg, fx)
 	case actProblemOpen, actProblemFixes, actProblemFix, actProblemCopy:

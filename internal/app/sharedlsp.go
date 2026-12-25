@@ -221,6 +221,8 @@ func (s *State) reportLanguage(svc *languageService, e lsp.Event) {
 		}
 		w.s.languageTokensLater(w.fx)
 		w.s.inlayHintsLater(w.fx)
+		w.s.nameMarksLater(w.fx)
+		w.s.extrasLater(w.fx)
 	}
 }
 

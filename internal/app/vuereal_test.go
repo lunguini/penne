@@ -325,3 +325,102 @@ func TestVueRealModelRename(t *testing.T) {
 		})
 	}
 }
+
+// What the servers say where one reads: a name's type, its uses, links,
+// colors and the format of a part, through the real servers.
+func TestVueRealReading(t *testing.T) {
+	d, _ := realShop(t, map[string]string{"src/Reading.vue": readingVue, "src/reading.ts": readingTS, "src/base.css": "a {}\n"})
+	s := d.State()
+	s.deps.trueColor = func() bool { return true }
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.resolveKeys()
+	said := func(what string, ok func() bool) {
+		t.Helper()
+		for until := time.Now().Add(20 * time.Second); !ok(); d.Settle() {
+			if time.Now().After(until) {
+				t.Fatalf("%s: not in 20 s; notice %q\n%s", what, s.notice, frameText(d.Frame()))
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	at := func(line, col int) { // the caret there, and an event as any move is
+		s.currentFile().doc.SetCursor(buffer.Pos{Line: line, Col: col - 1}, false)
+		d.Send(key(flatte.KeyRight))
+	}
+	back := func(path string) {
+		t.Helper()
+		d.Send(cmdKey('['))
+		said("back in "+path, func() bool { return s.currentFile().path == path && s.currentFile().ready() })
+	}
+	marks := func(what string, want ...namePlace) {
+		t.Helper()
+		d.Advance(nameMarksDelay + 1)
+		said("the uses of "+what, func() bool { return len(markedNames(d)) > 0 })
+		if got := markedNames(d); !slices.Equal(got, want) {
+			t.Errorf("%s is marked at %v, want %v", what, got, want)
+		}
+	}
+	format := func(line int, want string) {
+		t.Helper()
+		view := s.currentFile().doc
+		view.SetCursor(buffer.Pos{Line: line}, false)
+		view.SetCursor(buffer.Pos{Line: line, Col: len(view.Line(line))}, true)
+		rest := slices.Delete(strings.Split(view.Text().String(), "\n"), line, line+1)
+		d.Send(cmdKey('l', flatte.ModAlt))
+		said("the format of a line", func() bool { return view.Line(line) == want })
+		if !slices.Equal(rest, slices.Delete(strings.Split(view.Text().String(), "\n"), line, line+1)) {
+			t.Errorf("the rest changed:\n%s", view.Text())
+		}
+		if view.SelectedText() == "" {
+			t.Error("the selection went")
+		}
+		d.Send(cmdKey('z'))
+	}
+
+	openAll(t, d, "src/reading.ts")
+	said("TypeScript's server", func() bool { return s.offersFor(s.currentFile().openFile).Highlights })
+	at(3, 6)
+	marks("count", namePlace{3, 4, 9, true}, namePlace{4, 0, 5, true}, namePlace{5, 12, 17, false}, namePlace{6, 8, 13, true})
+	at(5, 21)
+	d.Send(cmdKey('b', flatte.ModShift))
+	said("the type of one", func() bool { return s.currentFile().doc.Cursor() == (buffer.Pos{Line: 0, Col: 17}) })
+	d.Send(cmdKey('['))
+	format(6, "if (one) { count = 2 }")
+
+	openAll(t, d, "src/Reading.vue")
+	said("Vue's server and TypeScript's", func() bool {
+		o := s.offersFor(s.currentFile().openFile)
+		return o.Highlights && o.Colors && o.TypeDefinition
+	})
+	at(2, 7)
+	marks("shown", namePlace{2, 6, 11, true}, namePlace{5, 28, 33, false})
+	at(5, 30)
+	marks("shown in the template", namePlace{2, 6, 11, true}, namePlace{5, 28, 33, false})
+	d.Send(cmdKey('b', flatte.ModShift))
+	said("the type of shown", func() bool { return s.currentFile().path == "src/reading.ts" })
+	back("src/Reading.vue")
+	d.Send(key(flatte.KeyRight))
+	d.Advance(extrasDelay + 1)
+	f := s.currentFile()
+	said("the swatches and links", func() bool { return len(f.extras.colors.lines) == 1 && len(f.extras.links) >= 2 })
+	if !strings.Contains(frameText(d.Frame()), "color: ■ #336699; background: ■ red") {
+		t.Errorf("no swatches:\n%s", frameText(d.Frame()))
+	}
+	commandClick(t, d, buffer.Pos{Line: 7, Col: 12})
+	said("the imported style", func() bool { return s.currentFile().path == "src/base.css" })
+	back("src/Reading.vue")
+	commandClick(t, d, buffer.Pos{Line: 5, Col: 21})
+	said("the class's rule", func() bool { return f.doc.Cursor().Line == 8 })
+	at(8, 18)
+	d.Send(flatte.MenuEvent{ID: mQuickFix})
+	said("the color's notations", func() bool {
+		return slices.ContainsFunc(s.quickFix.actions, func(a fixAction) bool { return a.title == "rgb(51, 102, 153)" })
+	})
+	d.Send(key(flatte.KeyEscape))
+	format(3, "const other = 1")
+}
+
+const (
+	readingTS  = "export interface Item { price: number }\nexport const one: Item = { price: 1 }\n\nlet count = 0\ncount = 1\nconsole.log(count, one)\nif(one){count=2}\n"
+	readingVue = "<script setup lang=\"ts\">\nimport { one } from './reading'\nconst shown = one\nconst   other=1\n</script>\n<template><p class=\"card\">{{shown }} {{ other }}</p></template>\n<style scoped lang=\"scss\">\n@import './base.css';\n.card { color: #336699; background: red }\n</style>\n"
+)

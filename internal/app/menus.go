@@ -56,7 +56,7 @@ var menuCatalog = [...]commandMenu{
 var movedCommands = map[string][]string{
 	menuNavigatePrefix: {
 		mGoToFile, mGoToSymbol, mFileSymbols, mGoToLine, mRecentFiles, mRecentLocations, mGoBack, mGoForward, mLastEdit,
-		mGoToDefinition, mGoToImplementation, mGoToTest, mFindUsages, mCallHierarchy, mTypeHierarchy, mNextProblem, mPrevProblem,
+		mGoToDefinition, mGoToDeclaration, mGoToTypeDefinition, mGoToImplementation, mGoToTest, mFindUsages, mNextUse, mPrevUse, mCallHierarchy, mTypeHierarchy, mNextProblem, mPrevProblem,
 		mBookmarkToggle, mBookmarkMnemonic, mShowBookmarks, mGoToBookmark0, mGoToBookmark1, mGoToBookmark2, mGoToBookmark3,
 		mGoToBookmark4, mGoToBookmark5, mGoToBookmark6, mGoToBookmark7, mGoToBookmark8, mGoToBookmark9,
 	},
@@ -268,13 +268,13 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mSuggest), edit(mQuickFix), edit(mGenerate), edit(mParameterInfo), edit(mQuickDoc),
 		},
-		menuNavigatePrefix: {
+		menuNavigatePrefix: slices.Concat([]flatte.MenuItem{
 			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
 			sep, item(mRecentFiles), item(mRecentLocations), edit(mGoBack), edit(mGoForward), item(mLastEdit),
-			sep, edit(mGoToDefinition), edit(mGoToImplementation), edit(mGoToTest), edit(mFindUsages), edit(mCallHierarchy), edit(mTypeHierarchy),
+			sep, edit(mGoToDefinition)}, s.declarationItem(f.openFile), []flatte.MenuItem{edit(mGoToTypeDefinition), edit(mGoToImplementation), edit(mGoToTest), edit(mFindUsages), edit(mNextUse), edit(mPrevUse), edit(mCallHierarchy), edit(mTypeHierarchy),
 			sep, edit(mNextProblem), edit(mPrevProblem),
 			sep, {Label: "Bookmarks", Items: append([]flatte.MenuItem{bookmarkToggle}, s.bookmarkMenuItems()...)},
-		},
+		}),
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mSelectOpened), item(mExpandFolder), item(mCollapseAll), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, indentation, softWrap, mdPreview, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, nextFile, prevFile, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
@@ -449,7 +449,7 @@ func (s *State) canEditMenu(id string) bool {
 	case mStartLine, mStartLineBefore:
 		_, field := s.textInput()
 		return field == nil
-	case mGoToDefinition, mFindUsages, mGoToTest, mGenerate:
+	case mGoToDefinition, mGoToDeclaration, mFindUsages, mGoToTest, mGenerate:
 		return true
 	}
 	return !slices.Contains(serverCommands, id) || s.hasServer()
@@ -535,6 +535,10 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.goToDefinition(fx)
 	case mGoToImplementation:
 		s.goToImplementation(fx)
+	case mGoToTypeDefinition:
+		s.goToTypeDefinition(fx)
+	case mGoToDeclaration:
+		s.goToDeclaration(fx)
 	case mGoToTest:
 		s.goToTest(fx)
 	case mGenerate:
@@ -681,7 +685,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll,
 		mFoldTree, mUnfoldTree, mFoldLevel1, mFoldLevel2, mFoldLevel3, mFoldLevel4,
 		mDuplicate, mDeleteLine, mJoinLines, mStartLine, mStartLineBefore, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
-		mGoToImplementation, mGoToTest, mGenerate, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+		mGoToImplementation, mGoToTypeDefinition, mGoToDeclaration, mGoToTest, mGenerate, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,
 		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy:
 		s.editMenu(id, fx)
@@ -812,6 +816,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			session = sel.ID // only the agent's, as Files shows
 		}
 		s.openChanges(s.project(), session, fx).agent = session
+	case mNextUse, mPrevUse:
+		s.stepUse(id == mNextUse, fx)
 	case mNextChange, mPrevChange:
 		if s.notice = s.whyNot(id); s.notice == "" {
 			s.stepChange(map[string]int{mNextChange: 1, mPrevChange: -1}[id], fx)

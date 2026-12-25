@@ -81,6 +81,10 @@ const (
 	mFindPrev             = "edit.findPrev"
 	mGoToDefinition       = "edit.goToDefinition"
 	mGoToImplementation   = "edit.goToImplementation"
+	mGoToTypeDefinition   = "edit.goToTypeDefinition"
+	mNextUse              = "edit.nextUse"
+	mPrevUse              = "edit.previousUse"
+	mGoToDeclaration      = "edit.goToDeclaration"
 	mReformat             = "edit.reformat"
 	mOptimizeImports      = "edit.optimizeImports"
 	mGoToTest             = "edit.goToTest"
@@ -352,8 +356,12 @@ var commands = []command{
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor, also: "declaration"},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
+	{id: mGoToTypeDefinition, label: "Go to Type Definition", keys: []string{"cmd+shift+b", "ctrl+shift+b"}, scope: inEditor, terminal: "alt+shift+y"},
+	{id: mGoToDeclaration, label: "Go to Declaration", scope: inEditor, also: "header"},
 	{id: mGoToTest, label: "Go to Test", scope: inEditor, also: "subject spec"},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor, also: "references"},
+	{id: mNextUse, label: "Next Usage in File", scope: inEditor, also: "occurrence use symbol highlight"},
+	{id: mPrevUse, label: "Previous Usage in File", scope: inEditor, also: "occurrence use symbol highlight"},
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-", "ctrl+alt+left"}},
 	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "ctrl+alt+right", "alt+]"}},
@@ -609,8 +617,10 @@ var presets = []preset{
 		mDuplicate:            {"cmd+d", "ctrl+d"},
 		mCompareWith:          {"cmd+d", "ctrl+d"}, // in Files
 		mDeleteLine:           {"cmd+backspace", "alt+shift+k"},
-		mNextResult:           {"alt+cmd+down", "ctrl+alt+down"}, // its next occurrence; with no results shown, a cursor below
-		mPrevResult:           {"alt+cmd+up", "ctrl+alt+up"},
+		mNextUse:              {"ctrl+alt+down"},
+		mPrevUse:              {"ctrl+alt+up"},
+		mNextResult:           {"alt+cmd+down"}, // its next occurrence; with no results shown, a cursor below
+		mPrevResult:           {"alt+cmd+up"},
 		mStartLine:            {"shift+enter", "cmd+shift+enter"}, // ⇧⌘↩ completes the statement there, then starts the line
 		mStartLineBefore:      {"alt+cmd+enter", "ctrl+alt+enter"},
 		mMoveLineUp:           {"alt+shift+up"},
@@ -694,8 +704,10 @@ var presets = []preset{
 		mNewTerm:           {"ctrl+shift+`", "alt+t"},
 		mChangedFiles:      {"ctrl+shift+g", "alt+c"},
 		mFindPrev:          {"cmd+shift+g", "shift+f3"}, // ⌃⇧G is Source Control
-		mNextChange:        {"alt+f5", "f7"},
-		mPrevChange:        {"alt+shift+f5", "shift+f7"},
+		mNextChange:        {"alt+f5"},
+		mPrevChange:        {"alt+shift+f5"},
+		mNextUse:           {"f7"}, // in a diff the next change (stepUse)
+		mPrevUse:           {"shift+f7"},
 		mCopyPath:          {"cmd+alt+c", "alt+shift+c"},
 		mGoToDefinition:    {"f12", "ctrl+alt+b"},
 		mFindUsages:        {"shift+f12", "ctrl+alt+f7"},
@@ -1073,6 +1085,8 @@ func (s *State) leavesKey(id string, k flatte.KeyEvent) bool {
 		return !s.waitedFor(s.currentPath())
 	case mStartLine, mStartLineBefore:
 		return !s.canEditMenu(id)
+	case mNextUse, mPrevUse:
+		return !s.canStepNames() && (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown)
 	case mNextResult, mPrevResult:
 		return !s.canStepResults() && (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown)
 	}
