@@ -339,6 +339,28 @@ func TestShellReopenAndRestore(t *testing.T) {
 	}
 }
 
+// A workspace knows its own window: the shell asks it, and does not look
+// through its windows for it, as a frame does several times. A closed one
+// has none.
+func TestAWorkspaceKnowsItsWindow(t *testing.T) {
+	t.Parallel()
+	d, sh, ws := openTabs(t, "penne", "vue", "flatte")
+	had := sh.windows
+	sh.windows = nil // nothing left to look through
+	got, none := sh.windowOf(ws[1].s), sh.windowOf(nil)
+	sh.windows = had
+	if got != ws[1] {
+		t.Fatalf("windowOf gave %v, want the workspace's own %v", got, ws[1])
+	}
+	if none != nil {
+		t.Fatalf("windowOf(nil) gave %v", none)
+	}
+	pressTab(d, ws[1], workTabClose, flatte.MouseLeft)
+	if got := sh.windowOf(ws[1].s); got != nil {
+		t.Fatalf("a closed workspace still has %v", got)
+	}
+}
+
 // A quit that cannot keep which windows were open stays open and says so,
 // once: at the next launch every window's tabs would be gone, unsaid.
 func TestShellQuitStaysWhenTheWindowsCannotBeKept(t *testing.T) {

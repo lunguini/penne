@@ -68,8 +68,10 @@ type State struct {
 	root    string
 	version string // supplied by cmd/penne for issue reports
 	// shell is the Shell this State is one window of (shell.go); nil when
-	// it is Penne's only window (App).
+	// it is Penne's only window (App). win is its window there, which the
+	// Shell sets as it adds it and clears as it closes it (windowOf).
 	shell *Shell
+	win   *shellWindow
 	// hub is what this window shares with the others (shared.go): set by
 	// the Shell, else made for this State alone.
 	hub *hub

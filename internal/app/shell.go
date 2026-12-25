@@ -100,6 +100,7 @@ func (sh *Shell) add(id string, s *State) *shellWindow {
 		s.moveViews(sh.spaces * viewSpan)
 	}
 	win := &shellWindow{id: id, s: s}
+	s.win = win
 	sh.windows[id] = win
 	return win
 }
@@ -153,14 +154,13 @@ func (sh *Shell) open(s, from *State, tab bool) *shellWindow {
 	return win
 }
 
-// windowOf is s's workspace (nil: none).
+// windowOf is s's workspace (nil: none): the one it was given as it was
+// added, not found again through the windows, as a frame asks several times.
 func (sh *Shell) windowOf(s *State) *shellWindow {
-	for _, w := range sh.windows {
-		if s != nil && w.s == s {
-			return w
-		}
+	if s == nil || s.shell != sh {
+		return nil
 	}
-	return nil
+	return s.win
 }
 
 // keyWindow is the workspace with the keyboard, else the one the window
@@ -444,6 +444,7 @@ func (sh *Shell) close(w *shellWindow) {
 	w.fx.Stop()
 	n := sh.nativeOf(w)
 	sh.leaveNative(w)
+	w.s.win = nil
 	delete(sh.windows, w.id)
 	if sh.key == w.id {
 		sh.key = ""
