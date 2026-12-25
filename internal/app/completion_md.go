@@ -119,14 +119,15 @@ func (s *State) markdownSource(f *openFile, pos buffer.Pos) completionSource {
 	switch at.spot {
 	case mdPath:
 		dir, self := filepath.Dir(s.copyPath(f.path)), s.copyPath(f.path)
-		files := s.searchFiles()
-		paths := make([]string, 0, len(files))
-		for _, file := range files {
-			if file.Path != self {
-				paths = append(paths, file.Path)
-			}
-		}
+		files := s.projectFiles() // walked when the request runs, off the loop
 		return func(ctx context.Context, req completionRequest) (completionList, error) {
+			all := files()
+			paths := make([]string, 0, len(all))
+			for _, file := range all {
+				if file.Path != self {
+					paths = append(paths, file.Path)
+				}
+			}
 			return linkPathItems(ctx, req, at, dir, paths)
 		}
 	case mdAnchor:
