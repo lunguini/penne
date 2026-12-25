@@ -63,6 +63,51 @@ func (s *Service) implementationOne(ctx context.Context, q PositionQuery) ([]Loc
 	return c.implementationRequest(ctx, q)
 }
 
+// TypeDefinition asks the server for the definition of the type of what is at
+// q.At, as Definition does for the name.
+func (s *Service) TypeDefinition(ctx context.Context, q PositionQuery) ([]Location, error) {
+	return s.places(ctx, q, func(ctx context.Context, c *client, at protocol.TextDocumentPositionParams) ([]Location, error) {
+		if !c.offers.TypeDefinition {
+			return nil, ErrTypeDefinitionUnsupported
+		}
+		result, err := c.server.TypeDefinition(ctx, &protocol.TypeDefinitionParams{TextDocumentPositionParams: at})
+		return definitionLocations(result), err
+	})
+}
+
+// Declaration asks the server for the declaration of the name at q.At, where
+// it tells that from the definition: a C function's in its header.
+func (s *Service) Declaration(ctx context.Context, q PositionQuery) ([]Location, error) {
+	return s.places(ctx, q, func(ctx context.Context, c *client, at protocol.TextDocumentPositionParams) ([]Location, error) {
+		if !c.offers.Declaration {
+			return nil, ErrDeclarationUnsupported
+		}
+		result, err := c.server.Declaration(ctx, &protocol.DeclarationParams{TextDocumentPositionParams: at})
+		if links, ok := result.(protocol.DeclarationLinkSlice); ok {
+			out := make([]Location, len(links))
+			for i, link := range links {
+				out[i] = Location{URI: string(link.TargetURI), Range: rangeFrom(link.TargetSelectionRange)}
+			}
+			return out, err
+		}
+		places, _ := result.(protocol.DefinitionResult)
+		return definitionLocations(places), err
+	})
+}
+
+// places asks every server of s's documents for a name's places, each once.
+func (s *Service) places(ctx context.Context, q PositionQuery, ask func(context.Context, *client, protocol.TextDocumentPositionParams) ([]Location, error)) ([]Location, error) {
+	return joined(ctx, s, func(l Location) Location { return l }, func(ctx context.Context, s *Service) ([]Location, error) {
+		c, err := s.whenSynced(ctx, q.URI, q.Version)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := patiently(ctx)
+		defer cancel()
+		return ask(ctx, c, protocol.TextDocumentPositionParams{TextDocument: c.identifier(q.URI), Position: protocolPosition(q.At)})
+	})
+}
+
 // References asks the server for the references at q.At after q.Version of
 // q.URI has synced.
 func (s *Service) References(ctx context.Context, q ReferenceQuery) ([]Location, error) {

@@ -130,7 +130,7 @@ func (s *State) needsServer(what string) string {
 func commandName(id string) string { return strings.TrimSuffix(commandOf(id).label, "…") }
 
 // serverCommands need a language server for the file.
-var serverCommands = []string{mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+var serverCommands = []string{mGoToImplementation, mGoToTypeDefinition, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 	mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy}
 
 // whyNot says in a line why a refactoring or navigation command cannot run
@@ -156,7 +156,7 @@ func (s *State) whyNot(id string) string {
 		return ""
 	}
 	f := s.currentFile()
-	if slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mFindUsages || id == mGoToTest || id == mGenerate {
+	if slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mGoToDeclaration || id == mFindUsages || id == mGoToTest || id == mGenerate {
 		if !f.ready() {
 			return commandName(id) + " works in a file's code"
 		}

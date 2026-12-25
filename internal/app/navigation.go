@@ -60,6 +60,8 @@ const (
 	navigationDefinitions navigationKind = iota + 1
 	navigationReferences
 	navigationImplementations
+	navigationTypes
+	navigationDeclarations
 	navigationLocations // the recent locations: where the caret was, newest first
 	navigationBookmarks
 	navigationBookmarkKeys
@@ -117,8 +119,12 @@ type rawNavigationTarget struct {
 	character uint32
 }
 
-// placeDefinition names Go to Definition's places in a placeRequest.
-const placeDefinition = "definition"
+// What a placeRequest's places are called.
+const (
+	placeDefinition  = "definition"
+	placeType        = "type definition"
+	placeDeclaration = "declaration"
+)
 
 // placeRequest is a request for the places a name has: Go to
 // Definition's, Go to Implementation's or Find Usages'.
@@ -184,6 +190,62 @@ func (s *State) goToImplementation(fx flatte.Effects[State]) {
 			}
 			return locs, err
 		}}, fx)
+}
+
+// Go to Type Definition goes to the type of what is at the caret
+// (IntelliJ's ⇧⌘B).
+func (s *State) goToTypeDefinition(fx flatte.Effects[State]) {
+	s.goToPlaces(placeRequest{name: placeType, action: "Go to Type Definition", unsupported: lsp.ErrTypeDefinitionUnsupported,
+		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
+			return svc.service.TypeDefinition(ctx, q)
+		}}, fx)
+}
+
+// Go to Declaration goes to where a name is declared and not defined (a C
+// function's header); to its definition where the server does not tell the
+// two apart.
+func (s *State) goToDeclaration(fx flatte.Effects[State]) {
+	if !s.offersFor(s.currentFile().openFile).Declaration {
+		s.goToDefinition(fx)
+		return
+	}
+	s.goToPlaces(placeRequest{name: placeDeclaration, action: "Go to Declaration", unsupported: lsp.ErrDeclarationUnsupported,
+		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
+			return svc.service.Declaration(ctx, q)
+		}}, fx)
+}
+
+// offers is what svc's servers answer: nothing for none, or one not ready.
+func (svc *languageService) offers() lsp.Offers {
+	switch {
+	case svc == nil:
+		return lsp.Offers{}
+	case svc.beside != nil:
+		return svc.offered.Or(svc.beside.offered)
+	}
+	return svc.offered
+}
+
+// offersFor is what f's server answers.
+func (s *State) offersFor(f *openFile) lsp.Offers { return s.servingService(f).offers() }
+
+// declarationItem is Go to Declaration in a menu, where the server tells it
+// from the definition.
+func (s *State) declarationItem(f *openFile) []flatte.MenuItem {
+	if !s.offersFor(f).Declaration {
+		return nil
+	}
+	return []flatte.MenuItem{s.commandItem(mGoToDeclaration)}
+}
+
+// typeItems are Go to Declaration and Go to Type Definition in the code's
+// context menu, where there is a server for them.
+func (s *State) typeItems(f *openFile) []flatte.MenuItem {
+	out := s.declarationItem(f)
+	if s.offersFor(f).TypeDefinition {
+		out = append(out, s.commandItem(mGoToTypeDefinition))
+	}
+	return out
 }
 
 // errNoName is a server asked for the places of what is no name: said as
@@ -297,6 +359,10 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 			s.notice = "No file found for '" + result.gone + "'"
 			return
 		}
+		if err != nil && !r.fallback && errors.Is(err, r.unsupported) {
+			s.notice = "The " + serverName(svc) + " language server does not offer " + r.action
+			return
+		}
 		if errors.Is(err, errNoServer) || err != nil && (errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped)) {
 			s.noServerFor(r, at, word, fx)
 			return
@@ -368,9 +434,14 @@ func (s *State) noServerFor(r placeRequest, at buffer.Pos, word string, fx flatt
 }
 
 func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigationTarget, fx flatte.Effects[State]) {
-	kind := navigationDefinitions
-	if name != placeDefinition {
-		kind = navigationImplementations
+	kind := navigationImplementations
+	switch name {
+	case placeDefinition:
+		kind = navigationDefinitions
+	case placeType:
+		kind = navigationTypes
+	case placeDeclaration:
+		kind = navigationDeclarations
 	}
 	switch len(targets) {
 	case 0:
@@ -378,6 +449,10 @@ func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigatio
 	case 1:
 		if name == placeDefinition && s.isAt(targets[0], at) { // on the declaration itself: who uses it, as IntelliJ answers
 			s.findUsages(fx)
+			return
+		}
+		if (name == placeType || name == placeDeclaration) && s.isAt(targets[0], at) {
+			s.notice = "Already at the " + name
 			return
 		}
 		s.openNavigationTarget(targets[0], fx)
@@ -799,6 +874,10 @@ func (s *State) navigationView(frameW int, g bool, pal *theme.Palette) []layout.
 	switch n.kind {
 	case navigationImplementations:
 		name = "Implementations"
+	case navigationTypes:
+		name = "Type definitions"
+	case navigationDeclarations:
+		name = "Declarations"
 	case navigationLocations:
 		name = "Recent locations"
 		if n.button != "" {

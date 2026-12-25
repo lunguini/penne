@@ -81,6 +81,8 @@ const (
 	mFindPrev             = "edit.findPrev"
 	mGoToDefinition       = "edit.goToDefinition"
 	mGoToImplementation   = "edit.goToImplementation"
+	mGoToTypeDefinition   = "edit.goToTypeDefinition"
+	mGoToDeclaration      = "edit.goToDeclaration"
 	mReformat             = "edit.reformat"
 	mOptimizeImports      = "edit.optimizeImports"
 	mGoToTest             = "edit.goToTest"
@@ -352,6 +354,8 @@ var commands = []command{
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor, also: "declaration"},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
+	{id: mGoToTypeDefinition, label: "Go to Type Definition", keys: []string{"cmd+shift+b", "ctrl+shift+b"}, scope: inEditor, terminal: "alt+shift+y"},
+	{id: mGoToDeclaration, label: "Go to Declaration", scope: inEditor, also: "header"},
 	{id: mGoToTest, label: "Go to Test", scope: inEditor, also: "subject spec"},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor, also: "references"},
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.

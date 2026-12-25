@@ -432,6 +432,7 @@ func TestIntelliJChordsRunTheirTools(t *testing.T) {
 		{"Go to Line", "cmd+l", mGoToLine},
 		{"Go to Declaration", "cmd+b", mGoToDefinition},
 		{"Go to Implementation", "alt+cmd+b", mGoToImplementation},
+		{"Go to Type Declaration", "cmd+shift+b", mGoToTypeDefinition},
 		{"Find Usages", "alt+f7", mFindUsages},
 		{"Rename", "shift+f6", mRename},
 		{"Reformat Code", "alt+cmd+l", mReformat},

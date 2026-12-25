@@ -38,6 +38,7 @@ var unsupported = []error{
 	ErrDefinitionUnsupported, ErrImplementationUnsupported, ErrReferencesUnsupported, ErrRenameUnsupported,
 	ErrHoverUnsupported, ErrSignatureHelpUnsupported, ErrCompletionUnsupported, ErrCodeActionsUnsupported,
 	ErrCallHierarchyUnsupported, ErrTypeHierarchyUnsupported, ErrInlayHintsUnsupported, ErrSemanticTokensUnsupported,
+	ErrTypeDefinitionUnsupported, ErrDeclarationUnsupported,
 }
 
 // together asks every service that answers for s's documents, at once. A

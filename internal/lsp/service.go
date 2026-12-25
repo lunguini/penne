@@ -70,7 +70,8 @@ type Event struct {
 	Kind        EventKind
 	Diagnostics Diagnostics
 	Err         error
-	Attempt     int // the restart that follows (1: the first)
+	Attempt     int    // the restart that follows (1: the first)
+	Offers      Offers // of the server that is ready
 	Edit        WorkspaceEdit
 	Reply       func(applied bool, reason string) // once; an unanswered request fails after a while
 }
@@ -303,7 +304,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 	clear(s.synced)
 	s.signalLocked()
 	s.mu.Unlock()
-	emit(Event{Kind: EventReady})
+	emit(Event{Kind: EventReady, Offers: c.offers})
 	// Syncing is not cut short by ctx (a write cancelled midway would end
 	// the session without the shutdown handshake): the loop below sees ctx
 	// end between flushes, and a write that hangs past quitGrace after it

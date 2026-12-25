@@ -24,6 +24,9 @@ type Features struct {
 
 	InlayHints func(ctx context.Context, params *protocol.InlayHintParams) ([]protocol.InlayHint, error)
 
+	TypeDefinition func(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error)
+	Declaration    func(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error)
+
 	// DocumentDiagnostics answers textDocument/diagnostic with a document's
 	// problems; WorkspaceDiagnostics answers workspace/diagnostic with
 	// every file's, by URI. Either set makes the server offer pulls (the
@@ -46,6 +49,8 @@ func (f *Features) advertise(caps *protocol.ServerCapabilities) {
 	if f.InlayHints != nil {
 		caps.InlayHintProvider = protocol.Boolean(true)
 	}
+	caps.TypeDefinitionProvider = protocol.Boolean(f.TypeDefinition != nil)
+	caps.DeclarationProvider = protocol.Boolean(f.Declaration != nil)
 	if f.DocumentDiagnostics != nil || f.WorkspaceDiagnostics != nil {
 		caps.DiagnosticProvider = &protocol.DiagnosticOptions{InterFileDependencies: true, WorkspaceDiagnostics: f.WorkspaceDiagnostics != nil}
 	}
@@ -167,6 +172,22 @@ func (h *handler) InlayHint(ctx context.Context, params *protocol.InlayHintParam
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.InlayHints(ctx, params)
+}
+
+func (h *handler) TypeDefinition(ctx context.Context, params *protocol.TypeDefinitionParams) (protocol.DefinitionResult, error) {
+	h.s.record(protocol.MethodTextDocumentTypeDefinition, mustMarshal(params))
+	if h.s.TypeDefinition == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.TypeDefinition(ctx, params)
+}
+
+func (h *handler) Declaration(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error) {
+	h.s.record(protocol.MethodTextDocumentDeclaration, mustMarshal(params))
+	if h.s.Declaration == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Declaration(ctx, params)
 }
 
 // Publish publishes diagnostics for document u to every session's client,

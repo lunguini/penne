@@ -56,6 +56,7 @@ type client struct {
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
 	features                              // workspace symbols, hierarchies, inlay hints (features.go)
 	pulls                                 // diagnostics given when asked (pull.go)
+	offers                       Offers   // the rest (offers.go)
 
 	onDiagnostics func(Diagnostics)
 	onWatch       func(edit func([]watch) []watch) // the files to tell of changed (watch.go)
@@ -164,6 +165,7 @@ func capabilities() protocol.ClientCapabilities {
 	}
 	workspaceEditCapabilities(cs.Workspace)
 	featureCapabilities(&cs)
+	offerCapabilities(&cs)
 	pullCapabilities(&cs)
 	watchCapabilities(&cs)
 	return cs
@@ -184,6 +186,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	c.readCodeActionCapabilities(cs)
 	c.readFeatures(cs)
 	c.readPulls(cs)
+	c.offers = offersOf(cs)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 		c.resolvesCompletion = p.ResolveProvider != nil && *p.ResolveProvider
