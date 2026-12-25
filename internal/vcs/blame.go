@@ -18,7 +18,13 @@ type CommitInfo struct {
 	Email   string
 	When    time.Time
 	Summary string // the message's first line
+	// Lines is, in a history of some lines, where those were before the
+	// commit and in it (zero: not known).
+	Lines [2]LineSpan
 }
+
+// LineSpan is N lines from From on (1-based).
+type LineSpan struct{ From, N int }
 
 // Uncommitted reports the working copy's own lines: no commit has them.
 func (c CommitInfo) Uncommitted() bool { return strings.Trim(c.Hash, "0") == "" }
@@ -177,9 +183,9 @@ func History(ctx context.Context, file string, from, to, limit int) ([]CommitInf
 			to = min(to, n)
 		}
 	}
-	args := []string{"log", "-z", "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%s", fmt.Sprintf("-n%d", limit)}
-	if to > 0 {
-		args = append(args, "-s", fmt.Sprintf("-L%d,%d:%s", from, to, rel))
+	args := []string{"log", "--no-color", "--no-ext-diff", "--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%s", fmt.Sprintf("-n%d", limit)}
+	if to > 0 { // its patches say where the lines were
+		args = append(args, fmt.Sprintf("-L%d,%d:%s", from, to, rel))
 	} else {
 		args = append(args, "--follow", "--", rel)
 	}
@@ -188,16 +194,40 @@ func History(ctx context.Context, file string, from, to, limit int) ([]CommitInf
 		return nil, err
 	}
 	var commits []CommitInfo
-	for _, rec := range fields(out) {
-		parts := strings.Split(strings.TrimSpace(rec), "\x1f")
+	for rec := range strings.SplitSeq("\n"+string(out), "\n\x1e") { // a patch's own lines have a sign before them
+		head, patch, _ := strings.Cut(rec, "\n")
+		parts := strings.Split(head, "\x1f")
 		if len(parts) != 5 {
 			continue
 		}
-		c := CommitInfo{Hash: parts[0], Author: parts[1], Email: parts[2], Summary: parts[4]}
+		c := CommitInfo{Hash: parts[0], Author: parts[1], Email: parts[2], Summary: parts[4], Lines: hunkSpans(patch)}
 		if n, err := strconv.ParseInt(parts[3], 10, 64); err == nil {
 			c.When = time.Unix(n, 0)
 		}
 		commits = append(commits, c)
 	}
 	return commits, nil
+}
+
+// hunkSpans are the lines patch's first hunk is about, on each side.
+func hunkSpans(patch string) (at [2]LineSpan) {
+	for line := range strings.Lines(patch) {
+		if !strings.HasPrefix(line, "@@ -") {
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			return at
+		}
+		for i := range at {
+			from, n, counted := strings.Cut(f[i+1][1:], ",")
+			at[i].From, _ = strconv.Atoi(from)
+			at[i].N = 1
+			if counted {
+				at[i].N, _ = strconv.Atoi(n)
+			}
+		}
+		return at
+	}
+	return at
 }

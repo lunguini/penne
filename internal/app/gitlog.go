@@ -524,13 +524,16 @@ func (s *State) selectLogRow(i int, fx flatte.Effects[State]) {
 }
 
 // openLogFile shows what the selected commit changed in its file i.
-func (s *State) openLogFile(i int, fx flatte.Effects[State]) {
+func (s *State) openLogFile(i int, fx flatte.Effects[State]) { s.openLogTab(i, true, fx) }
+
+// openLogTab is openLogFile in a tab that stays (keep) or a preview's.
+func (s *State) openLogTab(i int, keep bool, fx flatte.Effects[State]) {
 	d := &s.gitLog.detail
 	if i < 0 || i >= len(d.files) || d.hash == "" {
 		return
 	}
 	d.sel = i
-	s.openDiff(d.files[i].path, commitRev(d.hash), false, fx)
+	s.openDiffTab(d.files[i].path, commitRev(d.hash), false, keep, fx)
 }
 
 // logKey handles a key while the log has the keyboard: a filter's field
@@ -564,6 +567,9 @@ func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return s.logTreeKey(k, fx)
 	}
 	naming := l.naming.takes(k, '/', s.deps.now())
+	if s.listStepKey(k, fx) {
+		return true
+	}
 	switch {
 	case k.Key == flatte.KeyEnter && k.Mod == 0:
 		s.openLogFile(0, fx)
@@ -573,7 +579,7 @@ func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.focusEditor()
 	case isRune(k, '/') && !naming || primary(k) && k.Rune == 'f' && !k.Mod.Contains(flatte.ModShift):
 		l.field = idLogQuery
-	case primary(k) && k.Mod.Contains(flatte.ModAlt) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'c' || k.Rune == 'C'):
+	case isCopyHash(k):
 		if c, ok := s.selectedCommit(); ok {
 			fx.SetClipboard(c.Hash)
 		}

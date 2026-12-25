@@ -1,5 +1,10 @@
 package diff
 
+import (
+	"slices"
+	"strconv"
+)
+
 // RowKind is what a display row shows.
 type RowKind uint8
 
@@ -39,6 +44,9 @@ type Row struct {
 	// Mark is which comment a Remark is of (the caller's index), N which of
 	// its lines, and JumpB the side it is on.
 	Mark int
+	// Outside marks a Note that stands for the N changes above or below the
+	// part of the file that is shown.
+	Outside bool
 }
 
 // Rows lays a script out for display. Side by side (paired), a change's
@@ -169,4 +177,55 @@ func Changes(rows []Row) []int {
 		}
 	}
 	return out
+}
+
+// Part is the rows about the lines keep has, with the whole of a change that
+// reaches into them and context lines around. What is above and below is one
+// Note each, where there are changes in it.
+func Part(rows []Row, context int, keep func(Row) bool) []Row {
+	from := slices.IndexFunc(rows, keep)
+	if from < 0 {
+		return rows
+	}
+	to := from + 1
+	for i := to; i < len(rows); i++ {
+		if keep(rows[i]) {
+			to = i + 1
+		}
+	}
+	changed := func(r Row) bool { return r.Kind == Removed || r.Kind == Added || r.Kind == Changed }
+	if changed(rows[from]) {
+		for from > 0 && changed(rows[from-1]) {
+			from--
+		}
+	}
+	if changed(rows[to-1]) {
+		for to < len(rows) && changed(rows[to]) {
+			to++
+		}
+	}
+	for n := 0; n < context && from > 0 && rows[from-1].Kind == Same; n++ {
+		from--
+	}
+	for n := 0; n < context && to < len(rows) && rows[to].Kind == Same; n++ {
+		to++
+	}
+	above, below := len(Changes(rows[:from])), len(Changes(rows[to:]))
+	var out []Row
+	note := func(n int, where string) Row {
+		text := strconv.Itoa(n) + " changes "
+		if n == 1 {
+			text = "1 change "
+		}
+		return Row{Kind: Note, A: -1, B: -1, N: n, Text: "⋯  " + text + where, Outside: true}
+	}
+	if above > 0 {
+		out = append(out, note(above, "above"))
+	} else {
+		from = 0
+	}
+	if below == 0 {
+		return append(out, rows[from:]...)
+	}
+	return append(append(out, rows[from:to]...), note(below, "below"))
 }

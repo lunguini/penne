@@ -64,6 +64,7 @@ const (
 	quickEntryCalc      // an arithmetic result, copied on Enter
 	quickEntryTheme     // a theme to switch to (Settings ▸ Theme's choices)
 	quickEntryWorkspace // a workspace to open (the switcher's)
+	quickEntryRevision  // a branch or commit to compare a file with (compare.go)
 	quickEntryText      // find the query in the files' text (the Find window)
 )
 
@@ -538,6 +539,14 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 	if !q.open || q.filesOnly() {
 		return
 	}
+	q.candidates = s.quickFiles().all()
+	s.rerankKept(fx)
+}
+
+// rerankKept ranks again what is searched, keeping the selection on its
+// entry.
+func (s *State) rerankKept(fx flatte.Effects[State]) {
+	q := &s.quick
 	selected := ""
 	oldCursor, oldTop := q.cursor, q.top
 	if q.cursor >= 0 && q.cursor < len(q.entries) {
@@ -547,7 +556,6 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 		selected = q.pendingKey
 		oldCursor, oldTop = q.pendingCursor, q.pendingTop
 	}
-	q.candidates = s.quickFiles().all()
 	if q.symbolMode() != quickGeneral {
 		s.rerank(fx)
 		return
@@ -707,6 +715,10 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 			path = nameIn(s.root, path)
 		}
 		s.openQuickFile(path, alternate, fx)
+	case quickEntryRevision:
+		compared := q.compared
+		s.closeQuick()
+		s.openDiff(compared, entry.actionID, false, fx)
 	case quickEntryCommand:
 		s.closeQuick()
 		s.menu(entry.commandID, fx)
@@ -923,7 +935,7 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	empty := q.message
 	if empty == "" {
 		empty = "No matching results"
-		if q.filesOnly() {
+		if q.places != nil {
 			empty = "No matching files"
 		}
 	}

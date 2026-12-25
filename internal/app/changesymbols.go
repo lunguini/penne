@@ -469,25 +469,36 @@ type diffJump struct {
 	sideB bool
 }
 
-// changesFooter sums up, across files, what happened to symbols and paths:
-// "1 added · 1 modified · 1 deleted across 2 files".
+// changesFooter sums up, across files, what happened to symbols (keys, in
+// config files): "3 symbols: 1 added · 1 modified · 1 deleted in 2 files".
 func (s *State) changesFooter(cl *changeList, g bool, dc diffColors) layout.Node {
 	all := cl.allSymbols()
 	if len(all) == 0 {
 		return nil
 	}
-	files := 0
+	files, config := 0, 0
 	for _, r := range cl.rows {
 		if len(cl.symbols[r.path]) > 0 {
 			files++
 		}
+		if len(cl.configSymbols[r.path]) > 0 {
+			config++
+		}
 	}
-	where := pluralWord(files, " in 1 file", " across "+strconv.Itoa(files)+" files")
+	kind := pluralWord(len(all), "symbol", "symbols")
+	switch {
+	case config == files:
+		kind = pluralWord(len(all), "key", "keys")
+	case config > 0:
+		kind = "symbols and keys"
+	}
+	what := strconv.Itoa(len(all)) + " " + kind + ": "
+	where := " in " + strconv.Itoa(files) + " " + pluralWord(files, "file", "files")
 	h := layout.Fixed(1)
 	if g {
 		h = layout.BarSize()
 	}
-	runs := append(symbolTally(all, dc), layout.Run{Text: where, Style: subtle})
+	runs := slices.Concat([]layout.Run{{Text: what, Style: subtle}}, symbolTally(all, dc), []layout.Run{{Text: where, Style: subtle}})
 	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 2, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: runs, Truncate: true},
 	}}

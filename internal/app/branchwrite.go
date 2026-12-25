@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,17 +74,85 @@ func (s *State) requestBranchCheckout(a branchAction, fx flatte.Effects[State]) 
 		return
 	}
 	if len(s.branchDirtyBuffers()) > 0 {
-		s.branchConfirm(fx, "branches.save", flatte.AlertDialog{Title: "Save changes before switching?", Message: "Save All and Switch saves open files in this repository before changing branches.", Buttons: []string{"Save All and Switch", "Cancel"}}, func(s *State) {
-			a.top = s.branches.info.Top
-			s.branches.saving, s.branches.pending = true, &a
-			for _, f := range s.branchDirtyBuffers() {
-				s.saveFile(f, fx)
-			}
-			s.continueBranchAfterSave(fx)
-		})
+		s.askSaveAndSwitch(a, fx)
 		return
 	}
-	s.checkBranchDisk(a, fx)
+	s.branchWriteAction(a, fx)
+}
+
+// askSaveAndSwitch asks to save the open files before the checkout, and in
+// the same dialog to stash what would then be in its way.
+func (s *State) askSaveAndSwitch(a branchAction, fx flatte.Effects[State]) {
+	dir := s.branches.info.Top
+	var edited []string
+	for _, f := range s.branchDirtyBuffers() {
+		if rel, ok := within(realPath(dir), realPath(onDisk(s.root, f.path))); ok {
+			edited = append(edited, filepath.ToSlash(rel))
+		}
+	}
+	busy := s.startBranchBusy("Checking out…")
+	flatte.Go(fx, "branches.checkout-check",
+		func(ctx context.Context) ([]string, error) { return vcs.InTheWay(ctx, dir, a.target(), edited) },
+		func(s *State, files []string, err error) {
+			if !s.finishBranchBusy(busy, dir) {
+				return
+			}
+			// Without a forecast git still says so when it is tried.
+			dialog := flatte.AlertDialog{Title: "Save changes before switching?", Buttons: []string{"Save All and Switch", "Cancel"}}
+			if a.stash = err == nil && len(files) > 0; a.stash {
+				dialog = stashDialog(files, "Switch")
+				dialog.Message += " Unsaved files are saved first."
+			}
+			s.branchConfirm(fx, "branches.save", dialog, func(s *State) {
+				a.top = s.branches.info.Top
+				s.branches.saving, s.branches.pending = true, &a
+				for _, f := range s.branchDirtyBuffers() {
+					s.saveFile(f, fx)
+				}
+				s.continueBranchAfterSave(fx)
+			})
+		})
+}
+
+// target is what a checkout goes to, as git is given it.
+func (a branchAction) target() string {
+	switch {
+	case a.kind == actLogCheckout:
+		return a.start
+	case a.kind == actBranchNew && a.start == "":
+		return "HEAD"
+	case a.kind == actBranchNew:
+		return a.start
+	case a.remote:
+		return refsRemote + a.name
+	}
+	return refsLocal + a.name
+}
+
+// stashDialog asks to stash the changes git will not do verb over, and to
+// bring them back after it.
+func stashDialog(files []string, verb string) flatte.AlertDialog {
+	const shown = 3
+	list := strings.Join(files[:min(len(files), shown)], "\n")
+	if more := len(files) - shown; more > 0 {
+		list += "\nand " + strconv.Itoa(more) + " more"
+	}
+	return flatte.AlertDialog{
+		Title:   strconv.Itoa(len(files)) + " changed " + pluralWord(len(files), "file is", "files are") + " in the way",
+		Message: list + "\n\nYour changes are stashed, then brought back.",
+		Buttons: []string{"Stash and " + verb, "Cancel"},
+	}
+}
+
+// writeVerbs are the git writes that uncommitted changes can be in the way
+// of, by what branchWrite says while they run, as a button names them.
+var writeVerbs = map[string]string{
+	"Checking out…":   "Switch",
+	"Pulling…":        "Pull",
+	"Merging…":        "Merge",
+	"Rebasing…":       "Rebase",
+	"Cherry-picking…": "Cherry-Pick",
+	"Reverting…":      "Revert",
 }
 
 // elsewhere reports a branch another working tree has checked out, which
@@ -149,42 +218,11 @@ func (s *State) continueBranchAfterSave(fx flatte.Effects[State]) {
 	}
 	a := *s.branches.pending
 	s.branches.saving, s.branches.pending = false, nil
-	s.checkBranchDisk(a, fx)
-}
-
-func (s *State) checkBranchDisk(a branchAction, fx flatte.Effects[State]) {
-	dir := s.branches.info.Top
-	busy := s.startBranchBusy("Checking out…")
-	flatte.Go(fx, "branches.checkout-check",
-		func(ctx context.Context) (bool, error) { return vcs.WorkingTreeDirty(ctx, dir) },
-		func(s *State, dirty bool, err error) {
-			if !s.finishBranchBusy(busy, dir) {
-				return
-			}
-			if err != nil {
-				s.branches.err = err.Error()
-				return
-			}
-			if len(s.branchDirtyBuffers()) > 0 {
-				s.requestBranchCheckout(a, fx)
-				return
-			}
-			if !dirty {
-				s.branchWriteAction(a, fx)
-				return
-			}
-			s.branchConfirm(fx, "branches.disk", flatte.AlertDialog{Title: "Uncommitted changes", Message: "Git will carry these changes over or refuse the switch.", Buttons: []string{"Switch anyway", "Cancel"}}, func(s *State) {
-				if len(s.branchDirtyBuffers()) > 0 {
-					s.requestBranchCheckout(a, fx)
-				} else {
-					s.branchWriteAction(a, fx)
-				}
-			})
-		})
+	s.branchWriteAction(a, fx)
 }
 
 func (s *State) branchWriteAction(a branchAction, fx flatte.Effects[State]) {
-	s.branchWrite("Checking out…", func(ctx context.Context, dir string) error {
+	s.branchWriteOver(a.stash, "Checking out…", func(ctx context.Context, dir string) error {
 		if a.kind == actLogCheckout { // a commit, from the log
 			return vcs.CheckoutRevision(ctx, dir, a.start)
 		}
@@ -402,31 +440,54 @@ func fetchedSays(got vcs.Fetched) string {
 func commitCount(n int) string { return strconv.Itoa(n) + " " + pluralWord(n, "commit", "commits") }
 
 // branchWrite runs a git write off the loop, one at a time; done hears how
-// it ended (not of a conflict, which is asked about here).
+// it ended (not of a conflict, or of changes in its way, which are asked
+// about here).
 func (s *State) branchWrite(label string, work func(context.Context, string) error, done func(error, flatte.Effects[State]), refresh bool, fx flatte.Effects[State]) {
+	s.branchWriteOver(false, label, work, done, refresh, fx)
+}
+
+// branchWriteOver is branchWrite; with stash, changes in its way are stashed
+// and brought back without asking again.
+func (s *State) branchWriteOver(stash bool, label string, work func(context.Context, string) error, done func(error, flatte.Effects[State]), refresh bool, fx flatte.Effects[State]) {
 	if !s.branchAvailable() {
 		return
 	}
-	dir := s.branches.info.Top
+	dir, verb := s.branches.info.Top, writeVerbs[label]
 	busy := s.startBranchBusy(label)
 	s.branchWriteActive = true
 	flatte.Go(fx, "branches.write",
-		func(ctx context.Context) (struct{}, error) { return struct{}{}, work(ctx, dir) },
+		func(ctx context.Context) (struct{}, error) {
+			if stash {
+				return struct{}{}, vcs.OverStash(ctx, dir, "Before "+strings.TrimSuffix(strings.ToLower(label), "…"), func(ctx context.Context) error { return work(ctx, dir) })
+			}
+			return struct{}{}, work(ctx, dir)
+		},
 		func(s *State, _ struct{}, err error) {
 			s.branchWriteActive = false
 			defer s.gitEnded(err, fx)
 			if !s.finishBranchBusy(busy, dir) {
 				return
 			}
+			var refused *vcs.InTheWayError
+			if !stash && verb != "" && errors.As(err, &refused) {
+				s.branchConfirm(fx, "branches.stash", stashDialog(refused.Files, verb), func(s *State) {
+					s.branchWriteOver(true, label, work, done, refresh, fx)
+				})
+				return
+			}
 			s.readOpenGitLog(fx) // its refs and commits may have moved
+			var kept *vcs.StashKeptError
+			errors.As(err, &kept)
 			if err != nil {
 				s.branches.err = err.Error()
+			}
+			if err != nil && (kept == nil || !kept.Done) {
 				s.loadBranches(fx)
 				var conflict *vcs.ConflictError
 				if errors.As(err, &conflict) {
 					s.refreshAfterBranchChange(fx)
 					s.refreshBranchPlaces(fx)
-					s.branchConflict(conflict, fx)
+					s.branchConflict(conflict, kept != nil, fx)
 				} else if done != nil {
 					done(err, fx)
 				}
@@ -441,14 +502,23 @@ func (s *State) branchWrite(label string, work func(context.Context, string) err
 				s.loadBranches(fx)
 			}
 			s.refreshBranchPlaces(fx)
+			if conflict := (*vcs.ConflictError)(nil); errors.As(err, &conflict) { // the changes brought back
+				s.resolveConflicts(fx)
+			}
 		})
 }
 
-func (s *State) branchConflict(conflict *vcs.ConflictError, fx flatte.Effects[State]) {
+// branchConflict asks what to do about a write that stopped with conflicts;
+// stashed says that changes were put out of its way.
+func (s *State) branchConflict(conflict *vcs.ConflictError, stashed bool, fx flatte.Effects[State]) {
+	message := abortWarning
+	if stashed {
+		message += "\n\nYour changes are in the stash."
+	}
 	op := vcs.OperationState(conflict.Operation)
 	name := operationName(op)
 	s.branchChoose(fx, "branches.conflict", flatte.AlertDialog{
-		Title: conflict.Error(), Message: abortWarning, Buttons: []string{"Abort " + name, "Resolve Conflicts"},
+		Title: conflict.Error(), Message: message, Buttons: []string{"Abort " + name, "Resolve Conflicts"},
 	}, func(s *State) { s.branchAbort(op, fx) }, func(s *State) { s.resolveConflicts(fx) })
 }
 

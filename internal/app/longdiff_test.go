@@ -231,7 +231,7 @@ func TestALongMergeLineDrawsItsPart(t *testing.T) {
 			st.base = &muted
 		}
 		whole := shownCells(renderLine(line, nil, lineSel{}, st), 30)
-		part := s.mergeCode(mv, p, line, mv.segs[0].OursLine(0), nil, quiet, 30)
+		part := s.mergeCode(mv, p, codePalette{}, line, mv.segs[0].OursLine(0), nil, quiet, 30)
 		if got := shownCells(part, 30); got != whole {
 			t.Errorf("muted %v: the column's 30 cells are %q, want %q", quiet, got, whole)
 		}

@@ -681,8 +681,14 @@ func (tm *terminal) name() string {
 	return filepath.Base(tm.argv[0])
 }
 
+// linkMod reports a modifier with which a press opens the link under it: ⌘,
+// and in a terminal, which sends no ⌘ with a press, ⌃ or ⌥ too.
+func (s *State) linkMod(mod flatte.Mod) bool {
+	return mod.Contains(flatte.ModSuper) || !s.inWindow() && mod&(flatte.ModCtrl|flatte.ModAlt) != 0
+}
+
 // terminalPress handles a press or wheel over a terminal pane. A ⌘-press
-// opens the file the text there names. A program
+// (linkMod) opens the file the text there names. A program
 // that asked for the mouse gets it (Shift keeps it for Penne, as in other
 // terminals); otherwise the wheel scrolls back through the scrollback, or,
 // in a full-screen program without mouse support (less, man), sends arrow
@@ -693,9 +699,13 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	}
 	wheel := isWheel(m.Button)
-	if m.Button == flatte.MouseLeft && m.Mod.Contains(flatte.ModSuper) && m.Target == idTermBody {
-		s.openLink(tm, m, fx) // ⌘ is never the program's
-		return
+	if m.Button == flatte.MouseLeft && s.linkMod(m.Mod) && m.Target == idTermBody {
+		x, y := s.termCell(m)
+		at := tm.screen.At(tm.back, x, y)
+		if _, link := linkAt(tm, at); link || m.Mod.Contains(flatte.ModSuper) { // ⌘ is never the program's
+			s.openLink(tm, at, fx)
+			return
+		}
 	}
 	if x, y := s.termPoint(m); m.Target == idTermBody && x < 0 && m.Button == flatte.MouseLeft && s.pressGutter(tm, y) {
 		return // the gutter is Penne's: a command's mark selects its output

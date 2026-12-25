@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
@@ -95,6 +96,17 @@ func diffBarFitFor(width int, _ bool, actions []diffBarAction) diffBarFit {
 	return diffBarTiny
 }
 
+// listedAgainst reports a changes list open against rev, where a branch
+// began.
+func (s *State) listedAgainst(rev string) bool {
+	for _, cl := range s.changes {
+		if cl.reviewRev() == rev {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	base := "HEAD"
 	_, _, session := sessionOf(dv.rev)
@@ -102,6 +114,10 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	case session && baseKnown(dv.unsure):
 		base = "Before the session"
 	case session && rev != "HEAD":
+		base = "Commit " + shortRev(rev)
+	case strings.HasPrefix(rev, "refs/"):
+		base = shortRef(rev)
+	case rev != "HEAD" && dv.review == "" && !s.listedAgainst(rev):
 		base = "Commit " + shortRev(rev)
 	case rev != "HEAD":
 		base = "Branch start " + shortRev(rev)
@@ -145,6 +161,8 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		what = "Deleted in " + shortRev(commitOf(dv.rev))
 	case commitOf(dv.rev) != "":
 		what = "Changes in " + shortRev(commitOf(dv.rev))
+	case pair:
+		what = shortRev(from) + " ↔ " + shortRev(to)
 	case dv.rev == diskRev:
 		what = "On disk ↔ This version"
 	case dv.local():
@@ -159,6 +177,8 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		what = "New file (not in HEAD)"
 	case dv.base.New && session:
 		what = "New file (not in " + shortRev(gitRev(dv.rev)) + ")"
+	case dv.base.New && !strings.HasPrefix(base, "Branch start"):
+		what = "New file (not in " + base + ")"
 	case dv.base.New:
 		what = "New file (not at the branch start)"
 	case dv.gone:
@@ -285,7 +305,7 @@ func (s *State) diffOverflowPanel(frameW int, graphical bool, dv *diffView) layo
 	return kit.Popover{ID: s.id(idDiffOverflowPanel), Anchor: anchor, Width: width, Children: children}.Layout()
 }
 
-func (s *State) diffOverflowMouse(m flatte.MouseEvent) {
+func (s *State) diffOverflowMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	dv := s.shownDiff()
 	if dv == nil || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
 		return
@@ -300,14 +320,14 @@ func (s *State) diffOverflowMouse(m flatte.MouseEvent) {
 	for _, item := range s.diffOverflowItems(dv) {
 		if m.Target == s.id(item.id) {
 			dv.diffOverflow = false
-			s.diffClick(item.id)
+			s.diffClick(item.id, fx)
 			return
 		}
 	}
 	dv.diffOverflow = false
 }
 
-func (s *State) diffOverflowKey(k flatte.KeyEvent) bool {
+func (s *State) diffOverflowKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	dv := s.shownDiff()
 	if dv == nil {
 		return false
@@ -327,7 +347,7 @@ func (s *State) diffOverflowKey(k flatte.KeyEvent) bool {
 		if dv.overflowCursor >= 0 && dv.overflowCursor < len(items) {
 			id := items[dv.overflowCursor].id
 			dv.diffOverflow = false
-			s.diffClick(id)
+			s.diffClick(id, fx)
 		}
 		return true
 	default:

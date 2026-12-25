@@ -165,7 +165,11 @@ func (s *State) moveTerminalToNewPane(tm *terminal, zone dropZone) {
 }
 
 func (s *State) termRect(id string) (layout.Rect, bool) {
-	tm := s.terms.current()
+	return s.termRectOf(s.terms.current(), id)
+}
+
+// termRectOf is termRect for terminal tm.
+func (s *State) termRectOf(tm *terminal, id string) (layout.Rect, bool) {
 	p := s.terminalPane(tm)
 	if p < 0 {
 		return layout.Rect{}, false

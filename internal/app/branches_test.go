@@ -200,7 +200,7 @@ func TestBranchContextActionsCreateRenameAndDelete(t *testing.T) {
 	}
 }
 
-func TestBranchCheckoutConfirmsUnsavedAndDiskChanges(t *testing.T) {
+func TestBranchCheckoutConfirmsUnsavedChanges(t *testing.T) {
 	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
@@ -211,16 +211,15 @@ func TestBranchCheckoutConfirmsUnsavedAndDiskChanges(t *testing.T) {
 	d.Settle()
 	d.Send(char('f'))
 	d.Send(key(flatte.KeyEnter))
+	d.Settle()
 	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Save All and Switch" {
 		t.Fatalf("unsaved checkout dialog = %+v, %v", dialog, ok)
 	}
 	d.Answer(flatte.DialogResult{Button: 0})
 	d.Settle()
-	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Switch anyway" {
-		t.Fatalf("disk checkout dialog = %+v, %v", dialog, ok)
+	if dialog, ok := d.Dialog(); ok { // git carries the change over
+		t.Fatalf("asked again: %+v", dialog)
 	}
-	d.Answer(flatte.DialogResult{Button: 0})
-	d.Settle()
 	if s.branches.info.Branch != "feature" {
 		t.Fatalf("checkout after confirmations = %q", s.branches.info.Branch)
 	}
@@ -423,6 +422,10 @@ func TestBranchPreparationReleasesRepositoryAfterItDisappears(t *testing.T) {
 			root := branchWorkspace(t)
 			d := openWorkspace(t, root, 140)
 			s := d.State()
+			if action == "Checkout" { // unsaved text: it looks what is in the way first
+				openAll(t, d, "a.txt")
+				typeText(d, "unsaved")
+			}
 			d.Send(flatte.MenuEvent{ID: mBranches})
 			d.Settle()
 			if action == "Push" { // one press on the popover's push icon, not settled
@@ -459,6 +462,7 @@ func TestBranchSaveDoesNotSwitchAReplacementRepository(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mBranches})
 	d.Settle()
 	pick(t, d, branchRowID(t, d.State(), "feature"), "Checkout")
+	d.Settle()
 	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Save All and Switch" {
 		t.Fatalf("unsaved checkout dialog = %+v, %v", dialog, ok)
 	}

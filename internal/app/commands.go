@@ -173,6 +173,8 @@ const (
 	mSemanticDiff         = "review.semantic"
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
+	mNextChangedFile      = "review.nextFile"
+	mPrevChangedFile      = "review.prevFile"
 	mReviewSession        = "review.session"
 	mReviewBranch         = "review.branch"
 	mReviewPull           = "review.pull"
@@ -217,12 +219,13 @@ const (
 	inEditor                // only with the editor focused
 	inTerminal              // only with a terminal focused
 	inFiles                 // only with the Files tree focused
+	inDiff                  // only with a diff focused in the editor
 )
 
 // allows reports whether a command of scope sc can run with pane focused.
 func (sc scope) allows(pane Pane) bool {
 	switch sc {
-	case inEditor:
+	case inEditor, inDiff:
 		return pane == PaneEditor
 	case inTerminal:
 		return pane == PaneTerminal
@@ -236,7 +239,7 @@ func (sc scope) allows(pane Pane) bool {
 // commands of two panes (the editor's and the Files tree's) may share a
 // chord, each taken only with its pane focused.
 func (a command) sharesScope(b command) bool {
-	return a.scope == b.scope || a.scope == anywhere || b.scope == anywhere
+	return a.scope == b.scope || a.scope == anywhere || b.scope == anywhere || a.scope.allows(PaneEditor) && b.scope.allows(PaneEditor)
 }
 
 // command is one thing Penne can do. keys are its chords as the settings
@@ -431,6 +434,8 @@ var commands = []command{
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
+	{id: mNextChangedFile, label: "Next Changed File", keys: []string{"alt+right"}, scope: inDiff}, // as IntelliJ's diff
+	{id: mPrevChangedFile, label: "Previous Changed File", keys: []string{"alt+left"}, scope: inDiff},
 	{id: mPeekChange, label: "Peek Change", keys: []string{"alt+shift+f7"}, scope: inEditor},
 	{id: mRevertChange, label: "Revert Change", keys: []string{"cmd+alt+z", "ctrl+alt+z"}, scope: inEditor},
 	{id: mStageLines, label: "Stage Lines", keys: []string{"cmd+alt+shift+s", "alt+a"}, scope: inEditor},
@@ -1030,6 +1035,11 @@ func (s *State) editorShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool
 // treeShortcut is shortcut for the chords that need the Files tree focused.
 func (s *State) treeShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return s.shortcutIn(k, fx, inFiles)
+}
+
+// diffShortcut is shortcut for the chords that need a diff focused.
+func (s *State) diffShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	return s.shortcutIn(k, fx, inDiff)
 }
 
 func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where scope) bool {
