@@ -330,7 +330,7 @@ func (s *State) problemsPane(frameW int, g bool) layout.Node {
 	first, end, above, below := s.problemLines(rows).spans(len(rows), s.problems.scroll.at)
 	kids = append(kids, s.spacerLines(above))
 	for i, row := range rows[first:end] {
-		kids = append(kids, s.problemRowNode(row, first+i, focused, g))
+		kids = append(kids, s.problemRowNode(row, first+i, s.treeWidth(frameW), focused, g))
 	}
 	kids = append(kids, s.spacerLines(below))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idProblemsContent, W: layout.Grow(1)}, Children: kids}
@@ -346,7 +346,7 @@ func (s *State) problemsPane(frameW int, g bool) layout.Node {
 // problemRowNode is a file's row (its icon, name and folder, its counts)
 // or a problem's (its severity's mark, the message, who said it, and
 // where).
-func (s *State) problemRowNode(row problemRow, index int, focused, g bool) layout.Node {
+func (s *State) problemRowNode(row problemRow, index, cols int, focused, g bool) layout.Node {
 	r := kit.ListRow{ID: problemsRowPrefix + strconv.Itoa(index), Selected: row.key == s.problems.sel, Active: focused, Plain: true}
 	if row.file {
 		name := baseName(row.path)
@@ -371,27 +371,89 @@ func (s *State) problemRowNode(row problemRow, index int, focused, g bool) layou
 			return runs
 		})
 	}
-	return s.problemLine(row, r)
+	return s.problemLine(row, r, cols)
 }
 
 // problemMessageLines is how many lines a problem's message wraps to at
-// most in the list; the tooltip has the rest. problemMessageEnd is the
-// offset that shows a longer message's last lines, where a compiler says
-// what is wrong (clamped, so a short one shows whole).
-const (
-	problemMessageLines = 3
-	problemMessageEnd   = 1 << 20
-)
+// most in the list; the tooltip has the rest.
+const problemMessageLines = 3
+
+// problemBrief is a problem's message in about room characters: from its
+// start, and where what is wrong is said at its end (a compiler's last line,
+// or what follows its last colon), that end too. What is left out is "…".
+func problemBrief(message string, room int) string {
+	var lines []string
+	for line := range strings.Lines(message) {
+		if words := strings.Join(strings.Fields(line), " "); words != "" {
+			lines = append(lines, words)
+		}
+	}
+	whole := strings.Join(lines, " ")
+	if utf8.RuneCountInString(whole) <= room {
+		return whole
+	}
+	first, last := lines[0], ""
+	if n := len(lines); n > 1 {
+		last = lines[n-1]
+	} else if at := lastClause(first); at > 0 {
+		first, last = strings.TrimRight(first[:at], " "), strings.TrimLeft(first[at:], " ")
+	}
+	left := room - utf8.RuneCountInString(last)
+	if last == "" || left < room/3 { // an end as long as that is no summary of it
+		return cutWords(whole, room)
+	}
+	if utf8.RuneCountInString(first) <= left {
+		return first + " … " + last
+	}
+	return cutWords(first, left) + " " + last
+}
+
+// lastClause is where in line what follows its last colon begins (0: it has
+// none): "cannot use x as T value: missing method Close". A colon in quotes
+// is of the code quoted.
+func lastClause(line string) int {
+	at, quotes := 0, 0
+	for i := range len(line) {
+		switch line[i] {
+		case '\'', '"', '`':
+			if i == 0 || i+1 == len(line) || !wordByteAt(line, i-1) || !wordByteAt(line, i+1) { // no apostrophe
+				quotes++
+			}
+		case ':':
+			if quotes%2 == 0 && strings.HasPrefix(line[i:], ": ") {
+				at = i + 1
+			}
+		}
+	}
+	return at
+}
+
+func wordByteAt(s string, i int) bool { return s[i] >= 0x80 || buffer.WordRune(rune(s[i])) }
+
+// cutWords is the start of s, at most n characters with the "…" that says so,
+// cut between words where one is near.
+func cutWords(s string, n int) string {
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	cut := string(runes[:max(n-1, 0)])
+	if at := strings.LastIndexByte(cut, ' '); at > len(cut)*2/3 {
+		cut = cut[:at]
+	}
+	return cut + "…"
+}
 
 // problemLine is a problem's row: its severity's mark, the message wrapped
 // to problemMessageLines with its line:column at the first line's end, and
 // who said it (source and code) quietly under it. kit.ListRow is one line
 // tall, so the row is laid out here as a ListRow lays out (its inset,
 // selection and hover), each text line at a row's height.
-func (s *State) problemLine(row problemRow, r kit.ListRow) layout.Node {
+func (s *State) problemLine(row problemRow, r kit.ListRow, cols int) layout.Node {
 	p := row.problem
 	sev := severities[severityAt(p.severity)]
-	message := strings.Join(strings.Fields(p.message), " ")
+	// Wrapping leaves some of each line empty; the place stands beside it.
+	message := problemBrief(p.message, max(problemMessageLines*(cols-problemRowInset)*9/10, 24))
 	by := strings.TrimSpace(p.source + " " + p.code)
 	tip := p.message
 	if by != "" {
@@ -401,7 +463,7 @@ func (s *State) problemLine(row problemRow, r kit.ListRow) layout.Node {
 	// centring gives it; none in a terminal, where a line is a row.
 	half := func() layout.Node { return layout.Col{NodeBase: layout.NodeBase{H: layout.Points(4).Cells(0)}} }
 	first := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{
-		layout.Scroll{NodeBase: layout.NodeBase{W: layout.Grow(1)}, OffsetY: problemMessageEnd, MaxH: layout.Fixed(problemMessageLines),
+		layout.Scroll{NodeBase: layout.NodeBase{W: layout.Grow(1)}, MaxH: layout.Fixed(problemMessageLines),
 			Child: layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: message, Wrap: true}},
 		layout.Label{Text: s.problemPlace(p), Style: layout.TextStyle{Role: layout.TextMeta}},
 	}}
@@ -430,6 +492,10 @@ func (s *State) problemLine(row problemRow, r kit.ListRow) layout.Node {
 // kit.ListRow's Indent steps): its mark under the file's chevron, so the
 // message has the room.
 const problemIndent = 1
+
+// problemRowInset is what of the pane's columns a problem's message does not
+// have: the row's insets, its mark and its place.
+const problemRowInset = 14
 
 // problemPlace is where p is, as line:column from 1 (characters of an open
 // file's line; UTF-16 units of one on disk).

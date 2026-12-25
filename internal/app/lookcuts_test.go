@@ -92,11 +92,11 @@ func TestAddedLinesHaveNoChangedWordsBand(t *testing.T) {
 	}
 }
 
-// A problem's message too long for its row in the side pane shows its
-// end, where compilers say what is wrong, not its first lines.
-func TestProblemRowShowsTheMessagesEnd(t *testing.T) {
+// A problem's message too long for its row in the side pane begins at its
+// start and ends in what is wrong, when a compiler says that last.
+func TestProblemRowShowsTheMessagesStartAndEnd(t *testing.T) {
 	t.Parallel()
-	const message = "undefined: Total (type *Cart has no field or method Total, called as c.Total() in handler.go line 12; add the method or fix the receiver) THE-END"
+	const message = "cannot use newReader(source, options) (value of type *reader) as io.ReadCloser value in assignment: no Close"
 	fake := lsptest.New()
 	fake.Diagnostics = func(u string, _ int32) []protocol.Diagnostic {
 		if strings.HasSuffix(u, "/main.go") {
@@ -110,11 +110,8 @@ func TestProblemRowShowsTheMessagesEnd(t *testing.T) {
 	d.Resize(110, 70)
 	d.Send(cmdKey('m', flatte.ModShift))
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "THE-END") {
-		t.Fatalf("the row does not show the message's end:\n%s", frame)
-	}
-	if strings.Contains(frame, "Total (type") {
-		t.Fatalf("the row shows the start of a long message:\n%s", frame)
+	if !strings.Contains(frame, "cannot use") || !strings.Contains(frame, "… no") || strings.Contains(frame, "ReadCloser") {
+		t.Fatalf("the row does not show the message's start and end:\n%s", frame)
 	}
 }
 
