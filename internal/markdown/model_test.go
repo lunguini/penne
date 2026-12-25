@@ -240,3 +240,16 @@ func TestParseHTMLImageAndDetails(t *testing.T) {
 		t.Errorf("unknown HTML must remain visible source: %+v", unsafe)
 	}
 }
+
+// A <details> block is cut where its tags are, whatever letters it has:
+// some take other bytes in lower case.
+func TestHTMLDetailsKeepsItsText(t *testing.T) {
+	t.Parallel()
+	summary, body, ok := htmlDetails("<DETAILS><Summary>İİ ȺȺ</summary>ȺȺȺ text İ</Details>")
+	if !ok || summary != "İİ ȺȺ" || body != "ȺȺȺ text İ" {
+		t.Fatalf("summary %q, body %q, %v", summary, body, ok)
+	}
+	if _, _, ok := htmlDetails("</details><details><summary>a</summary>"); ok {
+		t.Fatal("a block that closes before it opens")
+	}
+}

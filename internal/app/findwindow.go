@@ -57,7 +57,7 @@ type findWindow struct {
 	open      bool
 	files     bool // Find Files: names, not text
 	search    searchState
-	names     []search.File
+	names     []foundName
 	namesFor  string
 	preview   findPreview
 	float     floating
@@ -66,6 +66,13 @@ type findWindow struct {
 	folder    string      // the folder's glob the window put in "Files to include" ("": none)
 	split     pointerHold // the line between results and preview held
 	splitFrom float64     // the results' size when it was
+}
+
+// foundName is a file whose name holds Find Files' query, at the name's
+// runes [from, to).
+type foundName struct {
+	search.File
+	from, to int
 }
 
 // openFindWindow shows the window in Text (or Files) mode with the
@@ -216,16 +223,16 @@ func (s *State) findNames() {
 		return
 	}
 	for _, f := range s.searchFiles() {
-		if _, _, ok := matcher.find(baseName(f.Rel)); ok {
+		if from, to, ok := matcher.find(baseName(f.Rel)); ok {
 			f.Text = nil
-			fw.names = append(fw.names, f)
+			fw.names = append(fw.names, foundName{f, from, to})
 			if len(fw.names) == s.deps.searchLimit {
 				break
 			}
 		}
 	}
-	slices.SortStableFunc(fw.names, func(a, b search.File) int {
-		pa, pb := matcher.prefix(baseName(a.Rel)), matcher.prefix(baseName(b.Rel))
+	slices.SortStableFunc(fw.names, func(a, b foundName) int {
+		pa, pb := a.from == 0, b.from == 0
 		switch {
 		case pa == pb:
 			return 0
@@ -341,7 +348,7 @@ func (s *State) openFindPick(fx flatte.Effects[State]) {
 		if fw.cursor < 0 || fw.cursor >= len(fw.names) {
 			return
 		}
-		path := treePath(fw.names[fw.cursor])
+		path := treePath(fw.names[fw.cursor].File)
 		s.closeFindWindow()
 		s.openQuickFile(path, false, fx)
 		return
@@ -892,11 +899,7 @@ func (s *State) findNameRow(i int, g bool) layout.Node {
 	if dir != "" {
 		full = dir + "/" + name
 	}
-	at := strings.Index(strings.ToLower(name), strings.ToLower(fw.search.query.Value))
-	title := []layout.Run{{Text: name, Style: body}}
-	if q := fw.search.query.Value; at >= 0 && q != "" {
-		title = []layout.Run{{Text: name[:at], Style: body}, {Text: name[at : at+len(q)], Style: matchStyle()}, {Text: name[at+len(q):], Style: body}}
-	}
+	title := treeFindRuns(name, f.from, f.to)
 	r := kit.ListRow{ID: idFindWinNames + strconv.Itoa(i), Selected: i == fw.cursor, Active: true, Menu: true, Plain: true, KeepEnd: kit.NameEnd(name), Tooltip: full}
 	if g {
 		r.Icon, r.IconColor = fileIcon(f.Rel), s.fileIconColor(f.Rel)

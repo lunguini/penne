@@ -158,7 +158,7 @@ func (s *State) followFindPreview(fx flatte.Effects[State]) {
 			return
 		}
 		f := fw.names[fw.cursor]
-		file := s.previewFileOf(treePath(f), workspace.FileStamp{})
+		file := s.previewFileOf(treePath(f.File), workspace.FileStamp{})
 		if p.file == file && p.hit.line < 0 {
 			return
 		}

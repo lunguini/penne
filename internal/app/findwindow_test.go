@@ -19,7 +19,7 @@ import (
 func nameList(s *State) []string {
 	var out []string
 	for _, f := range s.findWin.names {
-		out = append(out, treePath(f))
+		out = append(out, treePath(f.File))
 	}
 	return out
 }
@@ -176,7 +176,7 @@ func TestFindWindowWheelScrollsItsList(t *testing.T) {
 	fw := &s.findWin
 	shown := s.findWinRows()
 	for i := range 3 * shown {
-		fw.names = append(fw.names, search.File{Rel: fmt.Sprintf("file%02d.go", i)})
+		fw.names = append(fw.names, foundName{File: search.File{Rel: fmt.Sprintf("file%02d.go", i)}})
 	}
 	wheelOver(t, d, idFindWinNames+"0", flatte.MouseWheelDown)
 	if fw.top != wheelLines || fw.cursor != 0 {
@@ -366,5 +366,34 @@ func TestFindWindowFoldsReplaceAway(t *testing.T) {
 	d.Send(cmdKey('h', flatte.ModShift))
 	if shown() || s.findWin.search.field != idSearchQuery {
 		t.Fatalf("⇧⌘H again: shown %v, field %s", s.findWin.replace, s.findWin.search.field)
+// Find Files marks the letters that match in a name whose lower case has
+// other bytes.
+func TestFindFilesMarksLettersOfAnyCase(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"İstanbul.md": "x\n", "Ⱥab": "x\n", "ẞee.txt": "x\n"})
+	d := launch(t, root)
+	s := d.State()
+	for query, want := range map[string]string{"stanbul": "İ[stanbul].md", "b": "", "ab": "Ⱥ[ab]", "ⱥa": "[Ⱥa]b", "EE": "ẞ[ee].txt"} {
+		d.Send(flatte.MenuEvent{ID: mFindFiles})
+		typeText(d, query)
+		d.Settle()
+		d.Frame() // no panic
+		if want == "" {
+			d.Send(key(flatte.KeyEscape))
+			continue
+		}
+		got := ""
+		if fw := &s.findWin; len(fw.names) == 1 {
+			for _, run := range treeFindRuns(baseName(fw.names[0].Rel), fw.names[0].from, fw.names[0].to) {
+				if run.Style.Bold {
+					run.Text = "[" + run.Text + "]"
+				}
+				got += run.Text
+			}
+		}
+		if got != want {
+			t.Errorf("%q marks %q, want %q", query, got, want)
+		}
+		d.Send(key(flatte.KeyEscape))
 	}
 }

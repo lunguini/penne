@@ -553,8 +553,20 @@ func htmlImage(src string) (string, string, bool) {
 	return attrs["src"], htmlImageAlt(attrs), true
 }
 
+// lowerASCII is s with its ASCII letters in lower case, every byte where it
+// was: strings.ToLower's result can have other offsets (İ, Ⱥ).
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 func htmlDetails(src string) (string, string, bool) {
-	lower := strings.ToLower(src)
+	lower := lowerASCII(src)
 	start := strings.Index(lower, "<details")
 	close := strings.LastIndex(lower, "</details>")
 	if start < 0 || close < 0 {
@@ -565,6 +577,9 @@ func htmlDetails(src string) (string, string, bool) {
 		return "", "", false
 	}
 	innerStart := start + open + 1
+	if close < innerStart {
+		return "", "", false
+	}
 	inner := src[innerStart:close]
 	innerLower := lower[innerStart:close]
 	summaryTagStart := strings.Index(innerLower, "<summary")

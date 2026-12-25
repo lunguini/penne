@@ -348,11 +348,6 @@ func (m nameMatcher) find(name string) (from, to int, ok bool) {
 	return 0, 0, false
 }
 
-func (m nameMatcher) prefix(name string) bool {
-	from, _, ok := m.find(name)
-	return ok && from == 0
-}
-
 func treeFindRuns(name string, from, to int) []layout.Run {
 	runes := []rune(name)
 	return []layout.Run{
