@@ -497,24 +497,25 @@ func (s *State) findBarNode(g bool) layout.Node {
 func (s *State) findBarOf(f *findBar, status string, id func(string) string, g bool) layout.Node {
 	at := f.focusedControl()
 	// Every control in a row is as tall as the field beside it (in a
-	// window; a terminal's are one line anyway), and the one-glyph buttons
-	// are squares, so the row reads as one strip of equal parts.
-	ctlH, square := layout.Fixed(1), layout.Auto()
+	// window; a terminal's are one line anyway).
+	ctlH := layout.Fixed(1)
 	if g {
-		ctlH, square = layout.ControlSize(), layout.ControlSize()
+		ctlH = layout.ControlSize()
 	}
 	// Buttons draw the focus look (a ring in a window, the label reversed
 	// in a terminal) while Tab has put the bar's focus on them.
 	toggle := func(base, text, tip string, on bool) layout.Node {
 		return kit.ToggleButton{ID: id(base), Label: text, Tooltip: tip, On: on, Focused: f.focused && at == base}.Layout()
 	}
-	// A quiet button; with an icon, the icon in a window and the text in a
-	// terminal (the recipe's icon button).
-	button := func(base, text, tip string, icon layout.IconName, w layout.Size) layout.Node {
+	button := func(base, text, tip string) layout.Node { // a quiet button
 		return layout.Button{
-			NodeBase: layout.NodeBase{ID: id(base), W: w, H: ctlH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
-			Icon:     icon, Label: text, Style: subtle, Plain: true, Focused: f.focused && at == base,
+			NodeBase: layout.NodeBase{ID: id(base), H: ctlH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
+			Label:    text, Style: subtle, Plain: true, Focused: f.focused && at == base,
 		}
+	}
+	// The arrows and the cross are the size they are in every other bar.
+	step := func(base, glyph, tip string, icon layout.IconName) layout.Node {
+		return kit.Action{ID: id(base), Icon: icon, Glyph: glyph, Tooltip: tip, Focused: f.focused && at == base}.Layout()
 	}
 	h := layout.Fixed(1)
 	if g {
@@ -535,9 +536,9 @@ func (s *State) findBarOf(f *findBar, status string, id func(string) string, g b
 			toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
 			toggle(idFindWord, "W", "Whole words", f.opts.Word),
 			status,
-			button(idFindPrev, "↑", s.tip("Previous match", mFindPrev), layout.IconArrowUp, square),
-			button(idFindNext, "↓", s.tip("Next match", mFindNext), layout.IconArrowDown, square),
-			button(idFindClose, "✕", "Close  Esc", layout.IconClose, square),
+			step(idFindPrev, "↑", s.tip("Previous match", mFindPrev), layout.IconArrowUp),
+			step(idFindNext, "↓", s.tip("Next match", mFindNext), layout.IconArrowDown),
+			step(idFindClose, "✕", "Close  Esc", layout.IconClose),
 		)
 	}
 	buttons := []layout.Node{options(layout.Label{Text: status, Style: subtle, Reserve: findStatusRoom})}
@@ -546,7 +547,7 @@ func (s *State) findBarOf(f *findBar, status string, id func(string) string, g b
 		repl.Placeholder = "Replace"
 		repl.W, repl.H = layout.Grow(1), ctlH
 		fields = append(fields, line(repl))
-		buttons = append(buttons, line(button(idReplaceOne, "Replace", "Replace this match", layout.IconNone, layout.Auto()), button(idReplaceAll, "All", "Replace all matches", layout.IconNone, layout.Auto())))
+		buttons = append(buttons, line(button(idReplaceOne, "Replace", "Replace this match"), button(idReplaceAll, "All", "Replace all matches")))
 	}
 	base := layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}
 	side := layout.Row{NodeBase: base, Children: []layout.Node{

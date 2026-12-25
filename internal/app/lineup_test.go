@@ -178,3 +178,17 @@ func TestRailCountStaysOffTheEdge(t *testing.T) {
 	}
 	t.Fatal("no count on the Agents button")
 }
+
+// The find bar's arrows and cross are the kit's, the size of every bar's.
+func TestFindBarIconsAreTheKitsSize(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "long.txt")
+	d.Send(cmdKey('f'))
+	sc := windowScene(d.State())
+	split := sc.Rects[idEditorSplit]
+	for _, id := range []string{idFindPrev, idFindNext, idFindClose} {
+		if r := sc.Rects[id]; r.W == 0 || math.Abs(r.W-split.W) > .5 {
+			t.Errorf("%s is %v wide, the split button %v", id, r.W, split.W)
+		}
+	}
+}
