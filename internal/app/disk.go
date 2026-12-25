@@ -492,6 +492,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 				s.noteFollowed(path)
 			}
 			s.colorize(f, fx)
+			s.tellServer(f)
 		})
 }
 
