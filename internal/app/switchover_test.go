@@ -1,11 +1,14 @@
 package app
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 const eightLines = "1\n2\n3\n4\n5\n6\n7\n8\n"
@@ -201,5 +204,31 @@ func TestStashAndMergeThatConflicts(t *testing.T) {
 	dialog, ok := d.Dialog()
 	if !ok || dialog.Alert.Buttons[0] != "Abort Merge" || !strings.Contains(dialog.Alert.Message, "Your changes are in the stash.") || stashesIn(t, root) == "" {
 		t.Fatalf("dialog %+v (%q)", dialog.Alert, s.branches.err)
+	}
+}
+
+// A remote's branch, chosen with a file unsaved: the one dialog, then a
+// local branch that has the change.
+func TestStashAndSwitchToARemotesBranch(t *testing.T) {
+	t.Parallel()
+	root := forkedWorkspace(t)
+	remote := filepath.Join(t.TempDir(), "origin.git")
+	testgit.Run(t, "", "init", "--bare", "-q", "-b", "main", remote)
+	gitIn(t, root, "remote", "add", "origin", remote)
+	gitIn(t, root, "push", "-q", "origin", "main", "feature")
+	gitIn(t, root, "branch", "-qD", "feature")
+	d := openWorkspace(t, root, 120)
+	s := d.State()
+	openAll(t, d, "b.txt")
+	typeText(d, "x")
+	switchTo(t, d, "origin/feature")
+	if dialog, ok := d.Dialog(); !ok || dialog.Alert.Buttons[0] != "Stash and Switch" || !strings.HasPrefix(dialog.Alert.Message, "b.txt\n") {
+		t.Fatalf("dialog %+v (%q)", dialog.Alert, s.branches.err)
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	d.Settle()
+	waitFor(t, d, "the switch", func(s *State) bool { return s.branches.info.Branch == "feature" })
+	if got := readFile(t, root, "b.txt"); got != "x1\n2\n3\n4\n5\n6\n7\neight\n" || stashesIn(t, root) != "" {
+		t.Fatalf("b.txt %q, stashes %q", got, stashesIn(t, root))
 	}
 }
