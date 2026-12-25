@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // InlayHintKind is what a hint says: a type, a parameter's name, or
@@ -40,7 +42,7 @@ type RangeQuery struct {
 // InlayHints asks for the hints in q.Range after q.Version of q.URI has
 // synced.
 func (s *Service) InlayHints(ctx context.Context, q RangeQuery) ([]InlayHint, error) {
-	return joined(ctx, s, func(h InlayHint) InlayHint { return h }, func(ctx context.Context, s *Service) ([]InlayHint, error) { return s.inlayHintsOne(ctx, q) })
+	return joined(ctx, s, lang.InlayHints, func(h InlayHint) InlayHint { return h }, func(ctx context.Context, s *Service) ([]InlayHint, error) { return s.inlayHintsOne(ctx, q) })
 }
 
 func (s *Service) inlayHintsOne(ctx context.Context, q RangeQuery) ([]InlayHint, error) {

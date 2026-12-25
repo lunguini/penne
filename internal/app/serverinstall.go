@@ -226,6 +226,13 @@ func (s *State) restartLanguage(lang string) {
 		s.languageDropped(svc)
 	}
 	delete(s.servers.missing, lang)
+	for _, w := range s.windowsNow() {
+		for key := range w.s.servers.also {
+			if key.lang == lang {
+				delete(w.s.servers.also, key) // look again
+			}
+		}
+	}
 	for key := range s.servers.failed {
 		if key.lang == lang {
 			delete(s.servers.failed, key)

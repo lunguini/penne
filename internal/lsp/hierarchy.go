@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // HierarchyItem is a node of a call or type hierarchy: a definition (its
@@ -34,7 +36,7 @@ type HierarchyCall struct {
 // PrepareCallHierarchy asks for the call-hierarchy items at q.At (usually
 // one: the function there) after q.Version of q.URI has synced.
 func (s *Service) PrepareCallHierarchy(ctx context.Context, q PositionQuery) ([]HierarchyItem, error) {
-	return joined(ctx, s, func(i HierarchyItem) Location { return Location{i.URI, i.Selection} }, func(ctx context.Context, s *Service) ([]HierarchyItem, error) {
+	return joined(ctx, s, lang.References, func(i HierarchyItem) Location { return Location{i.URI, i.Selection} }, func(ctx context.Context, s *Service) ([]HierarchyItem, error) {
 		return s.prepareCallHierarchyOne(ctx, q)
 	})
 }
@@ -104,7 +106,7 @@ func (s *Service) OutgoingCalls(ctx context.Context, item HierarchyItem) ([]Hier
 // PrepareTypeHierarchy asks for the type-hierarchy items at q.At after
 // q.Version of q.URI has synced.
 func (s *Service) PrepareTypeHierarchy(ctx context.Context, q PositionQuery) ([]HierarchyItem, error) {
-	return joined(ctx, s, func(i HierarchyItem) Location { return Location{i.URI, i.Selection} }, func(ctx context.Context, s *Service) ([]HierarchyItem, error) {
+	return joined(ctx, s, lang.References, func(i HierarchyItem) Location { return Location{i.URI, i.Selection} }, func(ctx context.Context, s *Service) ([]HierarchyItem, error) {
 		return s.prepareTypeHierarchyOne(ctx, q)
 	})
 }

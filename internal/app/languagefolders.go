@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -150,9 +151,9 @@ func (s *State) languagesChanged(was *lang.Set, r languagesRead, fx flatte.Effec
 	}
 	s.refreshLanguages(fx)
 	for _, set := range []*lang.Set{was, r.langs} {
-		for _, id := range set.Names() {
+		for _, id := range slices.Concat(set.Names(), slices.DeleteFunc(set.Servers(), set.Has)) {
 			a, b := was.For(id), r.langs.For(id)
-			if !reflect.DeepEqual(a.Server, b.Server) || !reflect.DeepEqual(a.ServerChoices, b.ServerChoices) || a.LanguageID != b.LanguageID {
+			if !slices.Equal(a.AlsoServers, b.AlsoServers) || !reflect.DeepEqual(a.Server, b.Server) || !reflect.DeepEqual(a.ServerChoices, b.ServerChoices) || a.LanguageID != b.LanguageID {
 				s.restartLanguage(id)
 			}
 		}

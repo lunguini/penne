@@ -161,6 +161,7 @@ func (s *State) languageDropped(svc *languageService) {
 		other.cancel()
 		s.languageDropped(other)
 	}
+	s.leaves(svc)
 	if s.servers.services[svc.key] == svc {
 		delete(s.servers.services, svc.key)
 	}

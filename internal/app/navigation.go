@@ -225,13 +225,17 @@ func (s *State) goToDeclaration(fx flatte.Effects[State]) {
 
 // offers is what svc's servers answer: nothing for none, or one not ready.
 func (svc *languageService) offers() lsp.Offers {
-	switch {
-	case svc == nil:
+	if svc == nil {
 		return lsp.Offers{}
-	case svc.beside != nil:
-		return svc.offered.Or(svc.beside.offered)
 	}
-	return svc.offered
+	out := svc.offered
+	if svc.formatter != nil {
+		out.RangeFormatting = svc.formatter.offered.RangeFormatting
+	}
+	for _, one := range svc.others() {
+		out = out.Or(one.offered)
+	}
+	return out
 }
 
 // offersFor is what f's server answers.

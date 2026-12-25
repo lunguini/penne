@@ -95,6 +95,15 @@ func (d *diagnostics) replace(origin string, items []lsp.Diagnostic, text buffer
 	})
 }
 
+// leave drops what origin found, and what was found under it.
+func (d *diagnostics) leave(origin string) {
+	n := len(d.items)
+	d.items = slices.DeleteFunc(d.items, func(item diagnostic) bool { return strings.HasPrefix(item.origin, origin) })
+	if len(d.items) != n {
+		d.changes++
+	}
+}
+
 // edit follows a change of the text: problems stay with their lines, also
 // with one rewritten; those of a line that is gone go.
 func (d *diagnostics) edit(hs editor.Hunks) {

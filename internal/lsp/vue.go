@@ -64,17 +64,12 @@ func packageAt(dir string) (NodePackage, bool) {
 
 // ProjectPackage is the package named name a file in dir would import:
 // node_modules of dir or a folder above it, up to and with root.
-func ProjectPackage(dir, root, name string) (NodePackage, bool) {
-	for {
-		if p, ok := packageAt(filepath.Join(dir, "node_modules", filepath.FromSlash(name))); ok {
-			return p, true
-		}
-		up := filepath.Dir(dir)
-		if dir == root || up == dir {
-			return NodePackage{}, false
-		}
-		dir = up
-	}
+func ProjectPackage(dir, root, name string) (found NodePackage, ok bool) {
+	upward(dir, root, func(dir string) bool {
+		found, ok = packageAt(filepath.Join(dir, "node_modules", filepath.FromSlash(name)))
+		return ok
+	})
+	return found, ok
 }
 
 // ProjectVue is the Vue language server a project has among its own

@@ -244,6 +244,19 @@ func (s *Service) startWatches(c *client) {
 	s.watches, s.changes, s.told = nil, nil, s.toldOf
 	s.signalLocked()
 	s.mu.Unlock()
+	if len(s.watching) > 0 {
+		asked := map[string]any{}
+		var globs []any
+		for _, g := range s.watching {
+			globs = append(globs, map[string]any{"globPattern": g})
+		}
+		asked["watchers"] = globs
+		if raw, err := json.Marshal(asked); err == nil {
+			s.mu.Lock()
+			s.watches = &Watches{Since: since, list: c.watchesOf("", raw)}
+			s.mu.Unlock()
+		}
+	}
 	c.onWatch = func(edit func([]watch) []watch) {
 		s.mu.Lock()
 		defer s.mu.Unlock()

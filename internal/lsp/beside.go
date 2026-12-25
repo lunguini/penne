@@ -1,36 +1,153 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
-	"sync"
+	"time"
 
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
-// Two servers for one document. Since version 3 the Vue language server
-// knows a component's template and styles and asks a TypeScript server, one
-// with @vue/typescript-plugin loaded, for everything about types; what is
-// asked of the editor about a .vue file has its answer in the one, the
-// other or both. A Service put Beside another hands it every document it is
-// given, asks both each question (together) and joins the answers, and
-// carries the Vue server's own questions over (relay). The service beside
-// goes on serving the documents of its own languages alone.
+// Several servers for one document. A Service hands every document it is
+// given to the services beside it, asks them each question together with its
+// own server and joins the answers. There are two kinds of them:
+//
+//   - one it needs (Beside). Since version 3 the Vue language server knows a
+//     component's template and styles and asks a TypeScript server, one with
+//     @vue/typescript-plugin loaded, for everything about types: what is asked
+//     of the editor about a .vue file has its answer in the one, the other or
+//     both, so half of it is none. The Vue server's own questions are carried
+//     over too (relay).
+//   - those that add to it (Also): ESLint, Tailwind. What they say is more, and
+//     one that is slow, stopped or refuses leaves the answer as it was.
+//
+// A service beside goes on serving the documents of its own languages, and
+// may be beside several. What a server is asked for at all is its own to say
+// (Server.For).
+
+// NewAbsent returns a service without a server of its own, for documents whose
+// language has none to run while there are others that add to what it would
+// say (Also).
+func NewAbsent() *Service {
+	s := NewService(Server{}, "", nil)
+	s.absent, s.stopped = true, true
+	return s
+}
+
+// companion is a service beside another.
+type companion struct {
+	*Service
+	needed bool
+}
 
 // Beside makes ts, a TypeScript server with Vue's plugin (Server.WithVue), answer
 // for s's documents too, and s's server ask it. Call it before Run.
-func (s *Service) Beside(ts *Service) { s.beside = ts }
+func (s *Service) Beside(ts *Service) { s.join(companion{ts, true}) }
 
-// each is the services that answer for s's documents.
-func (s *Service) each() []*Service {
-	if s.beside == nil {
-		return []*Service{s}
+// Also makes other add to what s says of its documents, those it has
+// included, from now on. Doing it twice is doing it once.
+func (s *Service) Also(other *Service) { s.join(companion{other, false}) }
+
+func (s *Service) join(c companion) {
+	s.mu.Lock()
+	if slices.ContainsFunc(s.beside, func(b companion) bool { return b.Service == c.Service }) {
+		s.mu.Unlock()
+		return
 	}
-	return []*Service{s.beside, s} // types first: what is said about a name comes before its element
+	s.beside = append(slices.Clip(s.beside), c)
+	var docs []document
+	for _, d := range s.docs {
+		if !d.guest {
+			docs = append(docs, d)
+		}
+	}
+	s.mu.Unlock()
+	for _, d := range docs {
+		c.sync(d.uri, d.language, d.text, d.version, true)
+	}
+}
+
+// Without takes other away from beside s, with s's documents.
+func (s *Service) Without(other *Service) {
+	s.mu.Lock()
+	s.beside = slices.DeleteFunc(slices.Clone(s.beside), func(c companion) bool { return c.Service == other })
+	if s.formatter == other {
+		s.formatter = nil
+	}
+	var uris []string
+	for uri, d := range s.docs {
+		if !d.guest {
+			uris = append(uris, uri)
+		}
+	}
+	s.mu.Unlock()
+	for _, uri := range uris {
+		other.close(uri)
+	}
+}
+
+// FormatWith makes other, a service beside s, the one that formats s's
+// documents (nil: s's own server, as at first).
+func (s *Service) FormatWith(other *Service) {
+	s.mu.Lock()
+	s.formatter = other
+	s.mu.Unlock()
+}
+
+// formats is the service that formats s's documents.
+func (s *Service) formats() *Service {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.formatter != nil {
+		return s.formatter
+	}
+	return s
+}
+
+// companions are the services beside s, as they are now.
+func (s *Service) companions() []companion {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.beside
+}
+
+// partner is the one s needs beside it (nil: none).
+func (s *Service) partner() *Service {
+	for _, c := range s.companions() {
+		if c.needed {
+			return c.Service
+		}
+	}
+	return nil
+}
+
+// each is the services that answer for s's documents when f is asked, in the
+// order their answers are joined. One that adds to the others and is not
+// asked for f is not waited for either.
+func (s *Service) each(f lang.Feature) []companion {
+	beside := s.companions()
+	out := make([]companion, 0, len(beside)+1)
+	for _, c := range beside { // types first: what is said about a name comes before its element
+		if c.needed {
+			out = append(out, c)
+		}
+	}
+	if !s.absent {
+		out = append(out, companion{s, true})
+	}
+	for _, c := range beside {
+		if !c.needed && (len(c.only) == 0 || slices.Contains(c.only, f)) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // unsupported are the errors of a request the server does not offer.
@@ -41,63 +158,120 @@ var unsupported = []error{
 	ErrNotOffered,
 }
 
-// together asks every service that answers for s's documents, at once. A
+// addGrace is how long, once the servers a document needs have answered, one
+// that adds to them is waited for.
+const addGrace = 400 * time.Millisecond
+
+// ErrAbsent is a request about a document whose language has no server that
+// runs, and that none beside it is asked for either.
+var ErrAbsent = errors.New("no language server")
+
+// together asks every service that answers for s's documents for f, at once. A
 // server that does not offer the request, stopped, or refuses it (Vue's has
 // no word on a script's name, nor TypeScript's on an element) leaves the
-// answer to the other; one that did not get to answer (a timeout) fails the
-// request, as half an answer would pass for the whole. refused is what was
-// left out for a refusal, for a caller whose joined answer is empty.
-func together[T any](ctx context.Context, s *Service, ask func(context.Context, *Service) (T, error)) (answers []T, refused, err error) {
-	if s.beside == nil {
-		answer, err := ask(ctx, s)
+// answer to the others. One of those the document needs that did not get to
+// answer (a timeout) fails the request, as half an answer would pass for the
+// whole; one that adds to them is not waited for past addGrace once they
+// have (past requestTimeout, where they have nothing to say), and nothing it
+// does fails the request. refused is what was left out
+// for a refusal, for a caller whose joined answer is empty.
+func together[T any](ctx context.Context, s *Service, f lang.Feature, ask func(context.Context, *Service) (T, error)) (answers []T, refused, err error) {
+	services := s.each(f)
+	if len(services) == 0 {
+		return nil, nil, ErrAbsent
+	}
+	if len(services) == 1 {
+		answer, err := ask(ctx, services[0].Service)
 		if err != nil {
 			return nil, nil, err
 		}
 		return []T{answer}, nil, nil
 	}
-	services := s.each()
-	got, errs := make([]T, len(services)), make([]error, len(services))
-	var wg sync.WaitGroup
-	for i, one := range services {
-		wg.Go(func() { got[i], errs[i] = ask(ctx, one) })
+	type reply struct {
+		i      int
+		answer T
+		err    error
 	}
-	wg.Wait()
-	var none error
-	for i, e := range errs {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // what is not waited for is not wanted
+	replies := make(chan reply, len(services))
+	needed := 0
+	for i, one := range services {
+		if one.needed {
+			needed++
+		}
+		go func() {
+			answer, err := ask(ctx, one.Service)
+			replies <- reply{i, answer, err}
+		}()
+	}
+	got, answered := make([]T, len(services)), make([]bool, len(services))
+	var none, late error
+	var enough <-chan time.Time
+	grace := time.Duration(0)
+	for left := len(services); left > 0; {
+		if wait := requestTimeout; needed == 0 {
+			if slices.Contains(answered, true) {
+				wait = addGrace
+			}
+			if wait != grace {
+				grace, enough = wait, time.After(wait)
+			}
+		}
+		var r reply
+		select {
+		case r = <-replies:
+		case <-enough:
+			left = 0
+			continue
+		}
+		left--
+		must := services[r.i].needed
 		var said *jsonrpc2.Error
 		switch {
-		case e == nil:
-			answers = append(answers, got[i])
-		case slices.ContainsFunc(unsupported, func(u error) bool { return errors.Is(e, u) }):
-			none = e
-		case errors.Is(e, ErrStopped), errors.As(e, &said):
-			refused = e
+		case r.err == nil:
+			got[r.i], answered[r.i] = r.answer, true
+		case slices.ContainsFunc(unsupported, func(u error) bool { return errors.Is(r.err, u) }):
+			if none == nil || must {
+				none = r.err
+			}
+		case !must:
+			late = r.err
+		case errors.Is(r.err, ErrStopped), errors.As(r.err, &said):
+			refused = r.err
 		default:
-			return nil, nil, e
+			return nil, nil, r.err
+		}
+		if must {
+			needed--
+		}
+	}
+	for i, ok := range answered {
+		if ok {
+			answers = append(answers, got[i])
 		}
 	}
 	if len(answers) == 0 {
-		if refused != nil {
-			return nil, nil, refused
-		}
-		return nil, nil, none
+		return nil, nil, cmp.Or(refused, none, late)
 	}
 	return answers, refused, nil
 }
 
-// errHalf fails a request that one of a document's two servers stopped for.
+// errHalf fails a request that one of the servers a document needs stopped
+// for.
 var errHalf = errors.New("one of this file's two language servers stopped: only half the places would be found")
 
 // whole is ask for a request whose answer is acted on as complete (a rename,
-// a name's usages): a server that stopped fails it, and does not leave the
-// answer to the other.
+// a name's usages): a server of the two a document needs that stopped fails
+// it, and does not leave the answer to the other.
 func whole[T any](s *Service, ask func(context.Context, *Service) (T, error)) func(context.Context, *Service) (T, error) {
-	if s.beside == nil {
+	partner := s.partner()
+	if partner == nil {
 		return ask
 	}
 	return func(ctx context.Context, one *Service) (T, error) {
 		answer, err := ask(ctx, one)
-		if errors.Is(err, ErrStopped) {
+		if errors.Is(err, ErrStopped) && (one == s || one == partner) {
 			err = errHalf
 		}
 		return answer, err
@@ -106,12 +280,12 @@ func whole[T any](s *Service, ask func(context.Context, *Service) (T, error)) fu
 
 // joined is together for lists: every answer's items, each once by key. An
 // empty list with a refusal is the refusal.
-func joined[T any, K comparable](ctx context.Context, s *Service, key func(T) K, ask func(context.Context, *Service) ([]T, error)) ([]T, error) {
-	answers, refused, err := together(ctx, s, ask)
+func joined[T any, K comparable](ctx context.Context, s *Service, f lang.Feature, key func(T) K, ask func(context.Context, *Service) ([]T, error)) ([]T, error) {
+	answers, refused, err := together(ctx, s, f, ask)
 	if err != nil {
 		return nil, err
 	}
-	if s.beside == nil {
+	if len(answers) == 1 && refused == nil {
 		return answers[0], nil
 	}
 	var out []T
@@ -224,7 +398,7 @@ func (r relayStream) Read(ctx context.Context) (jsonrpc2.Message, int64, error) 
 	}
 }
 
-// relay asks the service beside s what s's server (c) asked, [id, command,
+// relay asks the service s needs beside it what s's server (c) asked, [id, command,
 // arguments], and sends the answer back, [id, answer]; null when there is
 // none, as the server waits for one however long it takes.
 func (s *Service) relay(ctx context.Context, c *client, params []byte) {
@@ -236,8 +410,8 @@ func (s *Service) relay(ctx context.Context, c *client, params []byte) {
 		return
 	}
 	answer := json.RawMessage("null")
-	if s.beside != nil {
-		if body, err := s.beside.tsserver(ctx, asked[1:]); err == nil && len(body) > 0 {
+	if ts := s.partner(); ts != nil {
+		if body, err := ts.tsserver(ctx, asked[1:]); err == nil && len(body) > 0 {
 			answer = body
 		}
 	}

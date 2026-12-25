@@ -40,8 +40,8 @@ type tsSpan struct {
 // typescript asks the TypeScript server that answers for s's documents
 // about the place at in file.
 func (s *Service) typescript(ctx context.Context, command, file string, at Position, answer any) error {
-	if s.beside != nil {
-		s = s.beside
+	if ts := s.partner(); ts != nil {
+		s = ts
 	}
 	request, err := tsRequest(command, file, at)
 	if err != nil {

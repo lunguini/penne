@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // ErrCompletionUnsupported is what a completion request returns from a
@@ -63,7 +65,7 @@ type CompletionList struct {
 func (s *Service) CompletionTriggers() ([]string, bool) {
 	var out []string
 	offered := false
-	for _, one := range s.each() {
+	for _, one := range s.each(lang.Completion) {
 		triggers, ok := one.triggers()
 		offered = offered || ok
 		for _, t := range triggers {
@@ -90,14 +92,15 @@ func (s *Service) triggers() ([]string, bool) {
 // q.Version of the document. It waits for the sync, and for a server that
 // is starting, until ctx is done; cancelling ctx cancels the request.
 func (s *Service) Completion(ctx context.Context, q CompletionQuery) (CompletionList, error) {
-	if s.beside == nil {
-		return s.completionOne(ctx, q)
-	}
-	answers, refused, err := together(ctx, s, func(ctx context.Context, s *Service) (CompletionList, error) {
-		if triggers, _ := s.triggers(); q.Trigger != "" && !slices.Contains(triggers, q.Trigger) {
+	several := len(s.companions()) > 0
+	answers, refused, err := together(ctx, s, lang.Completion, func(ctx context.Context, s *Service) (CompletionList, error) {
+		if triggers, _ := s.triggers(); several && q.Trigger != "" && !slices.Contains(triggers, q.Trigger) {
 			return CompletionList{}, nil // it starts one on other characters
 		}
 		list, err := s.completionOne(ctx, q)
+		if !several {
+			return list, err
+		}
 		for i := range list.Items {
 			list.Items[i].origin = s
 		}
@@ -105,6 +108,9 @@ func (s *Service) Completion(ctx context.Context, q CompletionQuery) (Completion
 	})
 	if err != nil {
 		return CompletionList{}, err
+	}
+	if len(answers) == 1 && refused == nil {
+		return answers[0], nil
 	}
 	out := mergeCompletions(answers)
 	if len(out.Items) == 0 && refused != nil {

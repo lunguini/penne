@@ -58,6 +58,31 @@ indentation does.
 Penne runs the command as you, so only your own folder can name one: a
 project cannot.
 
+A file can have several servers. Describe the other in a folder of its own,
+whose name begins with `_` when it is no language, and name that folder in
+each language it helps with:
+
+```jsonc
+// languages/_spell/language.json
+{
+	"server": {
+		"label": "Spelling",
+		"command": "spell-language-server",
+		"for": ["diagnostics", "codeActions"],
+		"when": {"files": [".spell*"]}
+	}
+}
+```
+
+```jsonc
+// languages/go/language.json
+{"alsoServers": ["_spell"]}
+```
+
+Their answers are joined: `for` says what each is asked for, and one that is
+slow or gone leaves the others' as they were. One of them formats, the
+language's own unless you choose another in Settings.
+
 ## Change a language Penne has
 
 Make a folder with its name (`languages/go/`) and write only the keys to
@@ -97,7 +122,11 @@ each one with its file and line; **Open** goes there.
 | `templates`, `postfixTemplates` | Live templates by abbreviation (`$1`, `${2:default}`, `$0`), and those after an expression and a dot (`$EXPR`) |
 | `surroundTemplates` | Surround With's choices: `label`, and a `body` with `$EXPR` |
 | `testFiles` | Names of files that hold tests: `"*_test.go"` |
-| `server` | `command`, `args`, `settings` (what it is told when it asks), `sectionedSettings`, `init` (its `initializationOptions`), `install`, `label`, `about`, `needsNode`, `needsProject`, `addCalls`, `organizeImportsOnSave` |
+| `server` | `command`, `args`, `settings` (what it is told when it asks), `sectionedSettings`, `init` (its `initializationOptions`), `install`, `label`, `about`, `needsNode`, `needsProject`, `addCalls`, `organizeImportsOnSave`; and for one beside another, below |
+| | `for`: what it is asked for, all it offers unless given: `diagnostics`, `completion`, `hover`, `signatureHelp`, `codeActions`, `formatting`, `definition`, `references`, `rename`, `symbols`, `highlights`, `links`, `colors`, `semanticTokens`, `inlayHints` |
+| | `when`: it runs where the project has one of the `files` in the file's folder or one above, and one of the `packages` in its `node_modules` (both, when both are given) |
+| | `fixAll`: the kind of code action that fixes all it can in a file, for fixing on save; `watch`: files it is told of when they change (`"**/.spellrc"`) |
+| `alsoServers` | Folders whose server answers for its files too, beside its own: `"_eslint"`, `"_tailwindcss"` |
 | `serverChoices` | Other servers to choose in Settings: `about`, and `others` with an `id`, a `label` and a `server` |
 | `node` | An open file of it means the project runs on Node.js |
 

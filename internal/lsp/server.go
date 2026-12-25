@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"go.lsp.dev/uri"
+
 	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/shellenv"
 )
@@ -38,6 +40,18 @@ type Server struct {
 	Init     map[string]any
 	Sections bool
 	About    string // what Settings adds of it
+	Label    string `json:",omitzero"` // what people call it ("": Command)
+	// For is what the server is asked for, of what it offers (nil: all).
+	For []lang.Feature `json:",omitzero"`
+	// When is what the project must have for a server beside a language's own
+	// to run.
+	When lang.When `json:",omitzero"`
+	// FixAll is the kind of code action that fixes all it can in a document
+	// ("": it has none).
+	FixAll string `json:",omitzero"`
+	// Watch are the files the server is told of when they change, without
+	// asking (globs).
+	Watch []string `json:",omitzero"`
 }
 
 // ServerOption is a built-in server a language can use. ID is persisted in
@@ -55,7 +69,8 @@ func serverOf(d *lang.Server) Server {
 		return Server{}
 	}
 	return Server{Command: d.Command, Args: slices.Clone(d.Args), Settings: d.Settings, Install: d.Install,
-		RequiresNode: d.NeedsNode, NeedsProject: d.NeedsProject, Init: d.Init, Sections: d.Sections, About: d.About}
+		RequiresNode: d.NeedsNode, NeedsProject: d.NeedsProject, Init: d.Init, Sections: d.Sections, About: d.About,
+		Label: d.Label, For: d.For, When: d.When, FixAll: d.FixAll, Watch: d.Watch}
 }
 
 // Languages are the languages with a built-in server, sorted.
@@ -71,6 +86,33 @@ func described(has func(*lang.Language) bool) (ids []string) {
 		}
 	}
 	return ids
+}
+
+// WorkspaceURI and WorkspaceName in a server's settings are the folder it
+// serves.
+const (
+	WorkspaceURI  = "${workspaceUri}"
+	WorkspaceName = "${workspaceName}"
+)
+
+// forRoot is settings with the folder at root filled in.
+func forRoot(settings map[string]any, root string) map[string]any {
+	names := strings.NewReplacer(WorkspaceURI, string(uri.File(root)), WorkspaceName, filepath.Base(root))
+	var fill func(any) any
+	fill = func(v any) any {
+		switch v := v.(type) {
+		case string:
+			return names.Replace(v)
+		case map[string]any:
+			out := make(map[string]any, len(v))
+			for k, x := range v {
+				out[k] = fill(x)
+			}
+			return out
+		}
+		return v
+	}
+	return fill(settings).(map[string]any)
 }
 
 // WorkspaceData in a server's arguments is a folder of its own for the

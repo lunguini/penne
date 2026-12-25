@@ -90,6 +90,10 @@ type Language struct {
 
 	Server        *Server       `json:"server"`
 	ServerChoices ServerChoices `json:"serverChoices"`
+	// AlsoServers are the folders whose server answers for its files too,
+	// beside Server: "_eslint". What each adds and when it runs is said there
+	// (Server.For, Server.When).
+	AlsoServers []string `json:"alsoServers"`
 	// Node: an open file of it means that the project runs on Node.js.
 	Node bool `json:"node"`
 
@@ -155,7 +159,53 @@ type Server struct {
 	// organize the imports first.
 	AddCalls              bool `json:"addCalls"`
 	OrganizeImportsOnSave bool `json:"organizeImportsOnSave"`
+
+	For    []Feature `json:"for"`    // what it is asked for (none: all it offers)
+	When   When      `json:"when"`   // when it runs beside another
+	FixAll string    `json:"fixAll"` // the kind of its action that fixes all it can in a file
+	Watch  []string  `json:"watch"`  // globs of the files it is told of without asking
 }
+
+// Feature is something a language server is asked for.
+type Feature string
+
+// What a server can be asked for: what it finds wrong, the suggestions, the
+// words about a name, and so on. Definition goes with the other places a name
+// leads to, References with the hierarchies.
+const (
+	Diagnostics    Feature = "diagnostics"
+	Completion     Feature = "completion"
+	Hover          Feature = "hover"
+	SignatureHelp  Feature = "signatureHelp"
+	CodeActions    Feature = "codeActions"
+	Formatting     Feature = "formatting"
+	Definition     Feature = "definition"
+	References     Feature = "references"
+	Rename         Feature = "rename"
+	Symbols        Feature = "symbols"
+	Highlights     Feature = "highlights"
+	Links          Feature = "links"
+	Colors         Feature = "colors"
+	SemanticTokens Feature = "semanticTokens"
+	InlayHints     Feature = "inlayHints"
+)
+
+// Features are all there are.
+var Features = []Feature{Diagnostics, Completion, Hover, SignatureHelp, CodeActions, Formatting, Definition, References,
+	Rename, Symbols, Highlights, Links, Colors, SemanticTokens, InlayHints}
+
+// When is what a project must have for a server to run beside another: one
+// of Files in the folder of the file or one above it, and one of Packages
+// among the packages installed there (node_modules). Both, where both are
+// given: a server that runs a project's own code does so only once its
+// packages were installed.
+type When struct {
+	Files    []Glob   `json:"files"`
+	Packages []string `json:"packages"`
+}
+
+// Any reports whether w asks for anything.
+func (w When) Any() bool { return len(w.Files)+len(w.Packages) > 0 }
 
 // ServerChoices are the servers a person can choose instead of Server.
 type ServerChoices struct {
@@ -292,6 +342,19 @@ func (s *Set) For(id string) *Language {
 
 // Names are the languages with a folder, sorted.
 func (s *Set) Names() []string { return s.names }
+
+// Servers are the folders with a language server, sorted: languages, and
+// those that only say how a server runs beside theirs ("_eslint").
+func (s *Set) Servers() []string {
+	var out []string
+	for id, l := range s.langs {
+		if l.Server != nil || len(l.ServerChoices.Others) > 0 {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // Has reports whether id has a folder.
 func (s *Set) Has(id string) bool { return !shared(id) && s.langs[id] != nil }

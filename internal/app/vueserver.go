@@ -46,6 +46,9 @@ func (s *State) serverLang(lang string) string {
 	if ts, served := s.deps.lspServer(langTypeScript); !ok || !served || ts.Command != own.Command {
 		return lang
 	}
+	if !slices.Equal(described(lang).AlsoServers, described(langTypeScript).AlsoServers) {
+		return lang
+	}
 	return langTypeScript
 }
 
@@ -220,18 +223,13 @@ func (s *State) startVueServers(shown map[string]*openFile, fx flatte.Effects[St
 }
 
 // serves reports whether svc answers for the documents opened on key: its
-// own, and a .vue file's for the TypeScript server beside Vue's.
+// own, and those of the services it is beside.
 func (s *State) serves(svc *languageService, key serviceKey) bool {
 	doc := s.servers.services[key]
-	return doc != nil && (doc == svc || doc.beside == svc)
+	return doc != nil && (doc == svc || slices.Contains(doc.others(), svc))
 }
 
-// uses reports whether a document opened on key keeps other running.
-func (key serviceKey) uses(other serviceKey) bool {
-	return key == other || key.root == other.root && key.lang == langVue && other.lang == langTypeScript
-}
-
-// besides are the services svc answers beside.
+// besides are the services that need svc beside them.
 func (s *State) besides(svc *languageService) []*languageService {
 	var out []*languageService
 	for _, other := range s.servers.services {

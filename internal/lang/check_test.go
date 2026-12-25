@@ -25,7 +25,7 @@ func TestParseSaysWhatIsWrong(t *testing.T) {
 	"strings": {"single": "yes"},
 	"indent": {"spaces": "2"},
 	"keywords": "end",
-	"server": {"command": "x", "args": ["a", 1]},
+	"server": {"command": "x", "args": ["a", 1], "for": ["hovers"]},
 	"templates": {"1x": "a", "ok": "${1:a", "lines": ["a", "\t$0"]},
 	"testFiles": ["[x"],
 	"wordPattern": {"pattern": "(?!x)"},
@@ -45,6 +45,7 @@ func TestParseSaysWhatIsWrong(t *testing.T) {
 		`x/language.json:14: this is a whole number`,
 		`x/language.json:15: this is a list, in [ and ]`,
 		`x/language.json:16: this is a text, in ""`,
+		`x/language.json:16: a server is asked for diagnostics, completion, hover, signatureHelp, codeActions, formatting, definition, references, rename, symbols, highlights, links, colors, semanticTokens, inlayHints`,
 		`x/language.json:17: the abbreviation "1x" is not a word`,
 		`x/language.json:17: a ${ is not closed`,
 		`x/language.json:18: a pattern of names is written "*_test.go"`,
@@ -114,6 +115,9 @@ func TestUserFolders(t *testing.T) {
 	"server": {"command": "brewd"},
 }`),
 		"tsx/language.json":      file(`{"extends": "nowhere", "strings": {"single": false}}`),
+		"_mine/language.json":    file(`{"server": {"command": "mined"}}`),
+		"css/language.json":      file(`{"alsoServers": ["_mine"]}`),
+		"xml/language.json":      file(`{"alsoServers": ["_mine", "_yours"]}`),
 		"a/language.json":        file(`{"extends": "b"}`),
 		"b/language.json":        file(`{"extends": "a"}`),
 		"broken/language.json":   file(`{"name": }`),
@@ -134,6 +138,7 @@ func TestUserFolders(t *testing.T) {
 		"go/locals.scm: Penne reads language.json, highlights.scm and folds.scm here",
 		"a/language.json:1: this language extends itself",
 		`tsx/language.json:1: there is no language "nowhere" to extend`,
+		`xml/language.json:1: there is no folder "_yours" with a server`,
 	}; !slices.Equal(got, want) {
 		t.Errorf("said %q\nwant %q", got, want)
 	}
@@ -142,6 +147,9 @@ func TestUserFolders(t *testing.T) {
 	}
 	if Builtin().For("go").Server == nil || Builtin().For("typescript").Strings.Single != true {
 		t.Error("the built-in languages changed")
+	}
+	if !slices.Equal(s.For("css").AlsoServers, []string{"_mine"}) || s.For("xml").AlsoServers != nil || !slices.Contains(s.Servers(), "_mine") || slices.Contains(s.Names(), "_mine") {
+		t.Errorf("servers beside: %v, %v of %v", s.For("css").AlsoServers, s.For("xml").AlsoServers, s.Servers())
 	}
 	b := s.For("brew")
 	if !b.User || b.Name != "Brew" || b.Comments.LineComment != "%" || !b.Indentation().Opens("x <") || b.Indentation().Opens("x {") || !b.Indentation().Dedent('>') {

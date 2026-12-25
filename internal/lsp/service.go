@@ -19,6 +19,7 @@ import (
 	"go.lsp.dev/protocol"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // Severity is an LSP diagnostic severity.
@@ -98,6 +99,7 @@ type document struct {
 	version  int32
 	reopen   uint64 // the close since the server last opened this document
 	save     bool   // a save landed since the last sync
+	guest    bool   // another service's, which this one is beside
 }
 
 // syncedDocument is what the server has: the text it was last told.
@@ -116,10 +118,13 @@ type syncedDocument struct {
 type Service struct {
 	command    string
 	args       []string
-	settings   []byte   // the server's settings as JSON, for its configuration requests
-	init       []byte   // its initialization options as JSON (nil: none)
-	sections   bool     // it asks for its settings by section
-	beside     *Service // the TypeScript server that answers for the documents too (beside.go)
+	settings   []byte         // the server's settings as JSON, for its configuration requests
+	init       []byte         // its initialization options as JSON (nil: none)
+	sections   bool           // it asks for its settings by section
+	only       []lang.Feature // what it is asked for (nil: all it offers)
+	fixAll     string         // the kind of action that fixes all it can in a document
+	watching   []string       // files it is told of without asking
+	absent     bool           // it has no server: only those beside it answer
 	root       string
 	factory    Factory
 	flushLimit time.Duration // maximum time for one document sync flush
@@ -128,6 +133,8 @@ type Service struct {
 	healthyRun time.Duration
 
 	mu        sync.Mutex
+	beside    []companion // the services that answer for the documents too (beside.go); replaced, never changed in place
+	formatter *Service    // the one of them that formats (nil: this one)
 	docs      map[string]document
 	reopens   map[string]uint64 // close/reopen generations not yet sent to the server
 	reopenSeq uint64
@@ -151,14 +158,14 @@ func NewService(server Server, root string, factory Factory) *Service {
 	}
 	var settings []byte
 	if len(server.Settings) > 0 {
-		settings, _ = protocol.Marshal(server.Settings) // a map of JSON values: it marshals
+		settings, _ = protocol.Marshal(forRoot(server.Settings, root)) // a map of JSON values: it marshals
 	}
 	var options []byte
 	if len(server.Init) > 0 {
 		options, _ = protocol.Marshal(server.Init)
 	}
 	return &Service{
-		init: options, sections: server.Sections,
+		init: options, sections: server.Sections, only: server.For, fixAll: server.FixAll, watching: server.Watch,
 		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
 		docs: map[string]document{}, reopens: map[string]uint64{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
 		healthyRun: healthyRun, flushLimit: flushTimeout,
@@ -169,20 +176,32 @@ func NewService(server Server, root string, factory Factory) *Service {
 // a close/reopen or a lower version reopens it; increasing versions coalesce
 // to the latest snapshot and one change. Repeating the same snapshot is a no-op.
 func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
+	s.sync(uri, language, text, version, false)
+	for _, c := range s.companions() {
+		c.sync(uri, language, text, version, true)
+	}
+}
+
+func (s *Service) sync(uri, language string, text buffer.Text, version int32, guest bool) {
 	s.mu.Lock()
 	d := s.docs[uri]
 	d.uri, d.language, d.text, d.version, d.reopen = uri, language, text, version, s.reopens[uri]
+	d.guest = guest
 	s.docs[uri] = d
 	s.mu.Unlock()
 	s.wakeWorker()
-	if s.beside != nil {
-		s.beside.Sync(uri, language, text, version)
-	}
 }
 
 // Saved notes that the document's latest text was written to disk; the
 // server is told once it has that text.
 func (s *Service) Saved(uri string) {
+	s.saved(uri)
+	for _, c := range s.companions() {
+		c.saved(uri)
+	}
+}
+
+func (s *Service) saved(uri string) {
 	s.mu.Lock()
 	if d, ok := s.docs[uri]; ok {
 		d.save = true
@@ -190,23 +209,24 @@ func (s *Service) Saved(uri string) {
 	}
 	s.mu.Unlock()
 	s.wakeWorker()
-	if s.beside != nil {
-		s.beside.Saved(uri)
-	}
 }
 
 // Close ends the sync of a document no editor shows; the server is told
 // unless it is stopped. A later Sync opens it again.
 func (s *Service) Close(uri string) {
+	s.close(uri)
+	for _, c := range s.companions() {
+		c.close(uri)
+	}
+}
+
+func (s *Service) close(uri string) {
 	s.mu.Lock()
 	s.reopenSeq++
 	s.reopens[uri] = s.reopenSeq
 	delete(s.docs, uri)
 	s.mu.Unlock()
 	s.wakeWorker()
-	if s.beside != nil {
-		s.beside.Close(uri)
-	}
 }
 
 // Done is closed once Run has returned.
@@ -217,6 +237,10 @@ func (s *Service) Done() <-chan struct{} { return s.done }
 // connection's; emit must be safe for that).
 func (s *Service) Run(ctx context.Context, emit func(Event)) {
 	defer close(s.done)
+	if s.absent {
+		<-ctx.Done()
+		return
+	}
 	defer func() {
 		s.mu.Lock()
 		s.stopped, s.client = true, nil
@@ -271,7 +295,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 	stream := jsonrpc2.NewStream(proc)
 	var c *client
 	connected := make(chan struct{})
-	if s.beside != nil {
+	if s.partner() != nil {
 		relaying, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		defer cancel()
 		stream = relayStream{Stream: stream, ask: func(params []byte) {
@@ -282,7 +306,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 		}}
 	}
 	c = newClient(stream, s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
-	c.options, c.sections = s.init, s.sections
+	c.options, c.sections, c.only = s.init, s.sections, s.only
 	close(connected)
 	c.onApplyEdit = applyEditHandler(emit)
 	c.onInlayRefresh = func() { emit(Event{Kind: EventInlayHintsRefresh}) }
@@ -514,7 +538,7 @@ func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[stri
 // has synced version of it (so the answer is about that text). It waits for
 // the sync, and for a server that is starting, until ctx is done.
 func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, version int32) ([]Token, error) {
-	return joined(ctx, s, func(t Token) Range { return t.Range }, func(ctx context.Context, s *Service) ([]Token, error) {
+	return joined(ctx, s, lang.SemanticTokens, func(t Token) Range { return t.Range }, func(ctx context.Context, s *Service) ([]Token, error) {
 		c, err := s.whenSynced(ctx, uri, version)
 		if err != nil {
 			return nil, err
@@ -536,6 +560,9 @@ func (s *Service) whenSynced(ctx context.Context, uri string, version int32) (*c
 		c, synced, stopped, changed := s.client, s.synced[uri], s.stopped, s.changed
 		heard := s.told >= files
 		s.mu.Unlock()
+		if s.absent {
+			return nil, ErrAbsent
+		}
 		if stopped {
 			return nil, ErrStopped
 		}
