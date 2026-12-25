@@ -311,8 +311,7 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 
 // removeFolder takes an added folder out of the tree; its open tabs stay.
 func (s *State) removeFolder(path string, fx flatte.Effects[State]) {
-	if s.fileOp != nil {
-		s.notice = "A file operation is in progress"
+	if s.fileOpBusy() {
 		return
 	}
 	if len(s.folders) == 1 && s.folders[0].path == path {
@@ -332,8 +331,7 @@ func (s *State) removeFolder(path string, fx flatte.Effects[State]) {
 
 // refreshFolder lists section id again.
 func (s *State) refreshFolder(id string, fx flatte.Effects[State]) {
-	if s.fileOp != nil {
-		s.notice = "A file operation is in progress"
+	if s.fileOpBusy() {
 		return
 	}
 	if id == rootID {

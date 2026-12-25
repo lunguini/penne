@@ -58,7 +58,11 @@ type treeOperation struct {
 	edit      *treeEdit
 	files     []*openFile
 	paths     []*pathOp
-	folder    string                    // made for it to go in, below root ("": it is there)
+	folder    string                    // it goes in, below root: made where it is missing
+	made      []string                  // the folders made for that, by absolute path, outermost first
+	clear     []string                  // those made for it before, removed once it has left and they are empty
+	inputs    uint64                    // State.inputs when it was asked for
+	slow      bool                      // its imports take a while
 	mend      *mending                  // a rename's or a move's imports (movefiles.go); nil: Undo's own
 	running   bool                      // it is being done on disk
 	giveUp    func()                    // ends the look for its imports
@@ -73,6 +77,7 @@ func (op *treeOperation) path(rel string) string {
 type treeOpResult struct {
 	files         []string // those renamed or trashed (filesUnder)
 	dir           bool     // a folder was
+	made          []string // treeOperation.made
 	tree          workspace.Tree
 	created       string
 	movedFrom, to string
@@ -133,7 +138,7 @@ func (s *State) beginTreeEdit(kind treeOpKind, id string) {
 		s.notice = "Files are still scanning"
 		return
 	}
-	if s.fileOp != nil || strings.HasSuffix(id, placeholderSuffix) {
+	if s.fileOpBusy() || strings.HasSuffix(id, placeholderSuffix) {
 		return
 	}
 	if kind == treeRename && (id == "" || s.isSection(id)) {
@@ -235,6 +240,9 @@ func (s *State) treeEditKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if e.committing {
 		if k.Key == flatte.KeyEscape {
 			s.stopMove()
+		} else if k.Key != flatte.KeyEnter && s.lookingForImports() {
+			s.treeEdit = nil // the user goes on
+			return false
 		}
 		return true
 	}
@@ -256,7 +264,11 @@ func (s *State) commitTreeEdit(outside bool, fx flatte.Effects[State]) bool {
 	if e == nil {
 		return true
 	}
-	if e.committing || s.fileOp != nil {
+	if e.committing && outside && s.lookingForImports() { // the user goes on; the answer comes to them
+		s.treeEdit = nil
+		return true
+	}
+	if e.committing || s.fileOpBusy() {
 		return false
 	}
 	name := e.name.Value
@@ -367,7 +379,7 @@ func (s *State) startTreeDuplicate(id string, fx flatte.Effects[State]) {
 		s.notice = "Files are still scanning"
 		return
 	}
-	if s.fileOp != nil || id == "" || s.dirs[id] || s.isSection(id) || strings.HasSuffix(id, placeholderSuffix) {
+	if s.fileOpBusy() || id == "" || s.dirs[id] || s.isSection(id) || strings.HasSuffix(id, placeholderSuffix) {
 		return
 	}
 	root, rel, ok := s.treeLocation(id)
@@ -426,7 +438,7 @@ func (s *State) confirmTreeTrash(id string, fx flatte.Effects[State]) {
 		s.notice = "Files are still scanning"
 		return
 	}
-	if s.fileOp != nil || id == "" || s.isSection(id) || strings.HasSuffix(id, placeholderSuffix) {
+	if s.fileOpBusy() || id == "" || s.isSection(id) || strings.HasSuffix(id, placeholderSuffix) {
 		return
 	}
 	root, rel, ok := s.treeLocation(id)
@@ -534,21 +546,20 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			case treeCreateDir:
 				err = workspace.CreateDir(op.root, op.to)
 			case treeRename:
-				made := op.folder != "" && !isFolder(op.path(op.folder)) // one Files hides may be there
-				if made {
-					if err := workspace.CreateDir(op.root, op.folder); err != nil {
-						return result, err
-					}
+				made, err := workspace.MakeDirs(op.root, op.folder)
+				if err != nil {
+					return result, err
 				}
 				from, to := op.path(op.from), op.path(op.to)
 				result.movedFrom = filepath.Join(realPath(filepath.Dir(from)), filepath.Base(from))
 				result.to = filepath.Join(realPath(filepath.Dir(to)), filepath.Base(to))
-				if err = workspace.Rename(op.root, op.from, op.to); err == nil {
-					result.files, result.dir = filesUnder(to), isFolder(to)
-					moveKept(from, to)
-				} else if made {
-					_ = os.Remove(op.path(op.folder)) // made for nothing
+				if err := workspace.Rename(op.root, op.from, op.to); err != nil {
+					workspace.RemoveMade(made) // for nothing
+					return result, err
 				}
+				result.files, result.dir, result.made = filesUnder(to), isFolder(to), made
+				moveKept(from, to)
+				workspace.RemoveMade(op.clear)
 			case treeDuplicate:
 				result.created, err = workspace.DuplicateAvoiding(op.root, op.from, op.occupied)
 			case treeTrash:
@@ -600,6 +611,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			}
 			return
 		}
+		op.made = result.made
 		move := &fileMove{from: op.path(op.from), to: op.path(op.to), realFrom: result.movedFrom, realTo: result.to, files: result.files}
 		if op.kind == treeRename {
 			s.moved(move, fx)
@@ -671,6 +683,28 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			op.done(s, nil)
 		}
 	})
+}
+
+// fileOpWords is what is being done to a file of Files ("": nothing).
+func (s *State) fileOpWords() string {
+	switch op := s.fileOp; {
+	case op == nil:
+		return ""
+	case s.lookingForImports():
+		return "Still looking for the imports of " + pathBase(op.from)
+	case op.kind == treeRename:
+		return pathBase(op.from) + " is still being moved"
+	}
+	return "A file operation is in progress"
+}
+
+// fileOpBusy reports that no other can start, and says what it waits for.
+func (s *State) fileOpBusy() bool {
+	if s.fileOp == nil {
+		return false
+	}
+	s.notice = s.fileOpWords()
+	return true
 }
 
 // isFolder reports a folder at path, not a link to one.

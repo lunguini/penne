@@ -871,8 +871,8 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 }
 
 // askStep is stepWholeChange for set, f being the file it was asked in (nil:
-// in Files). A move is taken back with its imports at once, unless a file changed since
-// has to keep its own.
+// in Files). A move is taken back with its imports at once, unless a file
+// that changed since has to keep its own.
 func (s *State) askStep(set *changeSet, redo bool, f *openFile, fx flatte.Effects[State]) {
 	verb, root := "Undo", s.root
 	if redo {
@@ -885,11 +885,12 @@ func (s *State) askStep(set *changeSet, redo bool, f *openFile, fx flatte.Effect
 				return
 			}
 			p := s.planChange(set, redo, stale, fx)
-			if set.move != nil && set.move.undone == redo && (len(p.steps) == 0 || len(p.stale) == 0) {
+			moves := set.move != nil && set.move.undone == redo
+			if moves && len(p.stale) == 0 {
 				s.runChange(verb+" "+set.name, set, redo, p, fx, func(bool) {})
 				return
 			}
-			if len(p.steps) == 0 {
+			if len(p.steps) == 0 && !moves {
 				s.notice = "Nothing to " + strings.ToLower(verb) + ": " + staleWords(p.stale)
 				if f != nil && f.stale() && !f.disk.ver.Gone {
 					s.notice = baseName(f.path) + " changed on disk: choose a version first"
@@ -900,14 +901,20 @@ func (s *State) askStep(set *changeSet, redo bool, f *openFile, fx flatte.Effect
 			for i, st := range p.steps {
 				names[i] = st.name
 			}
-			message := sentenceList(names, 6) + "."
-			if len(p.stale) > 0 {
+			n := len(p.steps)
+			title, message := fmt.Sprintf("%s %s in %d file%s?", verb, set.name, n, plural(n)), sentenceList(names, 6)+"."
+			if n == 0 { // the move alone is left
+				title, message = verb+" "+set.name+" without its imports?", ""
+			}
+			switch {
+			case moves:
+				message += " " + sentenceList(p.stale, 6) + pluralWord(len(p.stale), " has", " have") + " changed since: " + pluralWord(len(p.stale), "its", "their") + " imports stay as they are."
+			case len(p.stale) > 0:
 				message += " " + staleWords(p.stale) + "."
 			}
-			n := len(p.steps)
 			s.alert(fx, "change.ask", flatte.AlertDialog{
-				Title:   fmt.Sprintf("%s %s in %d file%s?", verb, set.name, n, plural(n)),
-				Message: message, Buttons: []string{verb, "Cancel"},
+				Title:   title,
+				Message: strings.TrimSpace(message), Buttons: []string{verb, "Cancel"},
 			}, func(s *State, button int, err error) {
 				if err == nil && button == 0 && s.root == root {
 					s.runChange(verb+" "+set.name, set, redo, s.planChange(set, redo, stale, fx), fx, func(bool) {})
@@ -917,39 +924,81 @@ func (s *State) askStep(set *changeSet, redo bool, f *openFile, fx flatte.Effect
 }
 
 // runChange makes p, a step over all of set, and says what it did; done
-// hears whether it was, or there was nothing to do. What set moved is moved
-// once the texts are right: they are the same under either name.
+// hears whether it was, or there was nothing to do.
 func (s *State) runChange(name string, set *changeSet, redo bool, p changePlan, fx flatte.Effects[State], done func(ok bool)) {
-	if set.move != nil && set.move.undone == redo {
-		texts := done
-		done = func(ok bool) {
-			if !ok {
-				texts(false)
-				return
-			}
-			said := s.notice
-			s.moveBack(set, fx, func(s *State, reason string) {
-				switch {
-				case reason != "":
-					s.notice = name + " left " + filepath.Base(set.move.now()) + " where it is: " + reason
-				case len(p.steps) == 0:
-					s.notice = name
-				default:
-					s.notice = said
-				}
-				texts(reason == "")
-			})
-		}
-		if len(p.steps) == 0 {
-			done(true)
-			return
-		}
-	}
-	if len(p.steps) == 0 {
+	switch {
+	case set.move != nil && set.move.undone == redo:
+		s.runMovedChange(name, set, redo, p, fx, done)
+	case len(p.steps) == 0:
 		s.notice = name + " was not done: " + staleWords(p.stale)
 		done(true)
+	default:
+		s.stepTexts(name, p, fx, done)
+	}
+}
+
+// runMovedChange is runChange of a set that moved a file: its texts first,
+// the same under either name, then the file. All of it is made or nothing:
+// whether the file can move is looked at before a text changes, and when it
+// still cannot after, the texts are made again.
+func (s *State) runMovedChange(name string, set *changeSet, redo bool, p changePlan, fx flatte.Effects[State], done func(ok bool)) {
+	refuse := func(s *State, reason string) {
+		s.notice = name + " was not done: " + reason
+		done(false)
+	}
+	op, reason := s.movedBack(set)
+	if reason != "" {
+		refuse(s, reason)
 		return
 	}
+	move := func(s *State) {
+		said := s.notice
+		s.moveBack(set, fx, func(s *State, reason string) {
+			switch {
+			case reason == "" && len(p.steps) > 0:
+				s.notice = said
+			case reason == "" && len(p.stale) > 0:
+				s.notice = name + "; " + staleWords(p.stale)
+			case reason == "":
+				s.notice = name
+			case len(p.steps) == 0:
+				refuse(s, reason)
+				return
+			default:
+				again := s.planChange(&changeSet{name: set.name, files: p.files}, !redo, nil, fx)
+				s.stepTexts(name, again, fx, func(ok bool) {
+					if !ok || len(again.stale) > 0 {
+						reason += "; not all imports are as they were before"
+					}
+					refuse(s, reason)
+				})
+				return
+			}
+			done(true)
+		})
+	}
+	flatte.Go(fx, "change.move", func(context.Context) (string, error) { return op.blocked(), nil }, func(s *State, reason string, _ error) {
+		switch {
+		case s.root != op.stateRoot:
+			done(false)
+		case reason != "":
+			refuse(s, reason)
+		case len(p.steps) == 0:
+			move(s)
+		default:
+			s.stepTexts(name, p, fx, func(ok bool) {
+				if !ok {
+					done(false)
+					return
+				}
+				move(s)
+			})
+		}
+	})
+}
+
+// stepTexts makes the steps of p in the files, and says so.
+func (s *State) stepTexts(name string, p changePlan, fx flatte.Effects[State], done func(ok bool)) {
 	s.runSteps(name, p.steps, fx, func(s *State, err error) {
 		if err != nil {
 			s.notice = name + " was not done: " + err.Error()

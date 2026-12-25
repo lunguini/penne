@@ -52,6 +52,26 @@ func CreateDir(root, rel string) error {
 	return nil
 }
 
+// MakeDirs makes the folder rel under root and those it lies in, where they
+// are missing. made are the ones it made, outermost first, for RemoveMade.
+func MakeDirs(root, rel string) (made []string, err error) {
+	if rel == "" {
+		return nil, nil
+	}
+	base, parts, err := rooted(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	_, made, err = walkParents(base, parts, true)
+	for i := range made { // as root is written
+		made[i] = filepath.Join(root, filepath.Join(parts[:len(parts)-len(made)+i+1]...))
+	}
+	return made, err
+}
+
+// RemoveMade removes the folders of MakeDirs that are empty, innermost first.
+func RemoveMade(made []string) { removeDirs(made) }
+
 // Rename moves a file, link, or directory under root without replacing a
 // destination. A case-only rename is supported on case-insensitive disks.
 func Rename(root, from, to string) error {

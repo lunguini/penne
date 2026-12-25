@@ -213,12 +213,14 @@ type State struct {
 	lastEditAt        int             // which of lastEdits was last gone to
 	prompt            prompt
 	renamePreview     *renamePreviewState
-	mover             movePicker // where to move a file (moveto.go)
-	treeDrag          treeDrag   // a row of Files held down (treemove.go)
-	treeSpring        pause      // until the folder under it opens
-	treeEdge          pause      // until the tree scrolls under it
-	treeCut           string     // the row of Files cut there, for a paste to move
-	madeFile          string     // a file just made in Files, which the servers hear of once it is open
+	mover             movePicker          // where to move a file (moveto.go)
+	treeDrag          treeDrag            // a row of Files held down (treemove.go)
+	inputs            uint64              // the keys, presses, pastes and commands so far
+	moveAsk           *renamePreviewState // a move's preview that waits to be shown (movefiles.go)
+	treeSpring        pause               // until the folder under it opens
+	treeEdge          pause               // until the tree scrolls under it
+	treeCut           string              // the row of Files cut there, for a paste to move
+	madeFile          string              // a file just made in Files, which the servers hear of once it is open
 	docInfo           docInfo
 	columnDrag        columnDrag
 	steps             stepQueue // selection steps and statement moves waiting on their parse
@@ -658,6 +660,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.closeHiddenSelects()                                // and so does its open popup, or the Git Log's
 	defer s.followAgentTerminals()                              // agents' terminals behind another tab hide, when set to
 	defer s.followNavigation()                                  // a jump the event made goes into Go Back's history
+	s.countInput(ev)
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
 		s.setAppearance(e.Appearance)

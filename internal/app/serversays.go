@@ -189,7 +189,7 @@ func (s *State) asking() *languageService {
 }
 
 // serverNews is what the status bar says of the servers: one at work, and a
-// question.
+// question, theirs or that of a move they were asked about.
 func (s *State) serverNews() (runs [][]layout.Run) {
 	for _, svc := range s.servicesHere() {
 		if svc.busy && len(svc.works) > 0 {
@@ -197,7 +197,9 @@ func (s *State) serverNews() (runs [][]layout.Run) {
 			break
 		}
 	}
-	if svc := s.asking(); svc != nil { // last: its answers follow
+	if line := s.moveNews(); line != "" { // last: its answers follow
+		runs = append(runs, []layout.Run{{Text: line, Style: strong}})
+	} else if svc := s.asking(); svc != nil {
 		runs = append(runs, []layout.Run{{Text: filepath.Base(svc.server) + ": " + sayLine(svc.questions[0].Text), Style: strong}})
 	}
 	return runs
@@ -205,6 +207,9 @@ func (s *State) serverNews() (runs [][]layout.Run) {
 
 // serverAnswers are the buttons of the question the status bar shows.
 func (s *State) serverAnswers() (out []layout.Node) {
+	if s.moveNews() != "" { // one question at a time
+		return []layout.Node{layout.Button{NodeBase: layout.NodeBase{ID: idMoveShow, Tooltip: s.tip("Show it", mShowMove)}, Label: "Show…", Plain: true}}
+	}
 	svc := s.asking()
 	if svc == nil {
 		return nil
@@ -256,6 +261,9 @@ func (s *State) serverAnswerItem() flatte.MenuItem {
 // serverSaysClick is a press on what the status bar says of the servers.
 func (s *State) serverSaysClick(target string, fx flatte.Effects[State]) bool {
 	switch target {
+	case idMoveShow:
+		s.showMove()
+		return true
 	case idServerBusy:
 		s.openSettings(fx)
 		s.settings.group = "languages"
