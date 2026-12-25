@@ -874,7 +874,7 @@ func (s *State) findWinList(sh findShape, g bool, pal *theme.Palette) layout.Nod
 	for i := first; i < end; i++ {
 		rows = append(rows, s.findWinRow(i, g, kinds))
 	}
-	if count == 0 && sr.query.Value != "" && (fw.files && fw.namesFor == sr.query.Value || !fw.files && sr.done.ended) {
+	if count == 0 && fw.files && sr.query.Value != "" && fw.namesFor == sr.query.Value {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.MenuRowSize(), PadLeft: 1, PadRight: 1}, Text: "No results", Style: subtle, Truncate: true})
 	}
 	rows = append(rows, room(count-end))

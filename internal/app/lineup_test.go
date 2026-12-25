@@ -129,3 +129,15 @@ func TestCutResultRowsStayWholeText(t *testing.T) {
 		}
 	}
 }
+
+// The Find window says that nothing was found once.
+func TestFindWindowSaysNoResultsOnce(t *testing.T) {
+	t.Parallel()
+	d, _, _ := searchWorkspace(t)
+	d.Send(cmdKey('f', flatte.ModShift))
+	typeText(d, "nowhere to be found")
+	d.Settle()
+	if text := frameText(d.Frame()); strings.Count(text, "No results") != 1 {
+		t.Fatalf("not once:\n%s", text)
+	}
+}
