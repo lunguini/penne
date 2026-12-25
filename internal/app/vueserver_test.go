@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -289,5 +290,31 @@ func TestAcceptedCompletionMakesItsImport(t *testing.T) {
 	waitFor(t, d, "the import", func(*State) bool { return f.doc.Line(0) == "import { computed } from 'vue'" })
 	if got := f.doc.Cursor(); f.doc.Line(2) != "const b = computed" || got != (buffer.Pos{Line: 2, Col: 18}) {
 		t.Fatalf("%q, caret %v", f.doc.Line(2), got)
+	}
+}
+
+// An accepted name whose import the server fails to tell stays as typed, and
+// the status bar says the import did not come.
+func TestAcceptedCompletionSaysWhenItsImportDidNotCome(t *testing.T) {
+	t.Parallel()
+	ts := lsptest.New()
+	ts.Completion = func(context.Context, *protocol.CompletionParams) (protocol.CompletionResult, error) {
+		return protocol.CompletionItemSlice{{Label: "computed"}}, nil
+	}
+	ts.ResolveCompletion = func(context.Context, *protocol.CompletionItem) (*protocol.CompletionItem, error) {
+		return nil, errors.New("the server stopped")
+	}
+	d := launch(t, restoreRoot(t, map[string]string{"package.json": "{}", "a.ts": "const a = 1\nconst b = \n"}), withVueServers(lsptest.New(), ts, "node", "typescript-language-server"))
+	openAll(t, d, "a.ts")
+	f := d.State().currentFile()
+	waitFor(t, d, "a server that completes", func(s *State) bool { return s.completingService(f.openFile) != nil })
+	f.doc.SetCursor(buffer.Pos{Line: 1, Col: 10}, false)
+	typeText(d, "comp")
+	d.Send(ctrlSpace)
+	waitFor(t, d, "the suggestion", func(s *State) bool { return s.completion.open && len(s.completion.hits) > 0 })
+	d.Send(key(flatte.KeyTab))
+	waitFor(t, d, "the notice", func(s *State) bool { return strings.HasPrefix(s.notice, "Not imported: ") })
+	if f.doc.Line(0) != "const a = 1" || f.doc.Line(1) != "const b = computed" {
+		t.Fatalf("%q / %q (%s)", f.doc.Line(0), f.doc.Line(1), d.State().notice)
 	}
 }
