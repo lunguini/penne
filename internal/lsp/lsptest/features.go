@@ -28,6 +28,8 @@ type Features struct {
 	Highlights      func(ctx context.Context, params *protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error)
 	RangeFormatting func(ctx context.Context, params *protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error)
 	Links           func(ctx context.Context, params *protocol.DocumentLinkParams) ([]protocol.DocumentLink, error)
+	Colors          func(ctx context.Context, params *protocol.DocumentColorParams) ([]protocol.ColorInformation, error)
+	ColorNotations  func(ctx context.Context, params *protocol.ColorPresentationParams) ([]protocol.ColorPresentation, error)
 	Declaration     func(ctx context.Context, params *protocol.DeclarationParams) (protocol.DeclarationResult, error)
 
 	// DocumentDiagnostics answers textDocument/diagnostic with a document's
@@ -58,6 +60,7 @@ func (f *Features) advertise(caps *protocol.ServerCapabilities) {
 	if f.Links != nil {
 		caps.DocumentLinkProvider = &protocol.DocumentLinkOptions{}
 	}
+	caps.ColorProvider = protocol.Boolean(f.Colors != nil)
 	caps.DeclarationProvider = protocol.Boolean(f.Declaration != nil)
 	if f.DocumentDiagnostics != nil || f.WorkspaceDiagnostics != nil {
 		caps.DiagnosticProvider = &protocol.DiagnosticOptions{InterFileDependencies: true, WorkspaceDiagnostics: f.WorkspaceDiagnostics != nil}
@@ -220,6 +223,22 @@ func (h *handler) DocumentLink(ctx context.Context, params *protocol.DocumentLin
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.Links(ctx, params)
+}
+
+func (h *handler) DocumentColor(ctx context.Context, params *protocol.DocumentColorParams) ([]protocol.ColorInformation, error) {
+	h.s.record(protocol.MethodTextDocumentDocumentColor, mustMarshal(params))
+	if h.s.Colors == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Colors(ctx, params)
+}
+
+func (h *handler) ColorPresentation(ctx context.Context, params *protocol.ColorPresentationParams) ([]protocol.ColorPresentation, error) {
+	h.s.record(protocol.MethodTextDocumentColorPresentation, mustMarshal(params))
+	if h.s.ColorNotations == nil {
+		return []protocol.ColorPresentation{}, nil
+	}
+	return h.s.ColorNotations(ctx, params)
 }
 
 // Publish publishes diagnostics for document u to every session's client,

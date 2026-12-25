@@ -117,6 +117,10 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 	if ask.penne || ask.generate {
 		missing = s.missingFixes(f.openFile)
 	}
+	notations := func(context.Context) []fixAction { return nil }
+	if ask.penne {
+		notations = s.notations(f.openFile, f.doc.Cursor())
+	}
 	untested := func() []fixAction { return nil }
 	if ask.generate {
 		untested = s.untested(f)
@@ -128,6 +132,7 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 		if service == nil {
 			return nil, nil
 		}
+		own = append(own, notations(ctx)...)
 		return service.CodeActions(ctx, query)
 	}, func(s *State, actions []lsp.CodeAction, err error) {
 		s.quickFixesAnswered(seq, actions, own, err, fx)

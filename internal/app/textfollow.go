@@ -51,6 +51,7 @@ var lineFollowers = []lineFollower{
 	{name: "semantic tokens", doc: func(f *openFile, c editor.TextChange) { f.tokens.edit(c.Hunks) }},
 	{name: "problems", doc: func(f *openFile, c editor.TextChange) { f.diagnostics.edit(c.Hunks) }},
 	{name: "inlay hints", doc: func(f *openFile, c editor.TextChange) { f.inlays.edit(c.Hunks, f.doc.Text()) }},
+	{name: "swatches", doc: func(f *openFile, c editor.TextChange) { f.extras.colors.edit(c.Hunks, f.doc.Text()) }},
 	{name: "blame", doc: func(f *openFile, c editor.TextChange) { f.blame.edit(c.Hunks) }},
 	{name: "fold ranges", doc: func(f *openFile, c editor.TextChange) {
 		f.structure.folds = editor.ShiftFolds(f.structure.folds, c.Hunks)

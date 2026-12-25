@@ -62,6 +62,7 @@ const (
 	keyPreviewRename = "editor.previewRename"
 	keyHoverDocs     = "editor.hoverDocs"
 	keyNameMarks     = "editor.nameMarks"
+	keySwatches      = "editor.swatches"
 	keyLinterPrefix  = "linters." // + a linter's name
 )
 
@@ -262,6 +263,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return s.choiceOf(keyInlayHints) }, changed: e.InlayHints != "", reset: func() { e.InlayHints = "" }},
 		{key: keyNameMarks, group: "editor", section: "Display", name: "Mark the name at the caret", also: "highlight usages occurrences", about: "Where the file uses it, as its language server says.",
 			control: func() layout.Node { return switchOf(keyNameMarks, !e.NoNameMarks) }, changed: e.NoNameMarks, reset: func() { e.NoNameMarks = false }},
+		{key: keySwatches, group: "editor", section: "Display", name: "Color swatches", also: "css picker decorators", about: "Before each color a style names. A click on one writes it another way.",
+			control: func() layout.Node { return switchOf(keySwatches, !e.NoSwatches) }, changed: e.NoSwatches, reset: func() { e.NoSwatches = false }},
 		{key: keyHoverDocs, group: "editor", section: "Display", name: "Documentation on hover", also: "tooltip quick info type", about: "Resting the pointer on a name shows its type and documentation. Its problems show either way.",
 			control: func() layout.Node { return switchOf(keyHoverDocs, !e.NoHoverDocs) }, changed: e.NoHoverDocs, reset: func() { e.NoHoverDocs = false }},
 		{key: keyBreadcrumbs, group: "editor", section: "Display", name: "Breadcrumbs", about: "A bar with the file's folders and name and the definitions around the caret; each part lists its siblings to jump to.",

@@ -108,6 +108,7 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 		{"editor", keyAutoClose, setPrefix + keyAutoClose, func(c config.Settings) bool { return c.Editor.NoAutoClose }},
 		{"editor", keySmartIndent, setPrefix + keySmartIndent, func(c config.Settings) bool { return c.Editor.NoSmartIndent }},
 		{"editor", keyHoverDocs, setPrefix + keyHoverDocs, func(c config.Settings) bool { return c.Editor.NoHoverDocs }},
+		{"editor", keySwatches, setPrefix + keySwatches, func(c config.Settings) bool { return c.Editor.NoSwatches }},
 		{"editor", keyNameMarks, setPrefix + keyNameMarks, func(c config.Settings) bool { return c.Editor.NoNameMarks }},
 		{"editor", keyIndentGuides, setPrefix + keyIndentGuides, func(c config.Settings) bool { return c.Editor.NoIndentGuides }},
 		{"editor", keyFormatOnSave, setPrefix + keyFormatOnSave, func(c config.Settings) bool { return c.Editor.FormatOnSave }},

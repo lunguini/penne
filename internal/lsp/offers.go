@@ -3,6 +3,8 @@ package lsp
 import (
 	"context"
 	"errors"
+	"image/color"
+	"math"
 
 	"go.lsp.dev/protocol"
 )
@@ -18,6 +20,7 @@ type Offers struct {
 	Declaration    bool // told from the definition (C, C++, Rust)
 	Highlights     bool
 	Links          bool
+	Colors         bool
 	// RangeFormatting is of the service's own server alone, as formatting is.
 	RangeFormatting bool
 }
@@ -30,6 +33,7 @@ func (o Offers) Or(other Offers) Offers {
 		Declaration:     o.Declaration || other.Declaration,
 		Highlights:      o.Highlights || other.Highlights,
 		Links:           o.Links || other.Links,
+		Colors:          o.Colors || other.Colors,
 	}
 }
 
@@ -40,6 +44,7 @@ func offerCapabilities(cs *protocol.ClientCapabilities) {
 	cs.TextDocument.Declaration = &protocol.DeclarationClientCapabilities{DynamicRegistration: no, LinkSupport: yes}
 	cs.TextDocument.RangeFormatting = &protocol.DocumentRangeFormattingClientCapabilities{DynamicRegistration: no}
 	cs.TextDocument.DocumentLink = &protocol.DocumentLinkClientCapabilities{DynamicRegistration: no}
+	cs.TextDocument.ColorProvider = &protocol.DocumentColorClientCapabilities{DynamicRegistration: no}
 	cs.TextDocument.DocumentHighlight = &protocol.DocumentHighlightClientCapabilities{DynamicRegistration: no}
 }
 
@@ -51,6 +56,7 @@ func offersOf(cs protocol.ServerCapabilities) Offers {
 		RangeFormatting: served(cs.DocumentRangeFormattingProvider),
 		Highlights:      served(cs.DocumentHighlightProvider),
 		Links:           cs.DocumentLinkProvider != nil,
+		Colors:          served(cs.ColorProvider),
 	}
 }
 
@@ -112,6 +118,53 @@ func (s *Service) Links(ctx context.Context, u string, version int32) ([]Link, e
 			if l.Target != nil && *l.Target != "" {
 				out = append(out, Link{Range: rangeFrom(l.Range), Target: string(*l.Target)})
 			}
+		}
+		return out, err
+	})
+}
+
+// Color is a color written in a document.
+type Color struct {
+	Range Range
+	Color color.NRGBA
+	value protocol.Color // as the server has it, finer than a byte a part
+}
+
+// Colors asks for the colors in version of the document at u.
+func (s *Service) Colors(ctx context.Context, u string, version int32) ([]Color, error) {
+	return offered(ctx, s, u, version, offersColors, func(c Color) Range { return c.Range }, func(ctx context.Context, c *client) ([]Color, error) {
+		found, err := callCopied[[]protocol.ColorInformation](ctx, c, protocol.MethodTextDocumentDocumentColor, &protocol.DocumentColorParams{TextDocument: c.identifier(u)})
+		out := make([]Color, len(found))
+		for i, f := range found {
+			part := func(v float64) uint8 { return uint8(math.Round(255 * min(max(v, 0), 1))) }
+			out[i] = Color{Range: rangeFrom(f.Range), value: f.Color, Color: color.NRGBA{R: part(f.Color.Red), G: part(f.Color.Green), B: part(f.Color.Blue), A: part(f.Color.Alpha)}}
+		}
+		return out, err
+	})
+}
+
+func offersColors(o Offers) bool { return o.Colors }
+
+// ColorNotation is another way to write a color, and the edits that do.
+type ColorNotation struct {
+	Label string
+	Edits []TextEdit
+}
+
+// ColorNotations asks how else color c, of version of the document at u, can
+// be written.
+func (s *Service) ColorNotations(ctx context.Context, u string, version int32, at Color) ([]ColorNotation, error) {
+	return offered(ctx, s, u, version, offersColors, func(n ColorNotation) string { return n.Label }, func(ctx context.Context, c *client) ([]ColorNotation, error) {
+		found, err := callCopied[[]protocol.ColorPresentation](ctx, c, protocol.MethodTextDocumentColorPresentation, &protocol.ColorPresentationParams{
+			TextDocument: c.identifier(u), Color: at.value, Range: protocolRange(at.Range),
+		})
+		out := make([]ColorNotation, len(found))
+		for i, f := range found {
+			edit := TextEdit{Range: at.Range, NewText: f.Label}
+			if f.TextEdit.NewText != "" {
+				edit = textEdits([]protocol.TextEdit{f.TextEdit})[0]
+			}
+			out[i] = ColorNotation{Label: f.Label, Edits: append([]TextEdit{edit}, textEdits(f.AdditionalTextEdits)...)}
 		}
 		return out, err
 	})

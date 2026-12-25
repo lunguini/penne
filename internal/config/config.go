@@ -251,6 +251,8 @@ type Editor struct {
 	NoHoverDocs bool `json:"noHoverDocs,omitempty"`
 	// NoNameMarks leaves the uses of the name at the caret unmarked.
 	NoNameMarks bool `json:"noNameMarks,omitempty"`
+	// NoSwatches shows no swatch before the colors written in a file.
+	NoSwatches bool `json:"noSwatches,omitempty"`
 	// FormatOnSave formats a file with its language server as it is saved
 	// (and organizes a Go file's imports); FormatOnSaveLanguages is each
 	// language's own choice of it, by the language's name.

@@ -43,6 +43,7 @@ type inlayHint struct {
 	label      string
 	kind       lsp.InlayHintKind
 	padL, padR bool
+	swatch     *color.NRGBA // a color's swatch (swatches.go), not a hint of the server's
 }
 
 // inlayLine is a line's hints and the text they were placed in: a line
@@ -80,19 +81,39 @@ func (s *State) inlayKinds(kind lsp.InlayHintKind) bool {
 	return true
 }
 
-// inserts are line i's hints as display insertions, in column order;
+// hints are the hints and the swatches that line i shows, in column order;
 // none for a live view (Markdown has its own display) or a line edited
 // since they were placed.
-func (v paneView) inserts(i int) []livemd.Insert {
-	l, ok := v.file.inlays.lines[i]
-	if !ok || v.live() || v.state.settings.cfg.Editor.InlayHints == config.InlayOff || l.text != v.file.doc.Line(i) {
+func (v paneView) hints(i int) []inlayHint {
+	inlays, some := v.file.inlays.lines[i]
+	colors, colored := v.file.extras.colors.lines[i]
+	if !some && !colored || v.live() {
 		return nil
 	}
-	var out []livemd.Insert
-	for _, h := range l.hints {
-		if !v.state.inlayKinds(h.kind) {
-			continue
+	var out []inlayHint
+	line := v.file.doc.Line(i)
+	if some && inlays.text == line {
+		for _, h := range inlays.hints {
+			if v.state.inlayKinds(h.kind) {
+				out = append(out, h)
+			}
 		}
+	}
+	if colored && colors.text == line && v.state.swatches() {
+		out = append(out, colors.hints...)
+		slices.SortStableFunc(out, func(a, b inlayHint) int { return a.col - b.col })
+	}
+	return out
+}
+
+// inserts are line i's hints as display insertions.
+func (v paneView) inserts(i int) []livemd.Insert {
+	hints := v.hints(i)
+	if len(hints) == 0 {
+		return nil
+	}
+	out := make([]livemd.Insert, 0, len(hints))
+	for _, h := range hints {
 		text := h.label
 		if h.padL {
 			text = " " + text
@@ -106,11 +127,14 @@ func (v paneView) inserts(i int) []livemd.Insert {
 }
 
 // hinted reports line i showing hints: its display is not its source.
-func (v paneView) hinted(i int) bool { return len(v.inserts(i)) > 0 }
+func (v paneView) hinted(i int) bool { return len(v.hints(i)) > 0 }
 
-// anyHinted reports a line in view showing hints, so moving up and down
-// goes by the text as shown.
+// anyHinted reports a line that may show hints, so moving up and down goes
+// by the text as shown.
 func (v paneView) anyHinted() bool {
+	if len(v.file.extras.colors.lines) > 0 && v.state.swatches() {
+		return true
+	}
 	for i := range v.file.inlays.lines {
 		if v.hinted(i) {
 			return true
@@ -121,8 +145,8 @@ func (v paneView) anyHinted() bool {
 
 // hintedRuns are a hinted line's runs over its display dl: the syntax
 // spans (source bytes) mapped to display bytes, cut around the hints,
-// and each hint's label as a pill (padding left as the line's).
-func (v paneView) hintedRuns(dl livemd.Display, spans []hintSpan, pill lipgloss.Style) []styRun {
+// and each hint's label in its style (padding left as the line's).
+func hintedRuns(dl livemd.Display, spans []hintSpan, styles []lipgloss.Style) []styRun {
 	var runs []styRun
 	for _, sp := range spans {
 		a, z := dl.Disp(sp.start), dl.Disp(sp.end)
@@ -138,7 +162,7 @@ func (v paneView) hintedRuns(dl livemd.Display, spans []hintSpan, pill lipgloss.
 			runs = append(runs, styRun{a, z, sp.style, sp.styled})
 		}
 	}
-	for _, in := range dl.Inserts {
+	for k, in := range dl.Inserts {
 		a, z := in[0], in[1]
 		if strings.HasPrefix(dl.Text[a:z], " ") {
 			a++
@@ -146,11 +170,35 @@ func (v paneView) hintedRuns(dl livemd.Display, spans []hintSpan, pill lipgloss.
 		if strings.HasSuffix(dl.Text[a:z], " ") {
 			z--
 		}
-		runs = append(runs, styRun{a, z, pill, true})
+		runs = append(runs, styRun{a, z, styles[min(k, len(styles)-1)], true})
 	}
 	slices.SortStableFunc(runs, func(a, b styRun) int { return a.start - b.start })
 	return runs
 }
+
+// drawHints are the styles of line i's hints, a pill or a swatch's color, and
+// its display dl with the swatches that would not be seen as rings.
+func (v paneView) drawHints(i int, dl livemd.Display, st codeStyle) (livemd.Display, []lipgloss.Style) {
+	hints := v.hints(i)
+	out := make([]lipgloss.Style, len(hints))
+	for k, h := range hints {
+		out[k] = st.inlay
+		if h.swatch == nil || k >= len(dl.Inserts) {
+			continue
+		}
+		shown := theme.Over(*h.swatch, st.ground)
+		if out[k] = fg(shown); theme.Contrast(shown, st.ground) < swatchSeen {
+			out[k] = st.ring
+			at := dl.Inserts[k][0]
+			dl.Text = dl.Text[:at] + swatchRing + dl.Text[at+len(swatchMark):]
+		}
+	}
+	return dl, out
+}
+
+// swatchSeen is the least contrast with the code's ground at which a color is
+// told from it.
+const swatchSeen = 1.2
 
 // hintSpan is a syntax span with its style resolved, in source bytes.
 type hintSpan struct {

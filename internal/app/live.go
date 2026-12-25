@@ -723,7 +723,8 @@ func (v paneView) content(i int, dl livemd.Display, from, to, col int, spans []s
 		if to < 0 {
 			to = len(dl.Text)
 		}
-		return renderStyled(dl.Text, from, to, col, v.hintedRuns(dl, hintSpans(spans, lst), lst.inlay), mapSelection(sel, dl), lst)
+		dl, styles := v.drawHints(i, dl, lst)
+		return renderStyled(dl.Text, from, to, col, hintedRuns(dl, hintSpans(spans, lst), styles), mapSelection(sel, dl), lst)
 	}
 	if dl.ToSrc == nil {
 		dl = v.display(i)

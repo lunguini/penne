@@ -75,7 +75,7 @@ type fileDoc struct {
 	outdated      bool           // stale, as holdStale last saw it
 	diagnostics   diagnostics    // for lspVersion's text
 	tokens        semanticTokens // as the server answered for the visible lines
-	extras        codeExtras     // its links, as the server says (codelinks.go)
+	extras        codeExtras     // its links and colors, as the server says (codelinks.go)
 	inlays        inlayHints     // the server's inlay hints for the lines it was asked about (inlay.go)
 	blame         fileBlame      // who last changed each line (blame.go)
 
@@ -696,6 +696,10 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod, fx flatte.Effects[St
 		return false
 	}
 	p := s.posAt(x, y)
+	if clicks <= 1 && mod == 0 && s.swatchAt(p, x, y) {
+		s.askNotations(p, fx)
+		return false
+	}
 	if v := s.paneView(s.pane); v.live() && clicks <= 1 && !mod.Contains(flatte.ModShift) && !mod.Contains(flatte.ModAlt) {
 		switch {
 		case v.taskBox(p.Line, p):

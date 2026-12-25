@@ -102,6 +102,7 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	s.deps.homeDir = func() (string, error) { return dir, nil }
 	s.deps.installedFonts = func() []window.FontFamily { return nil }
 	s.deps.openURL = nil
+	s.deps.trueColor = false
 	s.deps.revealPath = nil
 	s.deps.newWorktree = func(context.Context, string) (string, string, error) {
 		return "", "", errors.New("worktrees are disabled in tests")

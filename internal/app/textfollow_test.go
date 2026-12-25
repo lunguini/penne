@@ -112,6 +112,13 @@ var followCases = map[string]followCase{
 		at: func(_ *State, f *openFile) int {
 			return firstLineOf(f, func(i int) bool { return len(f.inlays.lines[i].hints) > 0 })
 		}},
+	"swatches": {spoken: true,
+		tie: func(_ *State, f *openFile, line int) {
+			f.extras.colors.lines = map[int]inlayLine{line: {text: f.doc.Line(line), hints: []inlayHint{{label: swatchMark}}}}
+		},
+		at: func(_ *State, f *openFile) int {
+			return firstLineOf(f, func(i int) bool { return len(f.extras.colors.lines[i].hints) > 0 })
+		}},
 	"blame": {
 		tie: func(_ *State, f *openFile, line int) {
 			f.blame.lines = slices.Repeat([]int{-1}, f.doc.Lines())

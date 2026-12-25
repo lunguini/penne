@@ -47,9 +47,10 @@ type codeExtras struct {
 	asked   int32 // the version last asked about
 	version uint64
 	links   []codeLink
+	colors  inlayHints // the swatches of its colors, which move with edits (swatches.go)
 }
 
-// extrasLater asks for the shown files' links once their text has rested.
+// extrasLater asks for the shown files' links and colors once their text has rested.
 func (s *State) extrasLater(fx flatte.Effects[State]) {
 	wanted := s.extrasWanted()
 	if len(wanted) == 0 {
@@ -74,7 +75,7 @@ func (s *State) extrasWanted() []extrasWant {
 		}
 		f := v.file.openFile
 		svc := s.servingService(f)
-		if seen[f] || f.lspVersion == 0 || f.extras.asked == f.lspVersion || !svc.offers().Links {
+		if seen[f] || f.lspVersion == 0 || f.extras.asked == f.lspVersion || !svc.offers().Links && !(svc.offers().Colors && s.swatches()) {
 			continue
 		}
 		seen[f] = true
@@ -94,12 +95,34 @@ func (s *State) askExtras(w extrasWant, fx flatte.Effects[State]) {
 	f, service := w.f, w.svc.service
 	f.extras.asked = f.lspVersion
 	uri, asked, text, version := s.fileURI(f.path), f.lspVersion, f.doc.Text(), f.doc.Version()
-	flatte.Latest(fx, "lsp.extras:"+f.path, func(ctx context.Context) ([]codeLink, error) {
-		links, err := service.Links(ctx, uri, asked)
-		return codeLinks(links, text), err
-	}, func(s *State, links []codeLink, err error) {
-		if err == nil && s.files[f.path] == f && f.extras.asked == asked && f.doc.Version() == version {
-			f.extras.links, f.extras.version = links, version
+	offers, swatches := w.svc.offers(), s.swatches()
+	type answer struct {
+		links       []codeLink
+		colors      map[int]inlayLine
+		noLinks, no error // of the links, of the colors
+	}
+	flatte.Latest(fx, "lsp.extras:"+f.path, func(ctx context.Context) (answer, error) {
+		a := answer{noLinks: lsp.ErrNotOffered, no: lsp.ErrNotOffered}
+		if offers.Colors && swatches {
+			var colors []lsp.Color
+			colors, a.no = service.Colors(ctx, uri, asked)
+			a.colors = swatchLines(colors, text)
+		}
+		if offers.Links {
+			var links []lsp.Link
+			links, a.noLinks = service.Links(ctx, uri, asked)
+			a.links = codeLinks(links, text)
+		}
+		return a, ctx.Err()
+	}, func(s *State, a answer, err error) {
+		if err != nil || s.files[f.path] != f || f.extras.asked != asked || f.doc.Version() != version {
+			return
+		}
+		if a.noLinks == nil {
+			f.extras.links, f.extras.version = a.links, version
+		}
+		if a.no == nil {
+			f.extras.colors.lines = a.colors
 		}
 	})
 }

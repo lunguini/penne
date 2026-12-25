@@ -185,6 +185,8 @@ type codeStyle struct {
 	under     map[lsp.Severity]color.Color // a diagnostic's underline color, by severity
 	base      *lipgloss.Style              // under every plain segment (a struck-through done task)
 	tabs      editor.Tabs                  // the tab stops (zero: the default)
+	ground    color.NRGBA                  // what is behind the code
+	ring      lipgloss.Style               // a swatch of a color too close to that
 	inlay     lipgloss.Style               // an inlay hint's pill (inlay.go)
 	guide     color.Color                  // an indent guide, and the caret's block's
 	guideOn   color.Color
@@ -195,7 +197,7 @@ type codeStyle struct {
 // the tab stops and inlay hints.
 func (v paneView) codeStyleOf(p *theme.Palette, pal codePalette) codeStyle {
 	read, write := v.state.nameStyles(p)
-	return codeStyle{kinds: pal.kinds, name: read, nameSet: write, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.file.doc.Tabs(), inlay: v.state.inlayPill(p)}
+	return codeStyle{kinds: pal.kinds, ground: v.state.codeGround(p), ring: fg(p.TextMuted), name: read, nameSet: write, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.file.doc.Tabs(), inlay: v.state.inlayPill(p)}
 }
 
 // underlinesOf is the underline colors of each diagnostic severity, from
