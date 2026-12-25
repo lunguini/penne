@@ -3,12 +3,16 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 func drag(d *flatest.Driver[State], x0, y0, x1, y1 int) {
@@ -99,7 +103,16 @@ func TestTerminalHeaderResizesTheBorderAboveItsPane(t *testing.T) {
 
 // Kept serial: it uses a real PTY.
 func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
-	shell := withShell(t, `trap 'stty size; echo RESIZED' WINCH; read x; echo EXITED`)
+	// The shell and the test speak by files, as the driver settles only once
+	// the shell has ended: one that is not there yet when resized gets no
+	// signal. It ends by itself after a minute.
+	signals := t.TempDir()
+	shell := withShell(t, `cd "`+signals+`"; trap 'stty size; echo RESIZED; : > resized' WINCH; : > ready
+n=0; while [ ! -e end ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done; echo EXITED`)
+	wait := func(file, what string) {
+		t.Helper()
+		testwait.Until(t, what, func() bool { _, err := os.Stat(filepath.Join(signals, file)); return err == nil })
+	}
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	d := launch(t, root, shell)
 	t.Cleanup(d.Close)
@@ -111,6 +124,7 @@ func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
 	d.Send(cmdJ())
 	d.Frame()
 	tm := s.terms.current()
+	wait("ready", "the shell")
 	beforeCols, _ := tm.screen.Size()
 	tab, _ := terminalTabRect(s, tm)
 	path, _ := s.splits.pathOfRef(splitRef{Pane: 0})
@@ -121,7 +135,10 @@ func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
 	if afterCols >= beforeCols {
 		t.Fatalf("terminal width did not follow the move: %d → %d", beforeCols, afterCols)
 	}
-	d.Send(key(flatte.KeyEnter))
+	wait("resized", "SIGWINCH after the move")
+	if err := os.WriteFile(filepath.Join(signals, "end"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	settle(t, d)
 	if text := tm.screen.Text(); !strings.Contains(text, "RESIZED") {
 		t.Fatalf("shell did not receive SIGWINCH after the move:\n%s", text)
