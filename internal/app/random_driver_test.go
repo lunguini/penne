@@ -411,7 +411,7 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 		result.failure = err.Error()
 		return result
 	}
-	for _, rel := range []string{"main.go", "README.md", "empty.txt", "binary.bin", "conflict.txt", "stash.txt"} {
+	for _, rel := range []string{"main.go", "README.md", "empty.txt", "binary.bin", "conflict.txt", "stash.txt", "Card.vue", "view.tsx"} {
 		path, err := appRandomPath(root, rel)
 		if err != nil {
 			result.failure = err.Error()
@@ -558,13 +558,16 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 
 func appRandomWorkspace(root string) error {
 	files := map[string][]byte{
-		"main.go":      []byte("package main\n\nfunc main() { println(\"seed\") }\n"),
-		"README.md":    []byte("# Fixture λ\n\n| 名前 | Value |\n| --- | ---: |\n| 猫 | 42 |\n| 🧪 | 9001 |\n\n" + strings.Repeat("long-line-界-", 90) + "\n"),
-		"empty.txt":    nil,
-		"binary.bin":   {0x00, 0xff, 0xfe, 0x41, 0x00, 0x80},
-		"conflict.txt": []byte("base\n"),
-		"stash.txt":    []byte("base stash content\n"),
-		"late.md":      []byte("Late result fixture.\n"),
+		"main.go":       []byte("package main\n\nfunc main() { println(\"seed\") }\n"),
+		"README.md":     []byte("# Fixture λ\n\n| 名前 | Value |\n| --- | ---: |\n| 猫 | 42 |\n| 🧪 | 9001 |\n\n" + strings.Repeat("long-line-界-", 90) + "\n"),
+		"empty.txt":     nil,
+		"binary.bin":    {0x00, 0xff, 0xfe, 0x41, 0x00, 0x80},
+		"conflict.txt":  []byte("base\n"),
+		"stash.txt":     []byte("base stash content\n"),
+		"late.md":       []byte("Late result fixture.\n"),
+		".editorconfig": []byte("root = true\n[*.{vue,tsx}]\nindent_style = space\nindent_size = 2\n"),
+		"Card.vue":      []byte("<script setup lang=\"ts\">\nconst emit = defineEmits<{ pick: [id: string] }>();\nfunction choose() {\n  emit('pick', `猫${1}`);\n}\n</script>\n\n<template>\n  <div class=\"card\">\n    <NTag v-if=\"a > b\" @pick=\"choose\">{{ x }}</NTag>\n  </div>\n</template>\n\n<style scoped>\n.card { color: red; }\n</style>\n"),
+		"view.tsx":      []byte("export function View<T>(p: { a: T }) {\n  return (\n    <ul>\n      <li key=\"λ\">{p.a > 1 ? <b>x</b> : null}</li>\n    </ul>\n  );\n}\n"),
 	}
 	for rel, contents := range files {
 		path := filepath.Join(root, rel)
@@ -581,7 +584,7 @@ func appRandomWorkspace(root string) error {
 	for _, args := range [][]string{
 		{"config", "user.name", "Random App Test"},
 		{"config", "user.email", "random-app-test@localhost"},
-		{"add", "main.go", "README.md", "empty.txt", "binary.bin", "conflict.txt", "stash.txt", "late.md"},
+		{"add", "main.go", "README.md", "empty.txt", "binary.bin", "conflict.txt", "stash.txt", "late.md", "Card.vue", "view.tsx", ".editorconfig"},
 		{"commit", "-qm", "fixture baseline"},
 	} {
 		if err := appRandomGit(root, args...); err != nil {
@@ -723,7 +726,7 @@ func appRandomPath(root, rel string) (string, error) {
 func nextAppRandomAction(r *rand.Rand, d *flatest.Driver[State], root string, serial int, s *State) appRandomAction {
 	switch n := r.Intn(100); {
 	case n < 28:
-		texts := []string{"λ", "猫", "👩‍💻", "x := 1", "// fuzz", "界_42", "\t", "\n", "é", "🧪"}
+		texts := []string{"λ", "猫", "👩‍💻", "x := 1", "// fuzz", "界_42", "\t", "\n", "é", "🧪", "<div>", "</", "<λ-b x=\"1\">", "{", "(", "\"", "`", "/**\n", "<template>\n", "\n\n  "}
 		text := texts[r.Intn(len(texts))]
 		if r.Intn(3) == 0 {
 			text += strconv.Itoa(r.Intn(10_000))
