@@ -98,8 +98,10 @@ func (s *State) shownOutlineRows() []outlineRow {
 // measureLists records the height of each long list and of a row in it, in
 // lines, from the layout just adopted (points: a window's).
 func (s *State) measureLists(points map[string]layout.PointRect) {
-	outline := s.shownOutlineRows()
-	s.measureList(&s.outline.lines, points, idOutlineView, len(outline), s.outline.scroll, func(i int) string { return outlineRowPrefix + outline[i].key })
+	if _, shown := s.rects[idOutlineView]; shown { // else its rows, all the file's, are not made
+		outline := s.shownOutlineRows()
+		s.measureList(&s.outline.lines, points, idOutlineView, len(outline), s.outline.scroll, func(i int) string { return outlineRowPrefix + outline[i].key })
+	}
 	shown := s.search.shown()
 	s.measureList(&s.search.lines, points, idSearchView, len(shown), s.search.scroll, func(i int) string { return searchRowPrefix + strconv.Itoa(shown[i]) })
 	c := &s.commit
