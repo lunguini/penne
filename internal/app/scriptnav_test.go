@@ -301,7 +301,7 @@ func TestStoresStateIsInTheOutlineAndSearch(t *testing.T) {
 	}
 	d.State().openGoToSymbol(flatte.Effects[State]{})
 	d.State().quick.query.InsertText("total")
-	if r := d.State().snapshotQuickRank(); len(r.entries) != 1 || r.entries[0].symbol.Name != "total" {
+	if r := d.State().snapshotQuickRank(); len(r.entries) != 2 || r.entries[0].symbol.Name != "total" || r.entries[1].kind != quickEntryText {
 		t.Fatalf("#total finds %+v", r.entries)
 	}
 }
