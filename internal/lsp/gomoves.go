@@ -75,7 +75,7 @@ func (s *Service) moveGoPackages(ctx context.Context, m FileMove) (WorkspaceEdit
 			answers = append(answers, edit)
 		}
 	}
-	return mergeEdits(answers), firstError(refused)
+	return mergeEdits(answers), FirstError(refused)
 }
 
 // moveGoPackage is the edits that make p the package of the folder to.

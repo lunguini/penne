@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -29,6 +30,10 @@ const actOpenLink = "code.link"
 // extrasDelay is how long after the last edit a file's links are asked for.
 const extrasDelay = 500 * time.Millisecond
 
+// extrasTries is how often a file is asked about when nothing answers, until
+// its servers do or it is edited.
+const extrasTries = 4
+
 // codeLink is a link in bytes of its line.
 type codeLink struct {
 	line, from, to int
@@ -45,6 +50,7 @@ func (l codeLink) leads() bool { return l.written || !l.web() }
 // its text: the links go as it is edited, until the next answer.
 type codeExtras struct {
 	asked   int32 // the version last asked about
+	failed  int   // how often in a row the servers did not answer
 	version uint64
 	links   []codeLink
 	colors  inlayHints // the swatches of its colors, which move with edits (swatches.go)
@@ -120,6 +126,12 @@ func (s *State) askExtras(w extrasWant, fx flatte.Effects[State]) {
 	}, func(s *State, a answer, err error) {
 		if err != nil || s.files[f.path] != f || f.extras.asked != asked || f.doc.Version() != version {
 			return
+		}
+		if gone := func(err error) bool { return err != nil && !errors.Is(err, lsp.ErrNotOffered) }; !gone(a.noLinks) && !gone(a.no) {
+			f.extras.failed = 0
+		} else if f.extras.failed++; f.extras.failed < extrasTries { // a server that just started may still be reading the project
+			f.extras.asked = 0
+			s.extrasLater(fx)
 		}
 		if a.noLinks == nil {
 			f.extras.links, f.extras.version = a.links, version

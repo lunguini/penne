@@ -298,6 +298,8 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)
 	}
+	s.stopMove()
+	s.endTreeDrag("", false)
 	s.leaveLanguageServers() // they were started for the old root (another window's stay)
 	s.endOpinions()
 	terms := true
@@ -325,7 +327,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.diffs = map[string]*diffView{}
 	s.dropBranchReviews()
 	s.changes = map[string]*changeList{}
-	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
+	s.treeEdit, s.fileOp, s.emptyDirs, s.moveAsk, s.treeCut = nil, nil, nil, nil, "" // each of the folder left
 	s.panes, s.pane, s.lastEditorView, s.lastEditorPath = []paneState{{viewID: s.viewBase + 1, shown: -1}}, 0, s.viewBase+1, ""
 	s.splits = leafBox(0)
 	if len(s.terms.list) > 0 {

@@ -217,6 +217,7 @@ type State struct {
 	treeDrag          treeDrag            // a row of Files held down (treemove.go)
 	inputs            uint64              // the keys, presses, pastes and commands so far
 	moveAsk           *renamePreviewState // a move's preview that waits to be shown (movefiles.go)
+	importsWait       pause               // the wait before a move says that it looks for imports
 	treeSpring        pause               // until the folder under it opens
 	treeEdge          pause               // until the tree scrolls under it
 	treeCut           string              // the row of Files cut there, for a paste to move

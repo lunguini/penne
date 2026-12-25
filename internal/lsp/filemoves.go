@@ -244,9 +244,9 @@ func moveError(dir string, err error) error {
 	return fmt.Errorf("%s: %w", filepath.Base(dir), err)
 }
 
-// firstError is the first of errs, sorted by their words so that it is the
+// FirstError is the first of errs, sorted by their words so that it is the
 // same each time (nil: none).
-func firstError(errs []error) error {
+func FirstError(errs []error) error {
 	if len(errs) == 0 {
 		return nil
 	}

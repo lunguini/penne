@@ -407,10 +407,10 @@ func TestWaitingForTheImports(t *testing.T) {
 			d, root, _ := openWeb(t)
 			s := d.State()
 			typeRename(t, d, "src/cart.ts", "basket.ts") // the driver asks no one until it settles
-			if !s.renameWait.waiting() {
+			if !s.importsWait.waiting() {
 				t.Error("nothing will say so")
 			}
-			s.renameWait.stop() // shown now
+			s.importsWait.stop() // shown now
 			s.renamePreview = &renamePreviewState{open: true, moving: s.fileOp, waiting: true, pane: s.pane, oldName: "cart.ts", newName: "basket.ts"}
 			if frame := frameText(d.Frame()); !strings.Contains(frame, "Looking for its imports…") || strings.Contains(frame, "Update Imports") {
 				t.Errorf("the wait:\n%s", frame)
@@ -989,4 +989,36 @@ func TestQuitWaitsForAMove(t *testing.T) {
 	hasImport(t, root, "src/main.ts", "./basket")
 	hasImport(t, root, "src/pages/home.ts", "../basket")
 	readFile(t, root, "src/basket.ts")
+}
+
+// A row cut in Files, or a move that waits for its answer, is of the folder
+// left: another one opened in the window has files of the same names.
+func TestACutStaysInItsFolder(t *testing.T) {
+	t.Parallel()
+	root, other := restoreRoot(t, webFiles), restoreRoot(t, webFiles)
+	d, do := placesDoing(t, root)
+	s := d.State()
+	s.reveal("src/lib/note.txt")
+	d.Settle()
+	s.focus.Select(int(PaneTree))
+	s.selectTreeID("src/lib/note.txt")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'x', Mod: flatte.ModCtrl})
+	if s.treeCut == "" {
+		t.Fatal("not cut")
+	}
+	s.moveAsk = &renamePreviewState{moving: &treeOperation{stateRoot: s.root}}
+	do(func(s *State, fx flatte.Effects[State]) { s.switchTo(switchTarget{root: other}, fx) })
+	waitFor(t, d, "the other folder", func(s *State) bool { return s.root == other && !s.scanning })
+	if s.moveAsk != nil {
+		t.Error("a move of the folder left still asks")
+	}
+	s.reveal("src/pages/home.ts")
+	d.Settle()
+	s.focus.Select(int(PaneTree))
+	s.selectTreeID("src/pages")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'v', Mod: flatte.ModCtrl})
+	d.Settle()
+	for _, at := range []string{root, other} {
+		readFile(t, at, "src/lib/note.txt")
+	}
 }

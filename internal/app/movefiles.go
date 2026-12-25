@@ -113,7 +113,7 @@ func (s *State) startMove(op *treeOperation, fx flatte.Effects[State]) {
 	}
 	given, giveUp := context.WithCancel(context.Background())
 	s.fileOp, op.giveUp = op, giveUp
-	s.renameWait.start(fx, "files.imports.wait", navigationPatience, "", func(s *State) {
+	s.importsWait.start(fx, "files.imports.wait", navigationPatience, "", func(s *State) {
 		if s.fileOp != op || op.running {
 			return
 		}
@@ -155,7 +155,7 @@ func (s *State) startMove(op *treeOperation, fx flatte.Effects[State]) {
 
 // waitedForImports ends the wait for them, and the panel that says so.
 func (s *State) waitedForImports() {
-	s.renameWait.stop()
+	s.importsWait.stop()
 	if p := s.renamePreview; p != nil && p.waiting {
 		s.renamePreview = nil
 	}
@@ -283,11 +283,8 @@ func importEdits(ctx context.Context, followers []follower, move lsp.FileMove) (
 		wg.Go(func() { edits[i], errs[i] = f.service.WillMove(ctx, move, f.shown) })
 	}
 	wg.Wait()
-	i := slices.IndexFunc(errs, func(err error) bool { return err != nil && !errors.Is(err, lsp.ErrMovesUnsupported) })
-	if i < 0 {
-		return lsp.MergeEdits(edits), nil
-	}
-	return lsp.MergeEdits(edits), errs[i]
+	errs = slices.DeleteFunc(errs, func(err error) bool { return err == nil || errors.Is(err, lsp.ErrMovesUnsupported) })
+	return lsp.MergeEdits(edits), lsp.FirstError(errs)
 }
 
 // missedWords is why imports were not updated.
@@ -474,7 +471,7 @@ func (s *State) leaveImports(fx flatte.Effects[State]) {
 	if op.giveUp != nil {
 		op.giveUp()
 	}
-	s.renameWait.stop()
+	s.importsWait.stop()
 	s.renamePreview = nil
 	op.mend = &mending{}
 	if s.canMoveNow(op) {

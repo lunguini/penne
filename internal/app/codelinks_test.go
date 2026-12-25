@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -156,4 +157,33 @@ func TestAddressWithoutAServer(t *testing.T) {
 	openMain(t, d)
 	commandClick(t, d, buffer.Pos{Line: 2, Col: 10})
 	waitFor(t, d, "the browser", func(*State) bool { return opened.Load() == "https://go.dev/doc" })
+}
+
+// A server that does not answer at first, as one that still reads the
+// project, is asked again for the same text, and not for ever.
+func TestLinksAreAskedForAgain(t *testing.T) {
+	t.Parallel()
+	for _, silent := range []int32{2, 100} {
+		root := restoreRoot(t, map[string]string{"a.css": "@import \"b.css\";\n"})
+		fake := lsptest.New()
+		var asked atomic.Int32
+		target := uri.URI("https://example.com")
+		fake.Links = func(context.Context, *protocol.DocumentLinkParams) ([]protocol.DocumentLink, error) {
+			if asked.Add(1) <= silent {
+				return nil, errors.New("still reading")
+			}
+			return []protocol.DocumentLink{{Range: appRange(0, 8, 0, 15), Target: &target}}, nil
+		}
+		d := launch(t, root, withLanguageServer(fake, "css"))
+		openAll(t, d, "a.css")
+		waitFor(t, d, "the server", func(s *State) bool { return s.offersFor(s.currentFile().openFile).Links })
+		for range 12 {
+			d.Advance(extrasDelay + 1)
+			d.Settle()
+		}
+		links := len(d.State().currentFile().extras.links)
+		if silent == 2 && (links != 1 || asked.Load() != 3) || silent == 100 && (links != 0 || asked.Load() != extrasTries) {
+			t.Errorf("%d times silent: asked %d times, %d links", silent, asked.Load(), links)
+		}
+	}
 }
