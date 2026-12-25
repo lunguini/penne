@@ -20,13 +20,13 @@ func TestLineCommentPrefixes(t *testing.T) {
 		"typescript": "//", "yaml": "#",
 		// The configuration formats.
 		"desktop": "#", "dockerfile": "#", "editorconfig": "#", "git_config": "#", "gitattributes": "#", "gitignore": "#",
-		"hcl": "#", "ini": "#", "json5": "//", "make": "#", "nginx": "#", "properties": "#",
+		"hcl": "#", "ini": "#", "json": "//", "json5": "//", "make": "#", "nginx": "#", "properties": "#",
 	} {
 		if got, ok := LineComment(language); !ok || got != want {
 			t.Errorf("LineComment(%q) = %q, %v; want %q", language, got, ok, want)
 		}
 	}
-	for _, language := range []string{"css", "html", "json", "markdown", "plain"} {
+	for _, language := range []string{"css", "html", "markdown", "plain"} {
 		if got, ok := LineComment(language); ok {
 			t.Errorf("LineComment(%q) = %q, want no line-comment prefix", language, got)
 		}
@@ -487,23 +487,63 @@ func TestDeclarationAndCallKinds(t *testing.T) {
 
 func TestBlockCommentDelimiters(t *testing.T) {
 	cLike := "/*"
-	for _, language := range []string{"c", "cpp", "css", "go", "hcl", "java", "javascript", "json5", "kotlin", "rust", "sql", "swift", "tsx", "typescript"} {
+	for _, language := range []string{"c", "cpp", "css", "go", "hcl", "java", "javascript", "json", "json5", "kotlin", "rust", "sql", "swift", "tsx", "typescript"} {
 		if open, close, ok := BlockComment(language); !ok || open != cLike || close != "*/" {
 			t.Errorf("BlockComment(%q) = %q, %q, %v", language, open, close, ok)
 		}
 	}
-	for _, language := range []string{"html", "xml"} {
+	for _, language := range []string{"html", "markdown", "xml"} {
 		if open, close, ok := BlockComment(language); !ok || open != "<!--" || close != "-->" {
 			t.Errorf("BlockComment(%q) = %q, %q, %v", language, open, close, ok)
 		}
 	}
 	// What has a line comment only.
-	for _, language := range []string{"bash", "python", "ruby", "yaml", "toml", "ini", "make", "properties", "desktop", "dockerfile", "editorconfig", "git_config", "gitattributes", "gitignore", "nginx", "json", "markdown", "plain"} {
+	for _, language := range []string{"bash", "python", "ruby", "yaml", "toml", "ini", "make", "properties", "desktop", "dockerfile", "editorconfig", "git_config", "gitattributes", "gitignore", "nginx", "plain"} {
 		if open, close, ok := BlockComment(language); ok {
 			t.Errorf("BlockComment(%q) = %q, %q, want none", language, open, close)
 		}
 	}
 	if open, close, ok := BlockComment("Go"); !ok || open != "/*" || close != "*/" {
 		t.Errorf("BlockComment is not case-blind: %q, %q, %v", open, close, ok)
+	}
+}
+
+// What a line opens a deeper one in, of the languages whose blocks are not
+// all in brackets, and what it does not.
+func TestLinesThatOpenABlock(t *testing.T) {
+	t.Parallel()
+	for language, lines := range map[string]struct{ opens, not []string }{
+		"bash":     {[]string{"if x; then", "for i in a; do", "else", "case $x in"}, []string{"fi", "done", "echo then x", "for i in"}},
+		"elixir":   {[]string{"def f(x) do", "fn x ->", "else", "with {:ok, a} <- b do"}, []string{"end", "x = 1", "def f(x), do: x"}},
+		"elm":      {[]string{"main =", "case x of", "let"}, []string{"x + 1"}},
+		"fish":     {[]string{"if test -n a", "function f", "for x in y"}, []string{"end", "if a; echo b; end"}},
+		"fsharp":   {[]string{"let f x =", "| Some x ->", "if a then"}, []string{"let x = 1"}},
+		"gdscript": {[]string{"func f():", "if x:"}, []string{"x = 1"}},
+		"haskell":  {[]string{"main = do", "f x =", "case x of", "  where"}, []string{"f x = x"}},
+		"lua":      {[]string{"if x then", "function M.f(a, b)", "local f = function()", "repeat", "return {"}, []string{"end", "f(a)", "function f() return 1 end"}},
+		"make":     {[]string{"all: build", "build:", "%.o: %.c"}, []string{"X := 1", "X = a:b", "\techo a: b", "# a: b", "X ::= 1"}},
+		"nim":      {[]string{"proc f() =", "if x:", "type"}, []string{"x = 1"}},
+		"nix":      {[]string{"let", "x =", "{"}, []string{"x = 1;"}},
+		"ocaml":    {[]string{"let f x =", "| Some x ->", "module M = struct"}, []string{"x"}},
+		"php":      {[]string{"function f() {", "case 1:", "["}, []string{"$x = 1;"}},
+		"ruby": {
+			[]string{"def f", "def f(a = 1)", "class A < B", "x = if a", "xs.each do |x|", "loop do", "rescue E => e", "private def f"},
+			[]string{"end", "x = 1", "def f = 1", "def f; end", "puts x if y", "do_it"},
+		},
+		"scala":    {[]string{"def f =", "case a =>", "x match", "class A {"}, []string{"val x = 1"}},
+		"starlark": {[]string{"def f():"}, []string{"x = 1"}},
+		"zig":      {[]string{"fn f() void {", "foo("}, []string{"x;"}},
+	} {
+		in := IndentFor(language)
+		for _, l := range lines.opens {
+			if !in.Opens(l) {
+				t.Errorf("%s: %q opens no block", language, l)
+			}
+		}
+		for _, l := range lines.not {
+			if in.Opens(l) {
+				t.Errorf("%s: %q opens a block", language, l)
+			}
+		}
 	}
 }

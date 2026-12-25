@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -550,12 +551,21 @@ func TestUpdatesAreCheckedAtMostDaily(t *testing.T) {
 	}
 }
 
-// Every built-in server has a recipe, and every pinned download a checksum.
+// brought are the servers Penne does not install: they come with their
+// language's own tools, are built by them, or are of no use without them;
+// Intelephense's licence is between it and who uses it.
+var brought = []string{"csharp-ls", "dart", "haskell-language-server-wrapper", "intelephense", "metals", "phpactor", "ruby-lsp", "sourcekit-lsp", "sqls"}
+
+// Every other built-in server has a recipe, and every pinned download a
+// checksum.
 func TestEveryServerHasAPinnedRecipe(t *testing.T) {
 	t.Parallel()
 	for _, name := range lsp.ServerNames() {
-		if _, ok := Recipes[name]; !ok {
-			t.Errorf("no recipe for %s", name)
+		if _, ok := Recipes[name]; ok == slices.Contains(brought, name) {
+			t.Errorf("%s: a recipe is %v", name, ok)
+		}
+		if lsp.ServerNamed(name).Install == "" {
+			t.Errorf("%s: nothing says how it is installed", name)
 		}
 	}
 	for name, recipe := range Recipes {

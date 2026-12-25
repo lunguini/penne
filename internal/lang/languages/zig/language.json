@@ -1,5 +1,14 @@
 {
 	"name": "Zig",
 	"extensions": [".zig"],
-	"server": {"command": "zls", "install": "brew install zls"}
+	"server": {"command": "zls", "install": "brew install zls"},
+	"comments": {"lineComment": "//"},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"strings": {"endOnLine": true}
 }

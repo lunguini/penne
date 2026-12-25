@@ -156,16 +156,48 @@ var Recipes = map[string]Recipe{
 		"windows/arm64": gh("tombi-toml/tombi", "v1.12.0", "tombi-cli-1.12.0-aarch64-pc-windows-msvc.zip", "d200e19b775397fe9b76099051292e8d88edc21b5674f19f91c834d34e638233", Zip),
 		"windows/amd64": gh("tombi-toml/tombi", "v1.12.0", "tombi-cli-1.12.0-x86_64-pc-windows-msvc.zip", "9e58fccae8a9af1d293ab905cc12cfa3a019c6ba6cdd70af8ac8ec6ccc3ea2a3", Zip),
 	}},
-	"pyright-langserver":          npm("pyright-langserver", "1.1.414", "pyright@1.1.414"),
-	"typescript-language-server":  npm("typescript-language-server", "6.1.0", "typescript-language-server@6.1.0", "typescript@6.0.3"),
-	"vue-language-server":         npm("vue-language-server", "3.4.4", "@vue/language-server@3.4.4", "typescript@6.0.3"),
-	"vscode-json-language-server": npm("vscode-json-language-server", "4.10.0", "vscode-langservers-extracted@4.10.0"),
-	"yaml-language-server":        npm("yaml-language-server", "2.0.0", "yaml-language-server@2.0.0"),
-	"bash-language-server":        npm("bash-language-server", "5.8.1", "bash-language-server@5.8.1"),
+	"terraform-ls": {Name: "terraform-ls", Version: "0.39.1", Bin: "terraform-ls*", Assets: map[string]Asset{
+		"darwin/arm64":  hashicorp("darwin_arm64", "07748aa989fc3b9f6e4538ff83bc2e607ebc20c7587ce6556ae555d631e70b1b"),
+		"darwin/amd64":  hashicorp("darwin_amd64", "25814afdbec9163de4ad8db58960195b9fc65ddc5405a5df7163bbdbd08b5325"),
+		"linux/arm64":   hashicorp("linux_arm64", "a72a6d9f72580cfc30cc06d3c973fd5f55790f62e3ddb195998435070d9af36d"),
+		"linux/amd64":   hashicorp("linux_amd64", "fe2a158e4a1a8ec8047dae9e06c439b468412aa579929ba28b2e1258cedef9c0"),
+		"windows/arm64": hashicorp("windows_arm64", "0b6fe711414f29eeaaa09509fcb073e1f3269705e2de87a8b8ce7e77bc43fb6c"),
+		"windows/amd64": hashicorp("windows_amd64", "bb8523b2e109c2ad719dbf6245c4be035386e322cb44e8f01c74b1caa4680efb"),
+	}},
+	"buf": {Name: "buf", Version: "1.76.0", Bin: "buf", Assets: map[string]Asset{
+		"darwin/arm64": gh("bufbuild/buf", "v1.76.0", "buf-Darwin-arm64", "e911a56bc976944429e4435e754a7bcd2431354e797be622eeed891611f2664c", Raw),
+		"darwin/amd64": gh("bufbuild/buf", "v1.76.0", "buf-Darwin-x86_64", "53ebb24b13a1d9073c1b0880d4becf506409188d5a7292c1b093c5fc51e2c4a6", Raw),
+		"linux/arm64":  gh("bufbuild/buf", "v1.76.0", "buf-Linux-aarch64", "fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49", Raw),
+		"linux/amd64":  gh("bufbuild/buf", "v1.76.0", "buf-Linux-x86_64", "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8", Raw),
+	}},
+	"expert": {Name: "expert", Version: "0.2.7", Bin: "expert", Assets: map[string]Asset{
+		"darwin/arm64": gh("expert-lsp/expert", "v0.2.7", "expert_darwin_arm64", "2fad5251f0f9c429c6833a541b495cb2bc592abb73c6f85c92871f9175271085", Raw),
+		"darwin/amd64": gh("expert-lsp/expert", "v0.2.7", "expert_darwin_amd64", "57404a84ee1f2b15e665e81ada9f78b1de2107cd337618380227cb76d84a9a44", Raw),
+		"linux/arm64":  gh("expert-lsp/expert", "v0.2.7", "expert_linux_arm64", "e44b4ba88e6aea1c044c3fbee095cecf0219f579b5b5f82f4dc5ee341c77d462", Raw),
+		"linux/amd64":  gh("expert-lsp/expert", "v0.2.7", "expert_linux_amd64", "67e0af6ceea6209055538db24b936c6e8dc18b21cc81756ac403bbd5c8708d70", Raw),
+	}},
+	"vscode-html-language-server":   npm("vscode-html-language-server", "4.10.0", "vscode-langservers-extracted@4.10.0"),
+	"vscode-css-language-server":    npm("vscode-css-language-server", "4.10.0", "vscode-langservers-extracted@4.10.0"),
+	"vscode-eslint-language-server": npm("vscode-eslint-language-server", "4.10.0", "vscode-langservers-extracted@4.10.0"),
+	"tailwindcss-language-server":   npm("tailwindcss-language-server", "0.16.0", "@tailwindcss/language-server@0.16.0"),
+	"svelteserver":                  npm("svelteserver", "0.19.3", "svelte-language-server@0.19.3"),
+	"astro-ls":                      npm("astro-ls", "2.17.5", "@astrojs/language-server@2.17.5", "typescript@6.0.3"),
+	"docker-langserver":             npm("docker-langserver", "0.15.0", "dockerfile-language-server-nodejs@0.15.0"),
+	"graphql-lsp":                   npm("graphql-lsp", "5.0.0", "graphql-language-service-cli@5.0.0", "graphql@16.15.0"),
+	"pyright-langserver":            npm("pyright-langserver", "1.1.414", "pyright@1.1.414"),
+	"typescript-language-server":    npm("typescript-language-server", "6.1.0", "typescript-language-server@6.1.0", "typescript@6.0.3"),
+	"vue-language-server":           npm("vue-language-server", "3.4.4", "@vue/language-server@3.4.4", "typescript@6.0.3"),
+	"vscode-json-language-server":   npm("vscode-json-language-server", "4.10.0", "vscode-langservers-extracted@4.10.0"),
+	"yaml-language-server":          npm("yaml-language-server", "2.0.0", "yaml-language-server@2.0.0"),
+	"bash-language-server":          npm("bash-language-server", "5.8.1", "bash-language-server@5.8.1"),
 }
 
 func jetbrains(file, sum string, f Format) Asset {
 	return Asset{URL: "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/" + file, SHA256: sum, Format: f}
+}
+
+func hashicorp(platform, sum string) Asset {
+	return Asset{URL: "https://releases.hashicorp.com/terraform-ls/0.39.1/terraform-ls_0.39.1_" + platform + ".zip", SHA256: sum, Format: Zip}
 }
 
 func npm(bin, version string, packages ...string) Recipe {

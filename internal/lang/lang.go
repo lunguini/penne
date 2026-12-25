@@ -90,6 +90,10 @@ type Language struct {
 
 	Server        *Server       `json:"server"`
 	ServerChoices ServerChoices `json:"serverChoices"`
+	// AlsoServers are the folders whose server answers for its files too,
+	// beside Server: "_eslint". What each adds and when it runs is said there
+	// (Server.For, Server.When).
+	AlsoServers []string `json:"alsoServers"`
 	// Node: an open file of it means that the project runs on Node.js.
 	Node bool `json:"node"`
 
@@ -155,7 +159,53 @@ type Server struct {
 	// organize the imports first.
 	AddCalls              bool `json:"addCalls"`
 	OrganizeImportsOnSave bool `json:"organizeImportsOnSave"`
+
+	For    []Feature `json:"for"`    // what it is asked for (none: all it offers)
+	When   When      `json:"when"`   // when it runs beside another
+	FixAll string    `json:"fixAll"` // the kind of its action that fixes all it can in a file
+	Watch  []string  `json:"watch"`  // globs of the files it is told of without asking
 }
+
+// Feature is something a language server is asked for.
+type Feature string
+
+// What a server can be asked for: what it finds wrong, the suggestions, the
+// words about a name, and so on. Definition goes with the other places a name
+// leads to, References with the hierarchies.
+const (
+	Diagnostics    Feature = "diagnostics"
+	Completion     Feature = "completion"
+	Hover          Feature = "hover"
+	SignatureHelp  Feature = "signatureHelp"
+	CodeActions    Feature = "codeActions"
+	Formatting     Feature = "formatting"
+	Definition     Feature = "definition"
+	References     Feature = "references"
+	Rename         Feature = "rename"
+	Symbols        Feature = "symbols"
+	Highlights     Feature = "highlights"
+	Links          Feature = "links"
+	Colors         Feature = "colors"
+	SemanticTokens Feature = "semanticTokens"
+	InlayHints     Feature = "inlayHints"
+)
+
+// Features are all there are.
+var Features = []Feature{Diagnostics, Completion, Hover, SignatureHelp, CodeActions, Formatting, Definition, References,
+	Rename, Symbols, Highlights, Links, Colors, SemanticTokens, InlayHints}
+
+// When is what a project must have for a server to run beside another: one
+// of Files in the folder of the file or one above it, and one of Packages
+// among the packages installed there (node_modules). Both, where both are
+// given: a server that runs a project's own code does so only once its
+// packages were installed.
+type When struct {
+	Files    []Glob   `json:"files"`
+	Packages []string `json:"packages"`
+}
+
+// Any reports whether w asks for anything.
+func (w When) Any() bool { return len(w.Files)+len(w.Packages) > 0 }
 
 // ServerChoices are the servers a person can choose instead of Server.
 type ServerChoices struct {
@@ -253,6 +303,7 @@ type Set struct {
 	files   claims // Penne's and the user's
 	own     claims // the user's alone
 	tests   map[string][]string
+	servers map[string]Program
 	folders [2]map[string]folder // built in, then the user's
 	rev     string               // of the user's queries
 }
@@ -292,6 +343,56 @@ func (s *Set) For(id string) *Language {
 
 // Names are the languages with a folder, sorted.
 func (s *Set) Names() []string { return s.names }
+
+// Program is where a language server is described, by its command.
+type Program struct {
+	Folders   []string // sorted: languages, and those that only say how it runs beside theirs ("_eslint")
+	Languages []string // those it answers for, sorted: as their own, or beside it
+}
+
+// Programs are the language servers by their commands, those a person can
+// choose too. They are not the caller's to change.
+func (s *Set) Programs() map[string]Program { return s.servers }
+
+// Servers are the folders with a language server, sorted.
+func (s *Set) Servers() []string {
+	var out []string
+	for id, l := range s.langs {
+		if l.Server != nil || len(l.ServerChoices.Others) > 0 {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// indexServers fills Programs.
+func (s *Set) indexServers() {
+	s.servers = map[string]Program{}
+	for _, id := range s.Servers() {
+		l := s.langs[id]
+		all := []*Server{l.Server}
+		for _, c := range l.ServerChoices.Others {
+			all = append(all, c.Server)
+		}
+		for _, d := range all {
+			if d == nil || d.Command == "" || slices.Contains(s.servers[d.Command].Folders, id) {
+				continue
+			}
+			p := s.servers[d.Command]
+			p.Folders = append(p.Folders, id)
+			s.servers[d.Command] = p
+		}
+	}
+	for name, p := range s.servers {
+		for _, id := range s.names {
+			if slices.Contains(p.Folders, id) || slices.ContainsFunc(s.langs[id].AlsoServers, func(also string) bool { return slices.Contains(p.Folders, also) }) {
+				p.Languages = append(p.Languages, id)
+			}
+		}
+		s.servers[name] = p
+	}
+}
 
 // Has reports whether id has a folder.
 func (s *Set) Has(id string) bool { return !shared(id) && s.langs[id] != nil }
@@ -414,6 +515,7 @@ func (s *Set) index() {
 	made := func() claims { return claims{names: map[string]string{}, suffixes: map[string]string{}} }
 	s.aliases, s.files, s.own, s.tests = map[string]string{}, made(), made(), map[string][]string{}
 	s.names = slices.DeleteFunc(slices.Sorted(maps.Keys(s.langs)), shared)
+	s.indexServers()
 	add := func(l *Language) {
 		for _, a := range l.Aliases {
 			s.aliases[strings.ToLower(a)] = l.ID

@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 var (
@@ -37,7 +39,7 @@ type Location struct {
 // Definition asks the server for the definition at q.At after q.Version of
 // q.URI has synced. It accepts both Locations and DefinitionLinks.
 func (s *Service) Definition(ctx context.Context, q PositionQuery) ([]Location, error) {
-	return joined(ctx, s, func(l Location) Location { return l }, func(ctx context.Context, s *Service) ([]Location, error) { return s.definitionOne(ctx, q) })
+	return joined(ctx, s, lang.Definition, func(l Location) Location { return l }, func(ctx context.Context, s *Service) ([]Location, error) { return s.definitionOne(ctx, q) })
 }
 
 func (s *Service) definitionOne(ctx context.Context, q PositionQuery) ([]Location, error) {
@@ -52,7 +54,7 @@ func (s *Service) definitionOne(ctx context.Context, q PositionQuery) ([]Locatio
 // q.At after q.Version of q.URI has synced. It accepts both Locations and
 // DefinitionLinks, like Definition.
 func (s *Service) Implementation(ctx context.Context, q PositionQuery) ([]Location, error) {
-	return joined(ctx, s, func(l Location) Location { return l }, func(ctx context.Context, s *Service) ([]Location, error) { return s.implementationOne(ctx, q) })
+	return joined(ctx, s, lang.Definition, func(l Location) Location { return l }, func(ctx context.Context, s *Service) ([]Location, error) { return s.implementationOne(ctx, q) })
 }
 
 func (s *Service) implementationOne(ctx context.Context, q PositionQuery) ([]Location, error) {
@@ -66,7 +68,7 @@ func (s *Service) implementationOne(ctx context.Context, q PositionQuery) ([]Loc
 // TypeDefinition asks the server for the definition of the type of what is at
 // q.At, as Definition does for the name.
 func (s *Service) TypeDefinition(ctx context.Context, q PositionQuery) ([]Location, error) {
-	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.TypeDefinition }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
+	return offered(ctx, s, lang.Definition, q.URI, q.Version, func(o Offers) bool { return o.TypeDefinition }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
 		result, err := c.server.TypeDefinition(ctx, &protocol.TypeDefinitionParams{TextDocumentPositionParams: c.position(q)})
 		return definitionLocations(result), err
 	})
@@ -75,7 +77,7 @@ func (s *Service) TypeDefinition(ctx context.Context, q PositionQuery) ([]Locati
 // Declaration asks the server for the declaration of the name at q.At, where
 // it tells that from the definition: a C function's in its header.
 func (s *Service) Declaration(ctx context.Context, q PositionQuery) ([]Location, error) {
-	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.Declaration }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
+	return offered(ctx, s, lang.Definition, q.URI, q.Version, func(o Offers) bool { return o.Declaration }, func(l Location) Location { return l }, func(ctx context.Context, c *client) ([]Location, error) {
 		result, err := c.server.Declaration(ctx, &protocol.DeclarationParams{TextDocumentPositionParams: c.position(q)})
 		if links, ok := result.(protocol.DeclarationLinkSlice); ok {
 			out := make([]Location, len(links))
@@ -92,7 +94,7 @@ func (s *Service) Declaration(ctx context.Context, q PositionQuery) ([]Location,
 // References asks the server for the references at q.At after q.Version of
 // q.URI has synced.
 func (s *Service) References(ctx context.Context, q ReferenceQuery) ([]Location, error) {
-	return joined(ctx, s, func(l Location) Location { return l }, whole(s, func(ctx context.Context, s *Service) ([]Location, error) { return s.referencesOne(ctx, q) }))
+	return joined(ctx, s, lang.References, func(l Location) Location { return l }, whole(s, func(ctx context.Context, s *Service) ([]Location, error) { return s.referencesOne(ctx, q) }))
 }
 
 func (s *Service) referencesOne(ctx context.Context, q ReferenceQuery) ([]Location, error) {

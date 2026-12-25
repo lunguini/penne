@@ -8,5 +8,12 @@
 		["(", ")"],
 		{"open": "\"", "close": "\"", "notIn": ["string"]},
 		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
-	]
+	],
+	"serverChoices": {
+		"about": "sqls suggests the tables and columns of a database it is connected to: a config.yml of its own says which.",
+		"others": [
+			{"id": "none", "label": "None"},
+			{"id": "sqls", "label": "sqls", "server": {"command": "sqls", "install": "go install github.com/sqls-server/sqls@latest"}}
+		]
+	}
 }

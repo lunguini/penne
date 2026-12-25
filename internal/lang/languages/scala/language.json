@@ -1,3 +1,21 @@
 {
-	"extensions": [".scala"]
+	"extensions": [".scala"],
+	"name": "Scala",
+	"extends": "_braces",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"indentationRules": {"increaseIndentPattern": "(=>|=|:|\\b(then|do|else|yield|match|try|catch|finally))$"},
+	"strings": {"endOnLine": true, "multiline": ["\"\"\""]},
+	"testFiles": ["*Test.scala", "*Spec.scala", "*Suite.scala"],
+	"server": {
+		"command": "metals",
+		"install": "coursier install metals",
+		"needsProject": true,
+		"about": "It needs Java, and a project it can import (sbt, Mill, Gradle, Maven)."
+	}
 }

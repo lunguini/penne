@@ -32,6 +32,13 @@ type Settings struct {
 	// and stable option ID ("python": "pyright-langserver"). An absent choice
 	// uses the fresh-setup default, with installed legacy servers kept.
 	LanguageServerChoices map[string]string `json:"languageServerChoices,omitempty"`
+	// Formatters is the server that formats a language's files where several
+	// answer for them, by language: the folder that describes it
+	// ("vue": "_eslint"). None is the language's own.
+	Formatters map[string]string `json:"formatters,omitempty"`
+	// ServersOff are servers (by program) the user turned off: they do not
+	// run, installed or not.
+	ServersOff []string `json:"serversOff,omitempty"`
 	// NoServerDownloads turns Penne's own installs of language servers off:
 	// a server must then be on PATH (or set in LanguageServers), and a
 	// missing one's install command is offered instead.
@@ -256,7 +263,10 @@ type Editor struct {
 	// FormatOnSave formats a file with its language server as it is saved
 	// (and organizes a Go file's imports); FormatOnSaveLanguages is each
 	// language's own choice of it, by the language's name.
-	FormatOnSave          bool            `json:"formatOnSave,omitempty"`
+	FormatOnSave bool `json:"formatOnSave,omitempty"`
+	// FixOnSave has a linter's server (ESLint) fix what it can in a file as
+	// it is saved.
+	FixOnSave             bool            `json:"fixOnSave,omitempty"`
 	FormatOnSaveLanguages map[string]bool `json:"formatOnSaveLanguages,omitempty"`
 }
 

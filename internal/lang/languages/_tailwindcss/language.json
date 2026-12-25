@@ -1,0 +1,18 @@
+// Tailwind's classes, beside the servers of the languages they are written
+// in. It loads the project's configuration, which may be code: it runs only
+// where Tailwind was installed.
+{
+	"server": {
+		"label": "Tailwind CSS",
+		"command": "tailwindcss-language-server",
+		"args": ["--stdio"],
+		"install": "npm i -g @tailwindcss/language-server",
+		"about": "It runs in projects with Tailwind among their packages.",
+		"needsNode": true,
+		"needsProject": true,
+		"for": ["diagnostics", "codeActions", "completion", "hover", "colors"],
+		"when": {"packages": ["tailwindcss"]},
+		"settings": {"editor": {}, "tailwindCSS": {}},
+		"sectionedSettings": true
+	}
+}

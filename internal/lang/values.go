@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -209,6 +210,17 @@ type Extension string
 func (e Extension) wrong() error {
 	if len(e) < 2 || e[0] != '.' || strings.ContainsAny(string(e), `/\*?`) {
 		return errors.New(`an extension is written ".go"`)
+	}
+	return nil
+}
+
+func (f Feature) wrong() error {
+	if !slices.Contains(Features, f) {
+		names := make([]string, len(Features))
+		for i, x := range Features {
+			names[i] = string(x)
+		}
+		return errors.New("a server is asked for " + strings.Join(names, ", "))
 	}
 	return nil
 }

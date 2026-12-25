@@ -7,6 +7,8 @@ import (
 	"math"
 
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // ErrNotOffered is a request a server does not offer (Offers).
@@ -21,11 +23,12 @@ type Offers struct {
 	Highlights     bool
 	Links          bool
 	Colors         bool
-	// RangeFormatting is of the service's own server alone, as formatting is.
+	// RangeFormatting is of the one server that formats.
 	RangeFormatting bool
 }
 
-// Or is what a document's own server (o) or the one beside it offers.
+// Or is what one server of a document (o) or another beside it offers. Which
+// formats is not said by both: it stays o's.
 func (o Offers) Or(other Offers) Offers {
 	return Offers{
 		RangeFormatting: o.RangeFormatting,
@@ -62,8 +65,8 @@ func offersOf(cs protocol.ServerCapabilities) Offers {
 
 // offered asks every server of s's documents that offers a request, once it
 // has version of the document at u: their answers' items, each once by key.
-func offered[T any, K comparable](ctx context.Context, s *Service, u string, version int32, offers func(Offers) bool, key func(T) K, ask func(context.Context, *client) ([]T, error)) ([]T, error) {
-	return joined(ctx, s, key, func(ctx context.Context, s *Service) ([]T, error) {
+func offered[T any, K comparable](ctx context.Context, s *Service, f lang.Feature, u string, version int32, offers func(Offers) bool, key func(T) K, ask func(context.Context, *client) ([]T, error)) ([]T, error) {
+	return joined(ctx, s, f, key, func(ctx context.Context, s *Service) ([]T, error) {
 		c, err := s.whenSynced(ctx, u, version)
 		if err != nil {
 			return nil, err
@@ -90,7 +93,7 @@ type Highlight struct {
 
 // Highlights asks where in its document the name at q.At is used.
 func (s *Service) Highlights(ctx context.Context, q PositionQuery) ([]Highlight, error) {
-	return offered(ctx, s, q.URI, q.Version, func(o Offers) bool { return o.Highlights }, func(h Highlight) Range { return h.Range }, func(ctx context.Context, c *client) ([]Highlight, error) {
+	return offered(ctx, s, lang.Highlights, q.URI, q.Version, func(o Offers) bool { return o.Highlights }, func(h Highlight) Range { return h.Range }, func(ctx context.Context, c *client) ([]Highlight, error) {
 		if c.typescript {
 			if out, err := c.tsHighlights(ctx, q); err == nil {
 				return out, nil
@@ -116,7 +119,7 @@ type Link struct {
 // the server would have to be asked for again is left out: no server Penne
 // runs has them.
 func (s *Service) Links(ctx context.Context, u string, version int32) ([]Link, error) {
-	return offered(ctx, s, u, version, func(o Offers) bool { return o.Links }, func(l Link) Range { return l.Range }, func(ctx context.Context, c *client) ([]Link, error) {
+	return offered(ctx, s, lang.Links, u, version, func(o Offers) bool { return o.Links }, func(l Link) Range { return l.Range }, func(ctx context.Context, c *client) ([]Link, error) {
 		found, err := callCopied[[]protocol.DocumentLink](ctx, c, protocol.MethodTextDocumentDocumentLink, &protocol.DocumentLinkParams{TextDocument: c.identifier(u)})
 		var out []Link
 		for _, l := range found {
@@ -137,7 +140,7 @@ type Color struct {
 
 // Colors asks for the colors in version of the document at u.
 func (s *Service) Colors(ctx context.Context, u string, version int32) ([]Color, error) {
-	return offered(ctx, s, u, version, offersColors, func(c Color) Range { return c.Range }, func(ctx context.Context, c *client) ([]Color, error) {
+	return offered(ctx, s, lang.Colors, u, version, offersColors, func(c Color) Range { return c.Range }, func(ctx context.Context, c *client) ([]Color, error) {
 		found, err := callCopied[[]protocol.ColorInformation](ctx, c, protocol.MethodTextDocumentDocumentColor, &protocol.DocumentColorParams{TextDocument: c.identifier(u)})
 		out := make([]Color, len(found))
 		for i, f := range found {
@@ -159,7 +162,7 @@ type ColorNotation struct {
 // ColorNotations asks how else color c, of version of the document at u, can
 // be written.
 func (s *Service) ColorNotations(ctx context.Context, u string, version int32, at Color) ([]ColorNotation, error) {
-	return offered(ctx, s, u, version, offersColors, func(n ColorNotation) string { return n.Label }, func(ctx context.Context, c *client) ([]ColorNotation, error) {
+	return offered(ctx, s, lang.Colors, u, version, offersColors, func(n ColorNotation) string { return n.Label }, func(ctx context.Context, c *client) ([]ColorNotation, error) {
 		found, err := callCopied[[]protocol.ColorPresentation](ctx, c, protocol.MethodTextDocumentColorPresentation, &protocol.ColorPresentationParams{
 			TextDocument: c.identifier(u), Color: at.value, Range: protocolRange(at.Range),
 		})

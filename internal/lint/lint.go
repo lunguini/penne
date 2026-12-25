@@ -28,6 +28,7 @@ type Linter struct {
 	Name      string
 	Languages []string
 	Args      []string
+	Server    string                              // the language server that says the same of an open file as it is typed ("": none)
 	Install   string                              // the command that installs it, for a notice when missing
 	Files     func(root string) ([]string, error) // explicit inputs for file-only tools
 	parse     func(out []byte, root string) ([]finding, error)
@@ -37,7 +38,7 @@ type Linter struct {
 var Linters = []Linter{
 	{Name: "golangci-lint", Languages: []string{"go"}, Args: []string{"run", "--output.json.path=stdout", "--show-stats=false", "--issues-exit-code=0", "./..."},
 		Install: "brew install golangci-lint", parse: parseGolangci},
-	{Name: "eslint", Languages: []string{"javascript", "typescript", "tsx"}, Args: []string{"--format", "json", "."},
+	{Name: "eslint", Server: "vscode-eslint-language-server", Languages: []string{"javascript", "typescript", "tsx"}, Args: []string{"--format", "json", "."},
 		Install: "npm i -D eslint", parse: parseESLint},
 	{Name: "ruff", Languages: []string{"python"}, Args: []string{"check", "--output-format", "json", "--exit-zero", "."},
 		Install: "pipx install ruff", parse: parseRuff},

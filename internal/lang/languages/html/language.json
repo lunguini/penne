@@ -10,5 +10,15 @@
 		{"open": "\"", "close": "\"", "notIn": ["string"]},
 		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
 	],
-	"tags": true
+	"tags": true,
+	"server": {
+		"command": "vscode-html-language-server",
+		"args": ["--stdio"],
+		"init": {"provideFormatter": true, "embeddedLanguages": {"css": true, "javascript": true}},
+		"settings": {"html": {}, "css": {}, "javascript": {}},
+		"sectionedSettings": true,
+		"install": "npm i -g vscode-langservers-extracted",
+		"needsNode": true
+	},
+	"alsoServers": ["_tailwindcss"]
 }

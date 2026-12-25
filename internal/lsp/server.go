@@ -2,14 +2,18 @@ package lsp
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+
+	"go.lsp.dev/uri"
 
 	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/shellenv"
@@ -39,8 +43,20 @@ type Server struct {
 	Sections bool
 	// Extensions are the files (".vue") a plugin makes it answer for beyond
 	// those it says itself that it follows when they move.
-	Extensions []string
-	About      string // what Settings adds of it
+	Extensions []string `json:",omitzero"`
+	About      string   // what Settings adds of it
+	Label      string   `json:",omitzero"` // what people call it ("": Command)
+	// For is what the server is asked for, of what it offers (nil: all).
+	For []lang.Feature `json:",omitzero"`
+	// When is what the project must have for a server beside a language's own
+	// to run.
+	When lang.When `json:",omitzero"`
+	// FixAll is the kind of code action that fixes all it can in a document
+	// ("": it has none).
+	FixAll string `json:",omitzero"`
+	// Watch are the files the server is told of when they change, without
+	// asking (globs).
+	Watch []string `json:",omitzero"`
 }
 
 // ServerOption is a built-in server a language can use. ID is persisted in
@@ -58,7 +74,8 @@ func serverOf(d *lang.Server) Server {
 		return Server{}
 	}
 	return Server{Command: d.Command, Args: slices.Clone(d.Args), Settings: d.Settings, Install: d.Install,
-		RequiresNode: d.NeedsNode, NeedsProject: d.NeedsProject, Init: d.Init, Sections: d.Sections, About: d.About}
+		RequiresNode: d.NeedsNode, NeedsProject: d.NeedsProject, Init: d.Init, Sections: d.Sections, About: d.About,
+		Label: d.Label, For: d.For, When: d.When, FixAll: d.FixAll, Watch: d.Watch}
 }
 
 // Languages are the languages with a built-in server, sorted.
@@ -74,6 +91,54 @@ func described(has func(*lang.Language) bool) (ids []string) {
 		}
 	}
 	return ids
+}
+
+// WorkspaceURI and WorkspaceName in a server's settings are the folder it
+// serves.
+const (
+	WorkspaceURI  = "${workspaceUri}"
+	WorkspaceName = "${workspaceName}"
+)
+
+// forRoot is settings with the folder at root filled in.
+func forRoot(settings map[string]any, root string) map[string]any {
+	return filled(settings, strings.NewReplacer(WorkspaceURI, string(uri.File(root)), WorkspaceName, filepath.Base(root)))
+}
+
+// TypeScriptFolder in a server's initialization options is the lib folder of
+// a TypeScript it reads a project's types with (Astro's): ForTypeScript fills
+// it in.
+const TypeScriptFolder = "${typescriptLib}"
+
+// UsesTypeScript reports whether s wants that folder.
+func (s Server) UsesTypeScript() bool {
+	raw, err := json.Marshal(s.Init)
+	return err == nil && strings.Contains(string(raw), TypeScriptFolder)
+}
+
+// ForTypeScript is s with lib for TypeScriptFolder.
+func (s Server) ForTypeScript(lib string) Server {
+	s.Init = filled(s.Init, strings.NewReplacer(TypeScriptFolder, lib))
+	return s
+}
+
+// filled is settings with names replaced in its texts.
+func filled(settings map[string]any, names *strings.Replacer) map[string]any {
+	var fill func(any) any
+	fill = func(v any) any {
+		switch v := v.(type) {
+		case string:
+			return names.Replace(v)
+		case map[string]any:
+			out := make(map[string]any, len(v))
+			for k, x := range v {
+				out[k] = fill(x)
+			}
+			return out
+		}
+		return v
+	}
+	return fill(settings).(map[string]any)
 }
 
 // WorkspaceData in a server's arguments is a folder of its own for the
@@ -133,36 +198,25 @@ func ServerChoiceLanguages() []string {
 }
 
 // ServerNames lists every known built-in program once, sorted.
-func ServerNames() []string {
-	var names []string
-	for _, language := range lang.Now().Names() {
-		for _, option := range ServerOptions(language) {
-			if option.Server.Command != "" {
-				names = append(names, option.Server.Command)
-			}
-		}
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
-}
+func ServerNames() []string { return slices.Sorted(maps.Keys(lang.Now().Programs())) }
 
-// ServerLanguages lists the languages that know server name, sorted.
-func ServerLanguages(name string) (languages []string) {
-	for _, language := range lang.Now().Names() {
-		if slices.ContainsFunc(ServerOptions(language), func(o ServerOption) bool { return o.Server.Command == name }) {
-			languages = append(languages, language)
-		}
-	}
-	return languages
+// ServerLanguages lists the folders that know server name, sorted: languages,
+// and what describes one beside theirs ("_eslint").
+func ServerLanguages(name string) []string { return slices.Clone(lang.Now().Programs()[name].Folders) }
+
+// ServedLanguages lists the languages server name answers for, sorted: as
+// their own, or beside it.
+func ServedLanguages(name string) []string {
+	return slices.Clone(lang.Now().Programs()[name].Languages)
 }
 
 // ServerNamed is the built-in server whose program is name, of the first
-// language that has it.
+// folder that has it.
 func ServerNamed(name string) Server {
-	for _, language := range ServerLanguages(name) {
-		for _, option := range ServerOptions(language) {
-			if option.Server.Command == name {
-				return option.Server
+	for _, id := range lang.Now().Programs()[name].Folders {
+		for _, o := range ServerOptions(id) {
+			if o.Server.Command == name {
+				return o.Server
 			}
 		}
 	}

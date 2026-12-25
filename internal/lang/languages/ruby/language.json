@@ -3,5 +3,11 @@
 	"extensions": [".rb"],
 	"comments": {"lineComment": "#"},
 	"strings": {"single": true},
-	"testFiles": ["*_test.rb", "*_spec.rb", "test_*.rb"]
+	"testFiles": ["*_test.rb", "*_spec.rb", "test_*.rb"],
+	"indentationRules": {"increaseIndentPattern": "(^\\s*(begin|class|module|else|elsif|ensure|for|if|rescue|unless|until|when|in|while|case)\\b[^;]*|^\\s*((private|protected|public)\\s+)?def\\b([^=;]*|[^;]*\\))|=\\s*(if|case|begin|unless)\\b[^;]*|\\bdo(\\s*\\|[^|]*\\|)?)$"},
+	"server": {
+		"command": "ruby-lsp",
+		"install": "gem install ruby-lsp",
+		"about": "It needs Ruby."
+	}
 }

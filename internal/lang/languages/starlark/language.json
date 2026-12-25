@@ -1,4 +1,8 @@
 {
 	"extensions": [".star", ".bzl"],
-	"folding": {"offSide": true}
+	"folding": {"offSide": true},
+	"name": "Starlark",
+	"comments": {"lineComment": "#"},
+	"indentationRules": {"increaseIndentPattern": ":$"},
+	"strings": {"endOnLine": true, "multiline": ["\"\"\"", "'''"], "single": true}
 }

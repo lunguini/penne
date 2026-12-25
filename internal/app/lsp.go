@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/syntax"
@@ -41,6 +42,11 @@ type languageService struct {
 	plugin     string              // TypeScript's: where the Vue plugin it runs with is ("" none)
 	dir        string              // the folder of the program it runs
 	serverSays                     // its work, messages and questions (serversays.go)
+	ready      bool                // its server runs
+	also       []*languageService  // those that add to what it says (alsoservers.go); replaced, never changed in place
+	absent     bool                // it has no server of its own: only those beside it answer
+
+	formatter *languageService // the one of also that formats (nil: its own server)
 }
 
 // serviceKey names a language service: the folder it is rooted at (the
@@ -52,16 +58,18 @@ type serviceKey struct{ root, lang string }
 // languageState is the session's language servers, the languages given up
 // on (said once), and the pending semantic-token request.
 type languageState struct {
-	services map[serviceKey]*languageService
-	missing  map[string]bool        // no server installed (by language): one notice, no retries
-	failed   map[serviceKey]bool    // crashed too often: one notice, no retries
-	docs     map[string]languageDoc // the documents the servers have open, by path
-	tokens   pause                  // the debounce before the next token request, keyed by what it is for
-	unheard  pause                  // the wait for a server's word on the text (awaitLanguage)
-	vue      map[string]vueChoice   // the Vue server found for a folder's files, by root (vueserver.go)
-	events   chan languageReport    // set while a snapshot drains events itself
-	quiet    string                 // the file Penne led to by itself: opening it says nothing of a missing server
-	frozen   bool                   // a snapshot has what it waited for: nothing syncs again
+	services  map[serviceKey]*languageService
+	missing   map[string]bool            // no server installed (by language): one notice, no retries
+	failed    map[serviceKey]bool        // crashed too often: one notice, no retries
+	docs      map[string]languageDoc     // the documents the servers have open, by path
+	tokens    pause                      // the debounce before the next token request, keyed by what it is for
+	unheard   pause                      // the wait for a server's word on the text (awaitLanguage)
+	vue       map[string]vueChoice       // the Vue server found for a folder's files, by root (vueserver.go)
+	also      map[serviceKey]*alsoServer // what is known of the servers beside others (alsoservers.go)
+	lookedFor map[string]*openFile       // the files they were looked for, by path
+	events    chan languageReport        // set while a snapshot drains events itself
+	quiet     string                     // the file Penne led to by itself: opening it says nothing of a missing server
+	frozen    bool                       // a snapshot has what it waited for: nothing syncs again
 }
 
 // languageDoc is a document a server has open: the file shown, and the
@@ -93,6 +101,14 @@ func (s *State) serviceKeyOf(f *openFile) serviceKey {
 // then the built-in one, found on PATH or the usual Go bin directories.
 // The light editor runs none that needs a project (lsp.Server.NeedsProject).
 func (s *State) languageServerFor(lang string) (lsp.Server, bool) {
+	server, ok := s.serverNamedFor(lang)
+	if ok && s.serverOff(server.Command) {
+		return lsp.Server{}, false // turned off
+	}
+	return server, ok
+}
+
+func (s *State) serverNamedFor(lang string) (lsp.Server, bool) {
 	if c, ok := s.settings.cfg.LanguageServers[lang]; ok && strings.TrimSpace(c.Command) != "" {
 		return lsp.Server{Command: strings.TrimSpace(c.Command), Args: c.Args, Settings: c.Settings}, true
 	}
@@ -141,6 +157,9 @@ func (s *State) languageServiceFor(key serviceKey, dir string, fx flatte.Effects
 	}
 	name, own := server.Command, !s.userLanguageServer(lang)
 	path, found := s.deps.lspFind(server.Command)
+	if a := s.servers.also[key]; a != nil && a.program != "" && own {
+		path, found = a.program, true // the project's own goes first, as Vue's does
+	}
 	var managed lspinstall.Install
 	var pending, installed bool
 	if in, next, ok := s.managedServer(name, own); ok {
@@ -167,8 +186,17 @@ func (s *State) languageServiceFor(key serviceKey, dir string, fx flatte.Effects
 			s.servers.missing = map[string]bool{}
 		}
 		s.servers.missing[lang] = true
-		s.sayMissing(fmt.Sprintf("%s language server (%s) not found: diagnostics and semantic colors are off", syntax.DisplayName(lang), server.Command))
+		if !adds(lang) { // Settings ▸ Languages says it of one that only adds
+			s.sayMissing(fmt.Sprintf("%s language server (%s) not found: diagnostics and semantic colors are off", syntax.DisplayName(lang), server.Command))
+		}
 		return nil
+	}
+	if server.UsesTypeScript() {
+		bin := server.Command
+		if real, err := filepath.EvalSymlinks(bin); err == nil {
+			bin = real
+		}
+		server = server.ForTypeScript(lsp.TypeScriptLib(dir, managed.Dir, filepath.Dir(bin)))
 	}
 	if server.UsesWorkspaceData() {
 		server = server.ForWorkspace(s.serverDataDir(key))
@@ -199,7 +227,10 @@ func (s *State) sayMissing(notice string) {
 func (s *State) startService(svc *languageService, server lsp.Server, fx flatte.Effects[State]) {
 	ctx, cancel := context.WithCancel(s.serviceContext(fx))
 	svc.cancel = cancel
-	svc.service = lsp.NewService(server, svc.key.root, s.deps.lspFactory)
+	svc.service = lsp.NewAbsent()
+	if !svc.absent {
+		svc.service = lsp.NewService(server, svc.key.root, s.deps.lspFactory)
+	}
 	if svc.beside != nil {
 		svc.service.Beside(svc.beside.service)
 	}
@@ -296,8 +327,9 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 		s.closeLanguageDoc(path, doc)
 	}
 	for path, f := range shown {
-		key := s.docServiceKey(f)
-		svc := s.languageServiceFor(key, filepath.Dir(onDisk(s.root, path)), fx)
+		key, dir := s.docServiceKey(f), filepath.Dir(onDisk(s.root, path))
+		s.lookAgain(key, path, f)
+		svc := s.serveAlso(s.ownService(key, dir, fx), key, dir, fx)
 		if svc == nil {
 			continue
 		}
@@ -409,7 +441,10 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 		}
 		if !s.servers.missing[lang] {
 			s.servers.missing[lang] = true
-			s.notice = fmt.Sprintf("%s language server not found (%v): diagnostics and semantic colors are off", syntax.DisplayName(lang), e.Err)
+			s.notice = fmt.Sprintf("%s not found (%v): diagnostics and semantic colors are off", serverTitle(lang), e.Err)
+			if adds(lang) {
+				s.notice = fmt.Sprintf("%s not found: %v", serverTitle(lang), e.Err)
+			}
 		}
 	case lsp.EventFailed:
 		s.languageDropped(svc)
@@ -418,10 +453,13 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 		}
 		if !s.servers.failed[svc.key] {
 			s.servers.failed[svc.key] = true
-			s.notice = fmt.Sprintf("%s language server stopped: %v", syntax.DisplayName(lang), e.Err)
+			s.notice = fmt.Sprintf("%s stopped: %v", serverTitle(lang), e.Err)
 		}
+	case lsp.EventRestarting:
+		svc.ready = false
 	case lsp.EventReady:
-		svc.offered = e.Offers
+		svc.offered, svc.ready = e.Offers, true
+		s.askAlso(svc)
 	case lsp.EventDiagnostics:
 		s.languageDiagnostics(svc, e.Diagnostics)
 	case lsp.EventInlayHintsRefresh:
@@ -439,9 +477,15 @@ func (s *State) forgetService(svc *languageService) {
 		if doc.key == svc.key {
 			forgetLanguage(doc.file)
 			delete(s.servers.docs, path)
+			continue
 		}
+		doc.file.diagnostics.leave(besideOrigin(svc))
 	}
 }
+
+// besideOrigin is what a file's problems of a server beside its own are kept
+// under: each server has its own, in place of what it said before.
+func besideOrigin(svc *languageService) string { return "/beside:" + svc.key.lang }
 
 // languageDiagnostics shows what the server published, only for the text it
 // was computed for: diagnostics of an older version are dropped, as the
@@ -458,17 +502,24 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 	if f == nil {
 		return
 	}
-	if d.Version != nil {
+	main := s.servers.services[s.servers.docs[f.path].key]
+	more := main != nil && !main.absent && slices.Contains(main.also, svc) // its silence says nothing of the file's own server's
+	if d.Version != nil && !more {
 		f.diagnostics.hears(min(*d.Version, f.lspVersion))
 	}
 	if d.Version != nil && *d.Version != f.lspVersion || f.stale() {
 		return // of another text than the one shown
 	}
-	if s.servers.services[s.servers.docs[f.path].key] != svc {
-		origin = "/beside" + origin // the other server of the file's two: each has its own
+	if main != svc {
+		origin = besideOrigin(svc) + origin
 	}
-	f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)
-	f.diagnostics.hears(f.lspVersion)
+	if more {
+		s.lintedLive(f, svc)
+		f.diagnostics.replace(origin, d.Items, f.doc.Text())
+	} else {
+		f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)
+		f.diagnostics.hears(f.lspVersion)
+	}
 	s.recheckDiagnosticHover(f)
 }
 
@@ -669,9 +720,15 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 		waiting := false
 		for path, doc := range s.servers.docs {
 			svc := s.servers.services[doc.key]
-			for svc != nil {
-				waiting = waiting || !published[word{svc.server, s.fileURI(path)}]
-				svc = svc.beside
+			if svc == nil {
+				continue
+			}
+			for _, one := range append(svc.others(), svc) {
+				server := lang.For(one.key.lang).Server
+				if one.absent || adds(one.key.lang) && (server == nil || !slices.Contains(server.For, lang.Diagnostics)) {
+					continue // it has nothing to say by itself
+				}
+				waiting = waiting || !published[word{one.server, s.fileURI(path)}]
 			}
 		}
 		if !waiting {

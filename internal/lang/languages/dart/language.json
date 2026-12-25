@@ -1,3 +1,23 @@
 {
-	"extensions": [".dart"]
+	"extensions": [".dart"],
+	"name": "Dart",
+	"extends": "_braces",
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"strings": {"endOnLine": true, "multiline": ["\"\"\"", "'''"], "single": true},
+	"testFiles": ["*_test.dart"],
+	"server": {
+		"command": "dart",
+		"args": ["language-server", "--protocol=lsp"],
+		"init": {"onlyAnalyzeProjectsWithOpenFiles": true, "suggestFromUnimportedLibraries": true},
+		"settings": {"dart": {"completeFunctionCalls": true}},
+		"sectionedSettings": true,
+		"install": "brew install dart-sdk",
+		"about": "It comes with the Dart and Flutter SDKs."
+	}
 }

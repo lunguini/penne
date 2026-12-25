@@ -17,6 +17,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/testwait"
 )
@@ -194,7 +195,7 @@ func TestFormatOnSaveSaysWhenImportsTookItsTime(t *testing.T) {
 	fx := formatFixture(t)
 	s := fx.d.State()
 	said := "nothing"
-	s.formatForSave(fx.f, time.Now().Add(-time.Second), flatte.Effects[State]{}, func(_ *State, notice string) { said = notice })
+	s.editForSave(fx.f, time.Now().Add(-time.Second), (*lsp.Service).Formatting, flatte.Effects[State]{}, func(_ *State, notice string) { said = notice })
 	if said != "Formatting took too long: saved as it was" {
 		t.Fatalf("said %q", said)
 	}

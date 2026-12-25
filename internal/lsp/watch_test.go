@@ -74,8 +74,8 @@ func TestWatchesAreWhatTheServerRegistered(t *testing.T) {
 		{ID: "1", Method: protocol.MethodWorkspaceDidChangeWatchedFiles, RegisterOptions: options},
 		{ID: "2", Method: "workspace/didChangeConfiguration"},
 	}})
-	if err == nil {
-		t.Error("a registration Penne does not take was accepted")
+	if err != nil {
+		t.Errorf("a registration Penne has no use for was refused, which ends some servers: %v", err)
 	}
 	w := s.Watches()
 	for path, want := range map[string]protocol.WatchKind{

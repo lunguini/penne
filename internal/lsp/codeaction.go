@@ -10,7 +10,10 @@ import (
 
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
+
 	"go.lsp.dev/uri"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // ErrCodeActionsUnsupported is what a code-action request returns from a
@@ -84,7 +87,7 @@ func (a CodeAction) Source() bool {
 // synced q.Version of the document. It waits for the sync, and for a
 // server that is starting, until ctx is done.
 func (s *Service) CodeActions(ctx context.Context, q CodeActionQuery) ([]CodeAction, error) {
-	return joined(ctx, s, func(a CodeAction) [2]string { return [2]string{a.Kind, a.Title} }, func(ctx context.Context, s *Service) ([]CodeAction, error) { return s.codeActionsOne(ctx, q) })
+	return joined(ctx, s, lang.CodeActions, func(a CodeAction) [2]string { return [2]string{a.Kind, a.Title} }, func(ctx context.Context, s *Service) ([]CodeAction, error) { return s.codeActionsOne(ctx, q) })
 }
 
 func (s *Service) codeActionsOne(ctx context.Context, q CodeActionQuery) ([]CodeAction, error) {

@@ -1,4 +1,6 @@
 {
 	"name": "Nix",
-	"extensions": [".nix"]
+	"extensions": [".nix"],
+	"comments": {"lineComment": "#", "blockComment": ["/*", "*/"]},
+	"indentationRules": {"increaseIndentPattern": "(\\blet|=)$"}
 }

@@ -16,7 +16,10 @@
 	"server": {
 		"command": "vscode-json-language-server",
 		"args": ["--stdio"],
+		"init": {"provideFormatter": true},
 		"install": "npm i -g vscode-langservers-extracted",
 		"needsNode": true
-	}
+	},
+	"comments": {"lineComment": "//", "blockComment": ["/*", "*/"]},
+	"strings": {"endOnLine": true}
 }

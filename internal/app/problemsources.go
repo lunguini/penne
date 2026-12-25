@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -171,8 +172,29 @@ func (s *State) lintFound(l lint.Linter, root string, found map[string][]lsp.Dia
 		if !f.ready() || f.stale() || !l.Checks(f.lang) && byPath[path] == nil {
 			continue
 		}
-		f.diagnostics.replace(origin, byPath[path], f.doc.Text())
+		items := byPath[path]
+		if s.checksLive(f, l) {
+			items = nil
+		}
+		f.diagnostics.replace(origin, items, f.doc.Text())
 		s.recheckDiagnosticHover(f)
+	}
+}
+
+// checksLive reports whether a server running beside f's own says of it what
+// l finds: as it is typed, and not twice.
+func (s *State) checksLive(f *openFile, l lint.Linter) bool {
+	svc := s.servingService(f)
+	return svc != nil && l.Server != "" && slices.ContainsFunc(svc.also, func(one *languageService) bool { return one.server == l.Server && one.ready })
+}
+
+// lintedLive drops what a linter found in f that svc, beside its own server,
+// says too.
+func (s *State) lintedLive(f *openFile, svc *languageService) {
+	for _, l := range lint.Linters {
+		if l.Server == svc.server {
+			f.diagnostics.leave(lintOrigin(l.Name))
+		}
 	}
 }
 

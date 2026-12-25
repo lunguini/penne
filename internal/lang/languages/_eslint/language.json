@@ -1,0 +1,35 @@
+// ESLint, beside the servers of the languages it checks. It loads the
+// project's own ESLint and its configuration, which is code: it runs only
+// where that was installed.
+{
+	"server": {
+		"label": "ESLint",
+		"command": "vscode-eslint-language-server",
+		"args": ["--stdio"],
+		"install": "npm i -g vscode-langservers-extracted",
+		"about": "It runs in projects with ESLint among their packages, and a configuration.",
+		"needsNode": true,
+		"needsProject": true,
+		"for": ["diagnostics", "codeActions"],
+		"when": {"files": ["eslint.config.*", ".eslintrc*"], "packages": ["eslint"]},
+		"fixAll": "source.fixAll.eslint",
+		"watch": ["**/eslint.config.*", "**/.eslintrc*", "**/.eslintignore", "**/package.json"],
+		// It reads each of these without asking whether they are there.
+		"settings": {
+			"validate": "on",
+			"run": "onType",
+			"quiet": false,
+			"format": false,
+			"onIgnoredFiles": "off",
+			"useESLintClass": false,
+			"experimental": {},
+			"options": {},
+			"nodePath": null,
+			"problems": {"shortenToSingleLine": false},
+			"rulesCustomizations": [],
+			"codeAction": {"disableRuleComment": {"enable": true, "location": "separateLine"}, "showDocumentation": {"enable": false}},
+			"codeActionOnSave": {"mode": "all"},
+			"workspaceFolder": {"uri": "${workspaceUri}", "name": "${workspaceName}"}
+		}
+	}
+}

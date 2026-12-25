@@ -1,4 +1,18 @@
 {
 	"name": "Protocol Buffers",
-	"extensions": [".proto"]
+	"extensions": [".proto"],
+	"comments": {"lineComment": "//", "blockComment": ["/*", "*/"]},
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"strings": {"endOnLine": true, "single": true},
+	"server": {
+		"command": "buf",
+		"args": ["lsp", "serve"],
+		"install": "brew install bufbuild/buf/buf"
+	}
 }

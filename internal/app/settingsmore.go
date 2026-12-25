@@ -117,6 +117,13 @@ func (s *State) choiceLabels(key string) (labels []string, selected int, ok bool
 		}
 		return labels, slices.IndexFunc(options, func(o lsp.ServerOption) bool { return o.ID == s.serverChoice(lang) }), len(options) > 0
 	}
+	if lang, ok := strings.CutPrefix(key, keyFormatter); ok {
+		options := formatterOptions(lang)
+		for _, o := range options {
+			labels = append(labels, o.Label)
+		}
+		return labels, slices.IndexFunc(options, func(o lsp.ServerOption) bool { return o.ID == c.Formatters[lang] }), len(options) > 0
+	}
 	switch key {
 	case keyTermSpacing:
 		for _, o := range lineSpacingOptions {
@@ -388,6 +395,9 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		}
 		st.field = keyHideAdd
 		s.commitField(fx) // adds it, and saves
+		return false
+	case keyServer + "s":
+		st.allServers = true
 		return false
 	case keyServer:
 		s.serverAction(option, fx)

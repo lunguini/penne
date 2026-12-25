@@ -204,9 +204,10 @@ func TestAStoppedServerIsNoHalfAnswer(t *testing.T) {
 	if _, err := s.Rename(within(t), RenameQuery{PositionQuery: q, NewName: "Tag"}); err != nil {
 		t.Fatal(err)
 	}
-	s.beside.mu.Lock()
-	s.beside.stopped = true // as after its last restart failed
-	s.beside.mu.Unlock()
+	types := s.partner()
+	types.mu.Lock()
+	types.stopped = true // as after its last restart failed
+	types.mu.Unlock()
 	if got, err := s.Rename(within(t), RenameQuery{PositionQuery: q, NewName: "Tag"}); !errors.Is(err, errHalf) {
 		t.Fatalf("rename with one stopped: %+v, %v", got, err)
 	}

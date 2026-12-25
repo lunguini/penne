@@ -1,0 +1,12 @@
+{
+	"name": "Terraform",
+	"extensions": [".tf"],
+	"extends": "hcl",
+	"grammar": "hcl",
+	// It takes no other HCL than Terraform's.
+	"server": {
+		"command": "terraform-ls",
+		"args": ["serve"],
+		"install": "brew install hashicorp/tap/terraform-ls"
+	}
+}

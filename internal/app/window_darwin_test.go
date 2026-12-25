@@ -289,6 +289,10 @@ func showWholePreview(t *testing.T, s *State, disk string) {
 	p.colors.Apply(jobs, syntax.RunJobs(p.file.path, jobs, nil))
 }
 
+// serversAt is about where the language servers begin on Settings ▸
+// Languages, in lines.
+const serversAt = 58
+
 // designSurfaces are all of them (TestEverySurfaceIsInTheTable).
 func designSurfaces() []designSurface {
 	languageServers := func(t *testing.T, query string) *State {
@@ -627,7 +631,8 @@ func designSurfaces() []designSurface {
 			return s
 		}},
 		{"settings-languages-servers", func(t *testing.T) *State {
-			// Settings ▸ Languages' servers in each state, one install under way in the status bar.
+			// Settings ▸ Languages' servers in each state, three of them a
+			// Vue project's, one install under way in the status bar.
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.deps.lspInstalls = lspinstall.NewManager(t.TempDir(), func(string) (string, bool) { return "", false })
 			s.openTab(settingsTab, true, flatte.Effects[State]{})
@@ -636,10 +641,21 @@ func designSurfaces() []designSurface {
 				"gopls":    {managed: "0.24.0"},
 				"clangd":   {managed: "22.1.0", outdated: true},
 				"marksman": {path: "/opt/homebrew/bin/marksman"},
+
+				"vue-language-server":           {managed: "3.4.4", node: "node"},
+				"typescript-language-server":    {path: "/opt/homebrew/bin/typescript-language-server", node: "node"},
+				"vscode-eslint-language-server": {managed: "4.10.0", node: "node"},
+			}
+			s.settings.cfg.ServersOff = []string{"marksman"}
+			s.servers.services = map[serviceKey]*languageService{}
+			for id, name := range map[string]string{"vue": lsp.VueServer, "typescript": serverTS, "_eslint": serverESLint} {
+				key := serviceKey{root: s.rootAbs(), lang: id}
+				s.servers.services[key] = &languageService{key: key, server: name, ready: id != "_eslint", service: lsp.NewAbsent()}
 			}
 			s.installs.running = map[string]*serverJob{"rust-analyzer": {done: 40, total: 100}}
 			s.installs.failed = map[string]error{"jdtls": lspinstall.ErrNeedsJava}
 			s.focus.Select(int(PaneEditor))
+			s.settings.scroll.at = serversAt
 			return s
 		}},
 		{"settings-extensions", func(t *testing.T) *State {

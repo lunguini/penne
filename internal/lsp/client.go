@@ -15,6 +15,8 @@ import (
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // ErrSemanticTokensUnsupported is what a range request returns from a server
@@ -39,30 +41,31 @@ type client struct {
 	server                       protocol.Server
 	folder                       protocol.WorkspaceFolder
 	legend                       protocol.SemanticTokensLegend
-	tokens                       bool     // the server answers semantic-token range requests
-	incremental                  bool     // it takes incremental didChange (else whole documents)
-	completion                   bool     // the server offers completion
-	triggers                     []string // the characters it says start a completion
-	resolvesCompletion           bool     // it fills in items' details on completionItem/resolve
-	definition                   bool     // the server offers textDocument/definition
-	implementation               bool     // the server offers textDocument/implementation
-	references                   bool     // the server offers textDocument/references
-	rename                       bool     // the server offers textDocument/rename
-	hover                        bool     // the server offers textDocument/hover
-	signatureHelp                bool     // the server offers textDocument/signatureHelp
-	formatting                   bool     // the server offers textDocument/formatting
-	settings                     []byte   // its configuration as JSON, when it asks (nil: nothing set)
-	sections                     bool     // it asks for it by section
-	options                      []byte   // its initialization options (nil: none)
-	codeActions                  bool     // the server offers code actions
-	resolvesActions              bool     // and fills in their edits on codeAction/resolve
-	features                              // workspace symbols, hierarchies, inlay hints (features.go)
-	pulls                                 // diagnostics given when asked (pull.go)
-	fileOperations                        // the files it follows (filemoves.go)
-	says                                  // what it says of itself (says.go)
-	preparesRename               bool     // it says beforehand what can be renamed
-	typescript                   bool     // it passes requests on to a tsserver (tsserver.go)
-	offers                       Offers   // the rest (offers.go)
+	tokens                       bool           // the server answers semantic-token range requests
+	incremental                  bool           // it takes incremental didChange (else whole documents)
+	completion                   bool           // the server offers completion
+	triggers                     []string       // the characters it says start a completion
+	resolvesCompletion           bool           // it fills in items' details on completionItem/resolve
+	definition                   bool           // the server offers textDocument/definition
+	implementation               bool           // the server offers textDocument/implementation
+	references                   bool           // the server offers textDocument/references
+	rename                       bool           // the server offers textDocument/rename
+	hover                        bool           // the server offers textDocument/hover
+	signatureHelp                bool           // the server offers textDocument/signatureHelp
+	formatting                   bool           // the server offers textDocument/formatting
+	settings                     []byte         // its configuration as JSON, when it asks (nil: nothing set)
+	sections                     bool           // it asks for it by section
+	options                      []byte         // its initialization options (nil: none)
+	codeActions                  bool           // the server offers code actions
+	resolvesActions              bool           // and fills in their edits on codeAction/resolve
+	features                                    // workspace symbols, hierarchies, inlay hints (features.go)
+	pulls                                       // diagnostics given when asked (pull.go)
+	fileOperations                              // the files it follows (filemoves.go)
+	says                                        // what it says of itself (says.go)
+	preparesRename               bool           // it says beforehand what can be renamed
+	typescript                   bool           // it passes requests on to a tsserver (tsserver.go)
+	offers                       Offers         // the rest (offers.go)
+	only                         []lang.Feature // what it is asked for (nil: all it offers)
 
 	onDiagnostics func(Diagnostics)
 	onMessage     func(*protocol.ShowMessageParams)
@@ -73,7 +76,7 @@ type client struct {
 // newClient starts serving Penne's client side over stream, answering the
 // server's settings requests with settings (nil: nothing set).
 func newClient(stream jsonrpc2.Stream, root string, settings []byte, onDiagnostics func(Diagnostics)) *client {
-	c := &client{folder: protocol.WorkspaceFolder{URI: uri.File(root), Name: filepath.Base(root)}, settings: settings, onDiagnostics: onDiagnostics, incremental: true}
+	c := &client{folder: protocol.WorkspaceFolder{URI: uri.File(root), Name: filepath.Base(root)}, settings: settings, onDiagnostics: onDiagnostics, incremental: true, pulls: pulls{pulling: map[string]context.CancelFunc{}}}
 	// The connection's context is its own: a cancelled caller must still be
 	// able to perform the shutdown handshake before it closes.
 	_, c.conn, c.server = protocol.NewClient(context.Background(), c, stream)
@@ -222,7 +225,41 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	case *protocol.SemanticTokensRegistrationOptions:
 		c.legend, c.tokens = p.Legend, served(p.Range)
 	}
+	c.limit()
 }
+
+// limit forgets what the server offers beyond what it is asked for
+// (Server.For).
+func (c *client) limit() {
+	if len(c.only) == 0 {
+		return
+	}
+	leave := func(f lang.Feature, offered ...*bool) {
+		if !slices.Contains(c.only, f) {
+			for _, o := range offered {
+				*o = false
+			}
+		}
+	}
+	leave(lang.Diagnostics, &c.documentPull, &c.workspacePull)
+	leave(lang.Completion, &c.completion, &c.resolvesCompletion)
+	leave(lang.Hover, &c.hover)
+	leave(lang.SignatureHelp, &c.signatureHelp)
+	leave(lang.CodeActions, &c.codeActions, &c.resolvesActions)
+	leave(lang.Formatting, &c.formatting, &c.offers.RangeFormatting)
+	leave(lang.Definition, &c.definition, &c.implementation, &c.offers.TypeDefinition, &c.offers.Declaration)
+	leave(lang.References, &c.references, &c.callHierarchy, &c.typeHierarchy)
+	leave(lang.Rename, &c.rename)
+	leave(lang.Symbols, &c.workspaceSymbols)
+	leave(lang.Highlights, &c.offers.Highlights)
+	leave(lang.Links, &c.offers.Links)
+	leave(lang.Colors, &c.offers.Colors)
+	leave(lang.SemanticTokens, &c.tokens)
+	leave(lang.InlayHints, &c.inlayHints)
+}
+
+// gives reports whether the server is asked for f.
+func (c *client) gives(f lang.Feature) bool { return len(c.only) == 0 || slices.Contains(c.only, f) }
 
 // served reads a capability a server gives as a Boolean or as its
 // options: offered when true, or when the options are there.
@@ -306,7 +343,7 @@ func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishD
 		d.Version = &v
 	}
 	d.Items = diagnosticsFrom(params.Diagnostics)
-	if c.onDiagnostics != nil {
+	if c.onDiagnostics != nil && c.gives(lang.Diagnostics) {
 		c.onDiagnostics(d)
 	}
 	return nil

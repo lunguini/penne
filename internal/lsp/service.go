@@ -22,6 +22,7 @@ import (
 	"go.lsp.dev/protocol"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // Severity is an LSP diagnostic severity.
@@ -110,6 +111,7 @@ type document struct {
 	reopen   uint64 // the close since the server last opened this document
 	save     bool   // a save landed since the last sync
 	lent     bool   // no editor has it open (lend)
+	guest    bool   // another service's, which this one is beside
 }
 
 // syncedDocument is what the server has: the text it was last told.
@@ -128,11 +130,14 @@ type syncedDocument struct {
 type Service struct {
 	command    string
 	args       []string
-	settings   []byte   // the server's settings as JSON, for its configuration requests
-	init       []byte   // its initialization options as JSON (nil: none)
-	sections   bool     // it asks for its settings by section
-	extensions []string // the files a plugin of it answers for
-	beside     *Service // the TypeScript server that answers for the documents too (beside.go)
+	settings   []byte         // the server's settings as JSON, for its configuration requests
+	init       []byte         // its initialization options as JSON (nil: none)
+	sections   bool           // it asks for its settings by section
+	extensions []string       // the files a plugin of it answers for
+	only       []lang.Feature // what it is asked for (nil: all it offers)
+	fixAll     string         // the kind of action that fixes all it can in a document
+	watching   []string       // files it is told of without asking
+	absent     bool           // it has no server: only those beside it answer
 	root       string
 	factory    Factory
 	flushLimit time.Duration // maximum time for one document sync flush
@@ -141,6 +146,8 @@ type Service struct {
 	healthyRun time.Duration
 
 	mu        sync.Mutex
+	beside    []companion // the services that answer for the documents too (beside.go); replaced, never changed in place
+	formatter *Service    // the one of them that formats (nil: this one)
 	docs      map[string]document
 	reopens   map[string]uint64 // close/reopen generations not yet sent to the server
 	reopenSeq uint64
@@ -172,7 +179,7 @@ func NewService(server Server, root string, factory Factory) *Service {
 	}
 	var settings []byte
 	if len(server.Settings) > 0 {
-		settings, _ = protocol.Marshal(server.Settings) // a map of JSON values: it marshals
+		settings, _ = protocol.Marshal(forRoot(server.Settings, root)) // a map of JSON values: it marshals
 	}
 	var options []byte
 	if len(server.Init) > 0 {
@@ -180,6 +187,7 @@ func NewService(server Server, root string, factory Factory) *Service {
 	}
 	return &Service{
 		init: options, sections: server.Sections, extensions: server.Extensions,
+		only: server.For, fixAll: server.FixAll, watching: server.Watch,
 		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
 		docs: map[string]document{}, reopens: map[string]uint64{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
 		healthyRun: healthyRun, flushLimit: flushTimeout,
@@ -190,6 +198,13 @@ func NewService(server Server, root string, factory Factory) *Service {
 // a close/reopen or a lower version reopens it; increasing versions coalesce
 // to the latest snapshot and one change. Repeating the same snapshot is a no-op.
 func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
+	s.sync(uri, language, text, version, false)
+	for _, c := range s.companions() {
+		c.sync(uri, language, text, version, true)
+	}
+}
+
+func (s *Service) sync(uri, language string, text buffer.Text, version int32, guest bool) {
 	s.mu.Lock()
 	d := s.docs[uri]
 	if d.lent { // an editor's own now, whatever the text lent
@@ -198,17 +213,22 @@ func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
 		s.reopens[uri] = s.reopenSeq
 	}
 	d.uri, d.language, d.text, d.version, d.reopen = uri, language, text, version, s.reopens[uri]
+	d.guest = guest
 	s.docs[uri] = d
 	s.mu.Unlock()
 	s.wakeWorker()
-	if s.beside != nil {
-		s.beside.Sync(uri, language, text, version)
-	}
 }
 
 // Saved notes that the document's latest text was written to disk; the
 // server is told once it has that text.
 func (s *Service) Saved(uri string) {
+	s.saved(uri)
+	for _, c := range s.companions() {
+		c.saved(uri)
+	}
+}
+
+func (s *Service) saved(uri string) {
 	s.mu.Lock()
 	if d, ok := s.docs[uri]; ok {
 		d.save = true
@@ -216,23 +236,24 @@ func (s *Service) Saved(uri string) {
 	}
 	s.mu.Unlock()
 	s.wakeWorker()
-	if s.beside != nil {
-		s.beside.Saved(uri)
-	}
 }
 
 // Close ends the sync of a document no editor shows; the server is told
 // unless it is stopped. A later Sync opens it again.
 func (s *Service) Close(uri string) {
+	s.close(uri)
+	for _, c := range s.companions() {
+		c.close(uri)
+	}
+}
+
+func (s *Service) close(uri string) {
 	s.mu.Lock()
 	s.reopenSeq++
 	s.reopens[uri] = s.reopenSeq
 	delete(s.docs, uri)
 	s.mu.Unlock()
 	s.wakeWorker()
-	if s.beside != nil {
-		s.beside.Close(uri)
-	}
 }
 
 // Done is closed once Run has returned.
@@ -243,6 +264,10 @@ func (s *Service) Done() <-chan struct{} { return s.done }
 // connection's; emit must be safe for that).
 func (s *Service) Run(ctx context.Context, emit func(Event)) {
 	defer close(s.done)
+	if s.absent {
+		<-ctx.Done()
+		return
+	}
 	defer func() {
 		s.mu.Lock()
 		s.stopped, s.client = true, nil
@@ -295,22 +320,22 @@ func (s *Service) Run(ctx context.Context, emit func(Event)) {
 func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (ready bool, err error) {
 	wait := make(chan error, 1)
 	go func() { wait <- proc.Wait() }()
-	var stream jsonrpc2.Stream = saysStream{Stream: jsonrpc2.NewStream(proc),
-		progress: func(params []byte) { s.progressed(params, emit) }, log: func(params []byte) { s.logged(params, emit) }}
+	stream := ownStream{Stream: saysStream{Stream: jsonrpc2.NewStream(proc),
+		progress: func(params []byte) { s.progressed(params, emit) }, log: func(params []byte) { s.logged(params, emit) }}}
 	var c *client
 	connected := make(chan struct{})
-	if s.beside != nil {
+	if s.partner() != nil {
 		relaying, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		defer cancel()
-		stream = relayStream{Stream: stream, ask: func(params []byte) {
+		stream.ask = func(params []byte) {
 			go func() {
 				<-connected // c, made below, reads the stream before it is assigned
 				s.relay(relaying, c, params)
 			}()
-		}}
+		}
 	}
 	c = newClient(stream, s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
-	c.options, c.sections, c.extensions = s.init, s.sections, s.extensions
+	c.options, c.sections, c.extensions, c.only = s.init, s.sections, s.extensions, s.only
 	c.movesFiles = strings.TrimSuffix(filepath.Base(s.command), ".exe") == goplsName
 	c.onMessage = func(params *protocol.ShowMessageParams) { s.showMessage(params, emit) }
 	c.emit, c.repull = emit, s.askDiagnosticsAgain
@@ -447,7 +472,15 @@ func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map
 	}
 	if err == nil && c.documentPull {
 		for _, ask := range asks { // what each changed document's text has now
-			go c.pullDocument(ctx, ask)
+			if stop := c.pulling[ask.uri]; stop != nil {
+				stop() // of a text that is gone
+			}
+			asking, stop := context.WithCancel(ctx)
+			c.pulling[ask.uri] = stop
+			go func() {
+				defer stop()
+				c.pullDocument(asking, ask)
+			}()
 		}
 	}
 	return err
@@ -549,7 +582,7 @@ func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[stri
 // has synced version of it (so the answer is about that text). It waits for
 // the sync, and for a server that is starting, until ctx is done.
 func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, version int32) ([]Token, error) {
-	return joined(ctx, s, func(t Token) Range { return t.Range }, func(ctx context.Context, s *Service) ([]Token, error) {
+	return joined(ctx, s, lang.SemanticTokens, func(t Token) Range { return t.Range }, func(ctx context.Context, s *Service) ([]Token, error) {
 		c, err := s.whenSynced(ctx, uri, version)
 		if err != nil {
 			return nil, err
@@ -571,6 +604,9 @@ func (s *Service) whenSynced(ctx context.Context, uri string, version int32) (*c
 		c, synced, stopped, changed := s.client, s.synced[uri], s.stopped, s.changed
 		heard := s.told >= files
 		s.mu.Unlock()
+		if s.absent {
+			return nil, ErrAbsent
+		}
 		if stopped {
 			return nil, ErrStopped
 		}

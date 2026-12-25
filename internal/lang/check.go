@@ -165,6 +165,21 @@ func (f Folders) With() (*Set, []Problem) {
 			seen = append(seen, at)
 		}
 	}
+	server := func(id string) bool {
+		_, a := f.byID[id].keys["server"]
+		_, b := builtin[id].keys["server"]
+		return a || b
+	}
+	for _, id := range f.IDs() {
+		var also []string
+		_ = json.Unmarshal(f.byID[id].keys["alsoServers"], &also)
+		for _, a := range also {
+			if !server(a) {
+				wrong = append(wrong, f.DropKey(id, "alsoServers", fmt.Sprintf("there is no folder %q with a server", a)))
+				break
+			}
+		}
+	}
 	s, err := assemble(builtin, f.byID)
 	if err != nil { // what Read lets through fits
 		return Builtin(), append(wrong, Problem{File: ".", Text: err.Error()})

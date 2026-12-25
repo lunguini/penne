@@ -121,7 +121,7 @@ func TestConfigFilesDetectTheirLanguage(t *testing.T) {
 	for path, want := range map[string]string{
 		".env": "Properties", ".env.local": "Properties", "nginx.conf": "Nginx", "x.conf": "INI", ".npmrc": "INI",
 		"Dockerfile.dev": "Dockerfile", "Containerfile": "Dockerfile", "Info.plist": "XML", "x.svg": "XML", "x.xsl": "XML",
-		"x.tf": "HCL", "x.jsonc": "JSON", "x.json5": "JSON5", "Makefile": "Makefile", "go.work": "Go Module",
+		"x.tf": "Terraform", "x.jsonc": "JSON", "x.json5": "JSON5", "Makefile": "Makefile", "go.work": "Go Module",
 		".gitconfig": "Git Config", ".editorconfig": "EditorConfig", ".gitignore": "Ignore", ".gitattributes": "Git Attributes",
 	} {
 		lang, source := s.languageFor(path)

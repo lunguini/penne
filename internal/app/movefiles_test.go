@@ -923,3 +923,20 @@ func TestAMoveThatChangesNothing(t *testing.T) {
 		}
 	}
 }
+
+// Where ESLint answers for files without a server of their own, a file that
+// moves waits for nobody, and what was not done is said.
+func TestAMoveWithESLintAlone(t *testing.T) {
+	t.Parallel()
+	l := lintedProject(t, "src/main.ts", withESLint, serverESLint)
+	l.waitSaid(t, "a rule")
+	typeRename(t, l.d, "src/main.ts", "start.ts")
+	waitFor(t, l.d, "the move", func(s *State) bool { return idle(s) && s.notice != "" })
+	s := l.d.State()
+	if s.renamePreview != nil || !strings.Contains(s.notice, "there is no language server for TypeScript") {
+		t.Errorf("said %q, preview %v", s.notice, s.renamePreview)
+	}
+	readFile(t, l.root, "src/start.ts")
+	openAll(t, l.d, "src/start.ts")
+	l.waitSaid(t, "a rule")
+}

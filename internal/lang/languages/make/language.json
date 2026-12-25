@@ -4,5 +4,6 @@
 	"filenames": ["makefile", "gnumakefile"],
 	"comments": {"lineComment": "#"},
 	"folding": {"offSide": true},
-	"indent": {"tabsOnly": true}
+	"indent": {"tabsOnly": true},
+	"indentationRules": {"increaseIndentPattern": "^[^\\s#=:][^=:]*::?([^=]*[^=:])?$"}
 }

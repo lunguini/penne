@@ -11,6 +11,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // A server that gives diagnostics when asked is asked after each change,
@@ -75,4 +76,25 @@ func TestPullDiagnosticsUnsupported(t *testing.T) {
 	if n := len(fake.Messages(protocol.MethodTextDocumentDiagnostic)); n != 0 {
 		t.Fatalf("asked %d times", n)
 	}
+}
+
+// Typing on ends the question about the text before: a slow server is not
+// left with one for every key.
+func TestPullOfAnOlderTextIsEnded(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	ended := make(chan struct{}, 1)
+	fake.DocumentDiagnostics = func(ctx context.Context, _ *protocol.DocumentDiagnosticParams) ([]protocol.Diagnostic, error) {
+		if len(fake.Messages(protocol.MethodTextDocumentDidChange)) > 0 {
+			return nil, nil
+		}
+		<-ctx.Done()
+		ended <- struct{}{}
+		return nil, ctx.Err()
+	}
+	s, _ := running(t, Server{Command: "lint"}, fake)
+	s.Sync(tsURI, "typescript", buffer.FromString("one\n"), 1)
+	fake.WaitFor(t, protocol.MethodTextDocumentDiagnostic, 1)
+	s.Sync(tsURI, "typescript", buffer.FromString("two\n"), 2)
+	testwait.Recv(t, ended, "the end of the first question")
 }

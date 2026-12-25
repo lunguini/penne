@@ -1,0 +1,7 @@
+{
+	"name": "Terraform Variables",
+	"extensions": [".tfvars"],
+	"extends": "terraform",
+	"grammar": "hcl",
+	"languageId": "terraform-vars"
+}

@@ -458,6 +458,7 @@ var pathsHeld = map[string]string{
 	"app.hub.stores":                 "not by path",
 	"app.languageState.missing":      "not by path",
 	"app.languageState.vue":          "looked for again after a move (moveLanguageDocs)",
+	"app.languageState.lookedFor":    "one looked for under its old name is looked for once more",
 	"app.languageService.dir":        "a server's program, running already",
 	"app.outlineState.collapsed":     "not by path",
 	"app.problemsState.heights":      "not by path",

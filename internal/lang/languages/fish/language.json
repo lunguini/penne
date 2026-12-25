@@ -1,4 +1,7 @@
 {
 	"name": "Fish",
-	"extensions": [".fish"]
+	"extensions": [".fish"],
+	"comments": {"lineComment": "#"},
+	"indentationRules": {"increaseIndentPattern": "^\\s*(if|else|for|while|switch|case|function|begin)\\b[^;]*$"},
+	"strings": {"single": true}
 }

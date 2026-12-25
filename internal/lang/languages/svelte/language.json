@@ -2,5 +2,11 @@
 	"name": "Svelte",
 	"extensions": [".svelte"],
 	"extends": "_component",
-	"node": true
+	"node": true,
+	"server": {
+		"command": "svelteserver",
+		"args": ["--stdio"],
+		"install": "npm i -g svelte-language-server",
+		"needsNode": true
+	}
 }

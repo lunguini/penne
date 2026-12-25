@@ -226,12 +226,12 @@ func (s *State) followersOf(id string, move lsp.FileMove, fx flatte.Effects[Stat
 		if !ok || lang == "go" && !move.Dir && filepath.Dir(move.From) == filepath.Dir(move.To) {
 			continue
 		}
-		if s.languageServiceFor(serviceKey{root: root, lang: lang}, filepath.Dir(onDisk(s.root, path)), fx) == nil {
+		if svc := s.languageServiceFor(serviceKey{root: root, lang: lang}, filepath.Dir(onDisk(s.root, path)), fx); svc == nil || svc.absent {
 			none = lang
 		}
 	}
 	for key, svc := range s.servers.services {
-		if !pathWithin(key.root, move.From) || !s.wantsService(key) {
+		if svc.absent || !pathWithin(key.root, move.From) || !s.wantsService(key) {
 			continue
 		}
 		shown, own := s.shownFor(svc, sample)

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // ErrHoverUnsupported is what a hover request returns from a server that
@@ -22,7 +24,7 @@ type Hover struct {
 // Hover asks the server what is at q.At after q.Version of q.URI has
 // synced; it answers nil, nil when there is nothing there.
 func (s *Service) Hover(ctx context.Context, q PositionQuery) (*Hover, error) {
-	answers, _, err := together(ctx, s, func(ctx context.Context, s *Service) (*Hover, error) { return s.hoverOne(ctx, q) })
+	answers, _, err := together(ctx, s, lang.Hover, func(ctx context.Context, s *Service) (*Hover, error) { return s.hoverOne(ctx, q) })
 	if err != nil {
 		return nil, err
 	}

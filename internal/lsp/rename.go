@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // ErrRenameUnsupported is what a rename request returns from a server
@@ -22,11 +24,11 @@ type RenameQuery struct {
 // what refers to it in any file, to q.NewName, after q.Version of q.URI
 // has synced.
 func (s *Service) Rename(ctx context.Context, q RenameQuery) (WorkspaceEdit, error) {
-	answers, refused, err := together(ctx, s, whole(s, func(ctx context.Context, s *Service) (WorkspaceEdit, error) { return s.renameOne(ctx, q) }))
+	answers, refused, err := together(ctx, s, lang.Rename, whole(s, func(ctx context.Context, s *Service) (WorkspaceEdit, error) { return s.renameOne(ctx, q) }))
 	if err != nil {
 		return WorkspaceEdit{}, err
 	}
-	if s.beside == nil {
+	if len(answers) == 1 && refused == nil {
 		return answers[0], nil
 	}
 	out := mergeEdits(answers)

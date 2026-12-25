@@ -1,4 +1,7 @@
 {
 	"extensions": [".fsi", ".fsx"],
-	"folding": {"offSide": true}
+	"folding": {"offSide": true},
+	"name": "F#",
+	"comments": {"lineComment": "//", "blockComment": ["(*", "*)"]},
+	"indentationRules": {"increaseIndentPattern": "(=|->|\\b(then|else|do|with|try|finally))$"}
 }

@@ -1,4 +1,8 @@
 {
 	"extensions": [".gd"],
-	"folding": {"offSide": true}
+	"folding": {"offSide": true},
+	"name": "GDScript",
+	"comments": {"lineComment": "#"},
+	"indentationRules": {"increaseIndentPattern": ":$"},
+	"strings": {"endOnLine": true, "multiline": ["\"\"\"", "'''"], "single": true}
 }

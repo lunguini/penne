@@ -2,5 +2,11 @@
 	"name": "Dockerfile",
 	"filenames": ["dockerfile", "containerfile"],
 	"filenamePatterns": ["dockerfile.*", "containerfile.*"],
-	"comments": {"lineComment": "#"}
+	"comments": {"lineComment": "#"},
+	"server": {
+		"command": "docker-langserver",
+		"args": ["--stdio"],
+		"install": "npm i -g dockerfile-language-server-nodejs",
+		"needsNode": true
+	}
 }

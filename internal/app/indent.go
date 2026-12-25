@@ -157,7 +157,7 @@ func (s *State) indentAtPos(f *openFile, pos buffer.Pos) string {
 // formatQuery asks a server to format f, indented as f is.
 func (s *State) formatQuery(f *openFile) lsp.DocumentQuery {
 	unit := s.indentOf(f)
-	return lsp.DocumentQuery{URI: s.fileURI(f.path), Version: f.lspVersion, TabSize: uint32(indentWidth(unit, s.tabsOf(f))), InsertSpaces: unit != "\t"}
+	return lsp.DocumentQuery{URI: s.fileURI(f.path), Version: f.lspVersion, TabSize: uint32(indentWidth(unit, s.tabsOf(f))), InsertSpaces: unit != "\t", Lines: uint32(f.doc.Lines())}
 }
 
 func indentUnitOf(n int) string {
