@@ -811,3 +811,90 @@ func TestLogRefsLeaveTheMessageItsRoom(t *testing.T) {
 		}
 	}
 }
+
+// The message is what one reads in the log: the author's column shows only
+// beside a message with 320 points, the details take a third of what is
+// right of the branches at most, and where the message would have less than
+// 240 points they go.
+func TestLogMessageWinsTheRoom(t *testing.T) {
+	t.Parallel()
+	root := logWorkspace(t)
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	s.setTool(toolFiles, false)
+	m, th := windowMetrics, theme.Default()
+	m.Step, m.Sizes = th.Space[1], th.Size
+	s.column, s.line = m.Column, m.Line
+	type seen struct{ author, details, tree bool }
+	at := func(width float64) (message float64, now seen) {
+		t.Helper()
+		cols := int(width / m.Column)
+		sc := layout.LayoutScene(View(s, flatte.RenderContext{Width: cols, Height: 40, Graphical: true}).Root, width, 40*m.Line, m)
+		row := sc.Rects[logRowPrefix+"1"]
+		for _, op := range sc.Ops {
+			if x, ok := op.(layout.TextOp); ok && x.Rect.Y >= row.Y && x.Rect.Y < row.Y+row.H && x.Rect.X >= row.X && x.Rect.X < row.X+row.W {
+				switch x.Text {
+				case "main work":
+					message = x.Rect.W
+				case "Penne Test":
+					now.author = true
+				}
+			}
+		}
+		details, tree := sc.Rects[idLogDetails], sc.Rects[idLogTree]
+		now.details, now.tree = details.W > 0, tree.W > 0
+		if right := row.W + details.W; now.details && details.W > right*.37 {
+			t.Errorf("at %v the details take %v of %v", width, details.W, right)
+		}
+		if pane := sc.Rects[idLogPane].W; message < 240 && pane > 460 || now.author && message < 320 {
+			t.Errorf("at %v (the log %v): the message has %v, %+v", width, pane, message, now)
+		}
+		return message, now
+	}
+	s.setTool(toolAgents, false)
+	for _, c := range []struct {
+		width float64
+		want  seen
+	}{{560, seen{}}, {1140, seen{details: true, tree: true}}, {1700, seen{true, true, true}}} {
+		if message, now := at(c.width); now != c.want {
+			t.Errorf("at %v: %+v, want %+v (the message has %v)", c.width, now, c.want, message)
+		}
+	}
+	for width := 420.0; width < 2000; width += 35 {
+		at(width)
+	}
+	// A branches' width the user dragged stays: the details give way to it.
+	s.sizes.logTreeW = 50
+	if _, now := at(1000); !now.tree || now.details {
+		t.Errorf("dragged: %+v", now)
+	}
+}
+
+// However many lanes run beside each other, the graph leaves the row its
+// room, and every commit its dot.
+func TestLogGraphIsNeverWide(t *testing.T) {
+	t.Parallel()
+	s, pal := &State{}, theme.Default().Light
+	for _, lanes := range []int{3, 8, 12, 14, 30} {
+		for _, node := range []int{0, lanes - 1} {
+			r := vcs.GraphRow{Node: node, Cells: make([]vcs.LaneCell, lanes)}
+			for i := range r.Cells {
+				r.Cells[i] = vcs.LaneCell{Up: true, Down: true}
+			}
+			sc := layout.LayoutScene(layout.Row{Children: []layout.Node{layout.Col{NodeBase: layout.NodeBase{ID: "graph", H: layout.Grow(1)}, Children: []layout.Node{s.graphCell(r, lanes, true, &pal)}}}}, 900, 26, windowMetrics)
+			dots := 0
+			for _, op := range sc.Ops {
+				if b, ok := op.(layout.BoxOp); ok && b.Box.Round {
+					dots++
+				}
+			}
+			if w := sc.Rects["graph"].W; w > logGraphLanes*logLanePoints || dots != 1 {
+				t.Errorf("%d lanes, the commit on %d: %v wide with %d dots", lanes, node, w, dots)
+			}
+			c := layout.Compose(s.graphCell(r, lanes, false, &pal), 80, 1)
+			if text := strings.TrimSpace(ansi.Strip(c.Frame)); len([]rune(text)) > 2*logGraphLanes || strings.Count(text, "●") != 1 {
+				t.Errorf("%d lanes, the commit on %d, in a terminal: %q", lanes, node, text)
+			}
+		}
+	}
+}

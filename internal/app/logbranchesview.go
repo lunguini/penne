@@ -14,8 +14,9 @@ import (
 	"github.com/lunguini/penne/internal/vcs"
 )
 
-// Columns the log's parts need, for choosing which of them show: the
-// commits come first, then their details, and the branches give way first.
+// Columns the log's parts need in a terminal, and points in a window, for
+// choosing which of them show: the commits' messages come first, then their
+// details, and the branches give way first.
 const (
 	minLogCommits = 50 // the commits beside the tree
 	lessCommits   = 40 // beside a tree the user asked for
@@ -24,17 +25,22 @@ const (
 	leastDetails  = 60 // the commits and their details without the tree
 	allLogFilters = 72 // every filter on one line, the branch's too
 	scopeChars    = 32 // what the log shows, in its header
+
+	// A window's list gives a message 240 points at least, and 320 beside
+	// the authors, past a graph of a few lanes, the date and the insets.
+	logCommitsPoints       = 440
+	logAuthorCommitsPoints = 630
 )
 
-// logArrangement is one way to lay the log out, and the columns it needs.
+// logArrangement is one way to lay the log out, and the room it needs.
 type logArrangement struct {
-	min  int
+	min  layout.Size
 	node layout.Node
 }
 
 // gitLogPane is the log tool window: its header, then the branches, the
 // commits under their filters, and the selected commit's details beside
-// them at the bottom, under them on a side. Without room for the branches
+// them at the bottom (a third of their room at most), under them on a side. Without room for the branches
 // a dropdown among the filters has them, and a control in the header shows
 // the tree in the details' place.
 func (s *State) gitLogPane(frameW int, g bool, pal *theme.Palette) layout.Node {
@@ -53,7 +59,8 @@ func (s *State) gitLogPane(frameW int, g bool, pal *theme.Palette) layout.Node {
 		case bottom:
 			d := details
 			d.W = *detail
-			body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{list, vrule(g), d}}
+			wide := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(2), H: layout.Grow(1)}, Children: []layout.Node{list}}
+			body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{wide, vrule(g), d}}
 		default:
 			d := details
 			d.H = layout.Fixed(logDetailsRows)
@@ -62,66 +69,77 @@ func (s *State) gitLogPane(frameW int, g bool, pal *theme.Palette) layout.Node {
 		return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1.5), H: layout.Grow(1)}, Children: []layout.Node{s.logFilters(tree, focused), hrule(g), body}}
 	}
 	// arrange is the whole window: tree beside commits, or commits alone;
-	// toggle, the header's control for the tree.
-	arrange := func(least int, tree, toggle bool, commits layout.Node) logArrangement {
+	// toggle, the header's control for the tree. It needs points in a
+	// window, columns in a terminal.
+	arrange := func(points, columns int, tree, toggle bool, commits layout.Node) logArrangement {
 		body := commits
 		if tree {
 			body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
 				s.logTreePane(treeW, focused, g), hairSplit(idSplitLogTree, g), commits,
 			}}
 		}
-		return logArrangement{least, layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
+		return logArrangement{layout.Points(points).Cells(columns), layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
 			s.logHeader(tree, toggle, focused), hrule(g), body,
 		}}}
 	}
-	size := func(n int) *layout.Size { return new(layout.Fixed(n)) }
+	column, _ := s.cellSize(g)
+	treeP, detailP := int(float64(treeW)*column)+paneGapPoints, int(float64(detailW)*column)
 	var ways []logArrangement
+	// add is the ways with the tree or without it, the roomiest first, none
+	// in less than leastP points and leastC columns.
+	add := func(tree, toggle bool, leastP, leastC int) {
+		beforeP, beforeC := 0, 0
+		if tree {
+			beforeP, beforeC = treeP, treeW+1
+		}
+		way := func(points, columns int, list layout.Node, detail layout.Size) {
+			ways = append(ways, arrange(max(beforeP+points, leastP), max(beforeC+columns, leastC), tree, toggle, commits(list, tree, &detail)))
+		}
+		if !bottom {
+			way(logAuthorCommitsPoints, authorCommits, full, layout.Size{})
+			way(logCommitsPoints, minLogCommits, compact, layout.Size{})
+			return
+		}
+		least := minLogCommits + lessDetails + 1
+		if !tree {
+			least = leastDetails
+		}
+		third := layout.Grow(1)
+		way(max(logAuthorCommitsPoints+detailP, 3*detailP), authorCommits+detailW+1, full, layout.Fixed(detailW))
+		way(logAuthorCommitsPoints*3/2, authorCommits+lessDetails+1, full, third)
+		way(max(logCommitsPoints+detailP, 3*detailP), minLogCommits+detailW+1, compact, layout.Fixed(detailW))
+		way(logCommitsPoints*3/2, least, compact, third)
+	}
 	if l.tree.open == nil || *l.tree.open {
-		if bottom {
-			ways = append(ways,
-				arrange(treeW+authorCommits+detailW+2, true, true, commits(full, true, size(detailW))),
-				arrange(treeW+authorCommits+lessDetails+2, true, true, commits(full, true, size(lessDetails))),
-				arrange(treeW+minLogCommits+lessDetails+2, true, true, commits(compact, true, size(lessDetails))))
-		} else {
-			ways = append(ways,
-				arrange(treeW+authorCommits+1, true, true, commits(full, true, size(0))),
-				arrange(treeW+minLogCommits+1, true, true, commits(compact, true, size(0))))
-		}
+		add(true, true, 0, 0)
 	}
+	// Asked for or dragged, the tree stays, and the details give way to it.
 	forced := l.tree.open != nil && *l.tree.open
-	if forced && bottom {
-		ways = append(ways, arrange(treeW+lessCommits+1, true, true, commits(compact, true, nil)))
-	}
-	least := treeW + minLogCommits + 1
+	leastP, leastC := treeP+logCommitsPoints, treeW+minLogCommits+1
 	if bottom {
-		least = treeW + lessCommits + 1
+		leastP, leastC = treeP+lessCommits*13/2, treeW+lessCommits+1
 	}
-	for _, room := range []struct {
-		min    int
-		toggle bool
-	}{{least, true}, {0, false}} {
-		if room.toggle && forced {
-			continue // that much room shows it
+	if forced && bottom || s.sizes.logTreeW > 0 && (l.tree.open == nil || forced) {
+		var under *layout.Size
+		if !bottom {
+			under = new(layout.Size)
 		}
-		if bottom {
-			ways = append(ways,
-				arrange(max(authorCommits+detailW+1, room.min), false, room.toggle, commits(full, false, size(detailW))),
-				arrange(max(authorCommits+lessDetails+1, room.min), false, room.toggle, commits(full, false, size(lessDetails))))
-		} else {
-			ways = append(ways, arrange(max(authorCommits, room.min), false, room.toggle, commits(full, false, size(0))))
-		}
-		least := room.min
-		if bottom {
-			least = max(least, leastDetails)
-		}
-		ways = append(ways, arrange(least, false, room.toggle, commits(compact, false, new(layout.Grow(1)))))
+		ways = append(ways, arrange(treeP+lessCommits*13/2, treeW+lessCommits+1, true, true, commits(compact, true, under)))
 	}
-	if bottom { // too narrow for both: the commits, whose Enter opens their changes
-		ways = append(ways, arrange(0, false, false, commits(compact, false, nil)))
+	if !forced {
+		add(false, true, leastP, leastC) // that much room shows the tree when asked
 	}
-	node := ways[len(ways)-1].node
-	for _, way := range slices.Backward(ways[:len(ways)-1]) {
-		node = layout.Fit{Preferred: way.node, Fallback: node, MinWidth: logRoom(way.min)}
+	add(false, false, 0, 0)
+	last := commits(compact, false, nil) // too narrow for both: the commits, whose Enter opens their changes
+	if !bottom {
+		last = commits(compact, false, new(layout.Size))
+	}
+	if !forced {
+		ways = append(ways, arrange(leastP, leastC, false, true, last))
+	}
+	node := arrange(0, 0, false, false, last).node
+	for _, way := range slices.Backward(ways) {
+		node = layout.Fit{Preferred: way.node, Fallback: node, MinWidth: way.min}
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idLogPane, W: layout.Grow(1), H: layout.Grow(1), Box: s.paneBox()}, Children: []layout.Node{node}}
 }
