@@ -258,7 +258,9 @@ func (s *Service) tsserver(ctx context.Context, request []json.RawMessage) (json
 		return nil, err
 	}
 	arguments := make([]protocol.LSPAny, len(request))
-	copy(arguments, request)
+	for i, r := range request { // copied: before Go 1.27 the two are types of their own
+		arguments[i] = append(arguments[i], r...)
+	}
 	answer, err := callCopied[struct {
 		Body json.RawMessage `json:"body"`
 	}](ctx, c, protocol.MethodWorkspaceExecuteCommand, &protocol.ExecuteCommandParams{Command: commandTSServerRequest, Arguments: arguments})
@@ -295,5 +297,5 @@ func section(settings []byte, name string) protocol.LSPAny {
 		}
 		at = table[key]
 	}
-	return at
+	return append(protocol.LSPAny(nil), at...)
 }
