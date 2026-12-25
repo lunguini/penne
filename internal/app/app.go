@@ -193,6 +193,7 @@ type State struct {
 	hierarchy         *hierarchyPopup // an open call or type hierarchy
 	inlay             inlayState      // the pending inlay-hint request (inlay.go)
 	navigationSeq     uint64
+	navigationWait    pause // the wait before a request that is out says so
 	navigationBack    []place
 	navigationForward []place
 	navigationWatch   navigationWatch // where the caret last settled, for the history

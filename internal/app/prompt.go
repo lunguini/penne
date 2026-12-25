@@ -147,11 +147,27 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	root, pane := s.root, s.pane
 	query := lsp.RenameQuery{PositionQuery: lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), p.name)}, NewName: name}
 	service := svc.service
-	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (lsp.WorkspaceEdit, error) {
+	var script *scriptAsk // to look for the name in .vue files the server does not know
+	line := f.doc.Line(p.name.Line)
+	start, end, _ := wordRange(line, p.name.Col)
+	word := line[start:end]
+	if s.blindToVue(f) {
+		script = s.scriptAsk(f, p.name)
+	}
+	type renamed struct {
+		lsp.WorkspaceEdit
+		unseen int
+	}
+	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (out renamed, err error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
-		return service.Rename(ctx, query)
-	}, func(s *State, edit lsp.WorkspaceEdit, err error) {
+		if out.WorkspaceEdit, err = service.Rename(ctx, query); err == nil && script != nil {
+			out.unseen = script.naming(ctx, word)
+			err = ctx.Err()
+		}
+		return out, err
+	}, func(s *State, out renamed, err error) {
+		edit := out.WorkspaceEdit
 		if s.root != root || s.pane != pane || s.files[p.path] != f || f.doc.Version() != version {
 			return
 		}
@@ -165,12 +181,10 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 		}
 		old := p.old
 		if old == "" {
-			line := f.doc.Line(p.name.Line)
-			start, end, _ := wordRange(line, p.name.Col)
-			old = line[start:end]
+			old = word
 		}
-		if s.previewRename(edit, p.path) {
-			s.prepareRenamePreview(edit, base, old, name, fx)
+		if out.unseen > 0 || s.previewRename(edit, p.path) { // a file left with the old name is said, whatever the setting
+			s.prepareRenamePreview(edit, base, old, name, out.unseen, fx)
 			return
 		}
 		base.label = "Rename " + old + " → " + name

@@ -31,6 +31,7 @@ type languageService struct {
 	server   string // built-in program name, before PATH/managed resolution
 	service  *lsp.Service
 	cancel   context.CancelFunc
+	answered bool                // it has said where a name leads: the project is read
 	noTokens bool                // it does not serve tokens for ranges: stop asking
 	managed  *lspinstall.Install // Penne's own install it runs (nil: the user's or one on PATH)
 	pending  bool                // that install is an update trying its first start
@@ -55,6 +56,7 @@ type languageState struct {
 	tokens   pause                  // the debounce before the next token request, keyed by what it is for
 	vue      map[string]vueChoice   // the Vue server found for a folder's files, by root (vueserver.go)
 	events   chan languageReport    // set while a snapshot drains events itself
+	quiet    string                 // the file Penne led to by itself: opening it says nothing of a missing server
 	frozen   bool                   // a snapshot has what it waited for: nothing syncs again
 }
 
@@ -161,7 +163,7 @@ func (s *State) languageServiceFor(key serviceKey, dir string, fx flatte.Effects
 			s.servers.missing = map[string]bool{}
 		}
 		s.servers.missing[lang] = true
-		s.notice = fmt.Sprintf("%s language server (%s) not found: diagnostics and semantic colors are off", syntax.DisplayName(lang), server.Command)
+		s.sayMissing(fmt.Sprintf("%s language server (%s) not found: diagnostics and semantic colors are off", syntax.DisplayName(lang), server.Command))
 		return nil
 	}
 	if server.UsesWorkspaceData() {
@@ -179,6 +181,14 @@ func (s *State) languageServiceFor(key serviceKey, dir string, fx flatte.Effects
 	}
 	s.startService(svc, server, fx)
 	return svc
+}
+
+// sayMissing says what a missing server is missed for, unless the file shown
+// is one Penne has just found without it.
+func (s *State) sayMissing(notice string) {
+	if s.servers.quiet == "" || s.currentFile().path != s.servers.quiet {
+		s.notice = notice
+	}
 }
 
 // startService runs svc's server.
