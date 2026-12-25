@@ -105,7 +105,7 @@ func (s *State) toolPane(id string, frameW int, g bool, pal *theme.Palette) layo
 	case "outline":
 		n = s.outlinePane(frameW, g).(layout.Col)
 	case "search":
-		n = s.searchPane(frameW, g).(layout.Col)
+		n = s.searchPane(frameW, g, pal).(layout.Col)
 	case "problems":
 		n = s.problemsPane(frameW, g).(layout.Col)
 	case "commit":

@@ -242,6 +242,9 @@ func (s *State) showGroup(id string, fx flatte.Effects[State]) {
 	s.commitField(fx)
 	s.closeFontPicker()
 	st.recording = ""
+	if st.tabTarget == keySettingsSearch {
+		st.tabTarget = "" // the page has the keyboard
+	}
 	if st.shownGroup() != id || st.query.Value != "" {
 		st.group, st.scroll = id, glide{}
 	}
@@ -258,15 +261,25 @@ func (s *State) showGroup(id string, fx flatte.Effects[State]) {
 	}
 }
 
-// focusSettingsSearch puts the typing in the settings' search (⌘F).
+// focusSettingsSearch puts the typing in the settings' search (⌘F, and as the
+// page opens).
 func (s *State) focusSettingsSearch(fx flatte.Effects[State]) {
 	st := &s.settings
 	if st.field != keySettingsSearch {
 		s.commitField(fx)
 	}
-	st.field = keySettingsSearch
-	st.tabTarget = ""
+	st.field, st.tabTarget, st.control = keySettingsSearch, keySettingsSearch, ""
 	s.focus.Select(int(PaneEditor))
+}
+
+// closeSettings closes the page and shows what it was opened over.
+func (s *State) closeSettings(fx flatte.Effects[State]) {
+	s.commitField(fx)
+	s.settings.tabTarget, s.settings.control = "", ""
+	if i := s.tabIndex(s.navigationWatch.at.path); i >= 0 {
+		s.showPaneTab(s.pane, i, fx)
+	}
+	s.closeTab(settingsTab, fx)
 }
 
 // resetSetting puts setting key back to its default.
@@ -441,6 +454,7 @@ func sizeOf(key string) textSize {
 // openSettings shows the Settings page in a tab (⌘,).
 func (s *State) openSettings(fx flatte.Effects[State]) {
 	s.openTab(settingsTab, true, fx)
+	s.focusSettingsSearch(fx)
 	s.loadFonts(fx)
 	s.refreshServerList(fx)
 }

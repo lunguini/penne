@@ -350,7 +350,11 @@ func quickRecentEntries(catalog quickCatalog) []quickEntry {
 	if len(out) > 0 {
 		return out
 	}
-	for _, id := range []string{mNewTerm, mNewAgent, mSettings} {
+	suggested := []string{mNewTerm, mNewAgent, mSettings}
+	if catalog.cells {
+		suggested = append(suggested, mGoToLine, mRecentFiles, mGoBack)
+	}
+	for _, id := range suggested {
 		if e, ok := byKey[quickCommandKey(id)]; ok {
 			e.group = "Suggested commands"
 			out = append(out, e)

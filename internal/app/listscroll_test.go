@@ -92,7 +92,7 @@ func TestNavigationWheelScrollsTheList(t *testing.T) {
 	s := d.State()
 	var targets []navigationTarget
 	s.frameH = 24
-	const rows = 24/2 - 3 // half the frame, less the head and the borders
+	const rows = 24/2 - 4 // half the frame, less the head, the borders and how many more there are
 	for i := range rows + 2 {
 		targets = append(targets, navigationTarget{path: f.path, line: 1, text: fmt.Sprintf("target %d", i)})
 	}

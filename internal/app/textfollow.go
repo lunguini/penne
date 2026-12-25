@@ -58,6 +58,7 @@ var lineFollowers = []lineFollower{
 	{name: "symbols", doc: func(f *openFile, c editor.TextChange) { f.structure.follow(c.Hunks) }},
 	{name: "change markers", window: func(_ *State, f *openFile, c editor.TextChange) { f.marks.follow(c, f.doc.Text(), f.doc.Version()) }},
 	{name: "Go Back", window: (*State).shiftNavigation, closed: closedFollower{(*State).tellPlaces, (*State).movePlaces}},
+	{name: "closed files", window: (*State).followViews, closed: closedFollower{(*State).tellViews, (*State).moveKeptViews}},
 	{name: "bookmarks", window: (*State).shiftBookmarks, closed: closedFollower{(*State).tellBookmarks, (*State).moveBookmarks}},
 	{name: "search results", window: (*State).shiftHits, closed: closedFollower{(*State).tellHits, (*State).moveHits}},
 	{name: "find matches", window: (*State).followFind},

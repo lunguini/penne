@@ -299,6 +299,13 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			s.panes = []paneState{{viewID: s.viewBase + 1, shown: -1}}
 			paneMap[0] = 0
 		}
+		views := make([]int, len(paneMap))
+		for i, p := range paneMap {
+			if p >= 0 {
+				views[i] = s.panes[p].viewID
+			}
+		}
+		s.closedTabs = closedIn(w.Closed, views)
 		editorPanes := len(s.panes)
 		if !terms && len(s.terms.list) > 0 {
 			tabs := make([]paneTab, len(s.terms.list))

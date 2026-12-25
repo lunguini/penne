@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/syntax"
 
@@ -333,18 +335,37 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		return s.windowStatus(caret, news, s.installActions(failed), frameW)
 	}
 	left := statusRuns(append([][]layout.Run{caret}, news...))
-	hints := []string{s.chord(mGoToFile) + " go to file", s.chord(mSave) + " save", s.chord(mShowChanges) + " changes"}
+	hints := []string{s.chord(mGoToFile) + " go to file"}
+	if leave := s.leaveHint(); leave != "" {
+		hints = append(hints, leave)
+	}
+	hints = append(hints, s.chord(mSave)+" save", s.chord(mShowChanges)+" changes")
 	if f := s.currentFile(); f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + "   " + indentLabel(s.indentOf(f.openFile)) + f.modeLabel(), Style: subtle})
 		if s.focused() != PaneTerminal {
 			hints = append(hints, s.chord(mLanguage)+" language")
 		}
 	}
-	if leave := s.leaveHint(); leave != "" {
-		hints = append(hints, leave)
+	// The hints that fit whole beside the rest, the most needed first.
+	const gap = 3
+	room := frameW - 2
+	for _, r := range left {
+		room -= ansi.StringWidth(r.Text)
+	}
+	actions := s.installActions(failed)
+	for _, a := range actions {
+		if b, ok := a.(layout.Button); ok {
+			room -= ansi.StringWidth(b.Label) + 2
+		}
+	}
+	for i, hint := range hints {
+		if room -= gap + ansi.StringWidth(hint); room < 0 {
+			hints = hints[:i]
+			break
+		}
 	}
 	right := strings.Join(hints, "   ")
-	kids := append([]layout.Node{layout.Label{Runs: left, Truncate: true}}, s.installActions(failed)...)
+	kids := append([]layout.Node{layout.Label{Runs: left, Truncate: true}}, actions...)
 	kids = append(kids, layout.NewSpacer(), layout.Label{Text: right, Style: subtle, Truncate: true})
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
 }
@@ -357,6 +378,10 @@ func (s *State) leaveHint() string {
 		switch {
 		case s.currentFile().path == "":
 			return "Tab: switch pane"
+		case s.settingsShown() && s.settings.query.Value != "":
+			return "Esc: clear"
+		case s.settingsShown():
+			return "Esc: close"
 		case s.findShown() && s.find.focused || !s.visible(PaneTree):
 			return ""
 		}

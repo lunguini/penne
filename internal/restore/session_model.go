@@ -84,6 +84,7 @@ func (s session) in(root string) snapshot {
 func snapshotOf(root string, w Workspace) snapshot {
 	absolute, _ := pathConversions(root)
 	w.Bookmarks = bookmarkPaths(w.Bookmarks, absolute)
+	w.Closed = closedPaths(w.Closed, absolute)
 	editor := editorOf(w).withPaths(absolute)
 	drafts := make(map[string]draft, len(w.Unsaved))
 	for _, path := range slices.Sorted(maps.Keys(w.Unsaved)) {
@@ -130,6 +131,7 @@ func (s snapshot) joined(root string) Workspace {
 	e := s.editor.withPaths(relative)
 	w := s.workspace
 	w.Bookmarks = bookmarkPaths(w.Bookmarks, relative)
+	w.Closed = closedPaths(w.Closed, relative)
 	// The caller prunes stale language overrides after loading.
 	w.Languages, w.Indents = maps.Clone(w.Languages), maps.Clone(w.Indents)
 	w.Panes = slices.Clone(w.Panes)
@@ -198,6 +200,16 @@ func bookmarkPaths(bookmarks []Bookmark, path func(string) string) []Bookmark {
 		bookmark.Path = path(bookmark.Path)
 		if bookmark.Path != "" && bookmark.Line >= 0 {
 			out = append(out, bookmark)
+		}
+	}
+	return out
+}
+
+func closedPaths(tabs []ClosedTab, path func(string) string) []ClosedTab {
+	var out []ClosedTab
+	for _, t := range tabs {
+		if t.Path = path(t.Path); t.Path != "" {
+			out = append(out, t)
 		}
 	}
 	return out

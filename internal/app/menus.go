@@ -249,7 +249,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mAddFolder), removeFolder,
 			sep, save, saveAll,
 			sep, settings, item(mKeyboardShortcuts), item(mInstallExtension),
-			sep, closeTab,
+			sep, closeTab, s.reopenItem(),
 		},
 		menuEditPrefix: {
 			edit(mUndo), edit(mRedo), sep,
@@ -726,6 +726,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.requestCloseTab(s.tabIndex(s.currentPath()), fx)
 		}
+	case mReopenTab:
+		s.reopenTab(fx)
 	case mFinishWaiting:
 		s.finishWaiting(fx)
 	case mSettings:

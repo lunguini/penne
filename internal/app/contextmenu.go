@@ -387,7 +387,7 @@ func (s *State) tabMenuAt(tabs []paneTab, i int) []flatte.MenuItem {
 	t := tabs[i]
 	others, right := action(actCloseOthers, t.path, "Close Others"), action(actCloseRight, t.path, "Close to the Right")
 	others.Disabled, right.Disabled = len(tabs) < 2, i == len(tabs)-1
-	items := []flatte.MenuItem{action(actCloseTab, t.path, "Close"), others, right}
+	items := []flatte.MenuItem{action(actCloseTab, t.path, "Close"), others, right, s.reopenItem()}
 	if t.preview {
 		items = append(items, menuSep, action(actKeepTab, t.path, "Keep Open"))
 	}

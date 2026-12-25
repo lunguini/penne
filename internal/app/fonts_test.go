@@ -305,7 +305,7 @@ func TestFontsArriveWhileTyping(t *testing.T) {
 	s.settings.font.InsertText("Arial")
 	d.Send(cmdKey(','))
 	d.Settle()
-	if s.settings.field != "" || s.settings.cfg.Appearance.Font != "Arial" {
+	if s.settings.field != keySettingsSearch || s.settings.cfg.Appearance.Font != "Arial" {
 		t.Fatalf("field %q font %q", s.settings.field, s.settings.cfg.Appearance.Font)
 	}
 	if c, _ := loadSettingsForTest(path); c.Appearance.Font != "Arial" {

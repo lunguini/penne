@@ -110,6 +110,7 @@ func (s *State) openScanned(fx flatte.Effects[State]) {
 	}
 	paths := s.openOnScan
 	s.openOnScan = nil
+	s.onboard.shown = false // the files asked for show; the welcome comes at a launch without any
 	for _, p := range paths {
 		if !isPage(p) {
 			s.follow(p)
@@ -342,7 +343,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.setActiveTabs(nil)
 	s.setCurrentFile(fileAt(""))
 	s.folders = nil
-	s.recent, s.jumps = nil, nil
+	s.recent, s.jumps, s.closedTabs = nil, nil, nil
 	s.navigationBack, s.navigationForward, s.navigationWatch = nil, nil, navigationWatch{}
 	s.lastEdits, s.lastEditAt, s.treeShown = nil, 0, ""
 	s.bookmarks = nil

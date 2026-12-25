@@ -137,6 +137,7 @@ const (
 	mSelectOutput         = "term.selectOutput"
 	mCopyOutput           = "term.copyOutput"
 	mCloseTab             = "file.closeTab"
+	mReopenTab            = "file.reopenTab"
 	mFinishWaiting        = "file.finishWaiting" // a tab the penne command waits for (command.go)
 	mNewFile              = "file.newFile"
 	mRenameFile           = "file.rename"
@@ -254,7 +255,7 @@ var commands = []command{
 	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p", "shift shift"}}, // ⇧⇧: IntelliJ's Search Everywhere
 	{id: mGoToSymbol, label: "Go to Symbol…", keys: []string{"cmd+alt+o"}, also: "class function type"},
 	{id: mFileSymbols, label: "Go to Symbol in File…", also: "structure outline"},
-	{id: mGoToLine, label: "Go to Line…", keys: []string{"cmd+l", "alt+l"}},
+	{id: mGoToLine, label: "Go to Line…", keys: []string{"cmd+l", "ctrl+g", "alt+l"}},
 	{id: mRecentFiles, label: "Recent Files…", keys: []string{"cmd+e"}, also: "switcher open tabs"},
 	{id: mRecentLocations, label: "Recent Locations…"},
 	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "alt+shift+p", "ctrl+shift+p"}},
@@ -288,6 +289,7 @@ var commands = []command{
 	{id: mKeyboardShortcuts, label: "Keyboard Shortcuts…"},
 	{id: mInstallExtension, label: "Install Extension from File…"},
 	{id: mCloseTab, label: "Close Tab", keys: []string{"cmd+w", "ctrl+w"}},
+	{id: mReopenTab, label: "Reopen Closed Tab", keys: []string{"cmd+shift+t", "ctrl+shift+t", "alt+shift+w"}, also: "undo close"},
 	{id: mFinishWaiting, label: "Save and Finish", keys: []string{"cmd+shift+s", "alt+w"}, scope: inEditor},
 	{id: mQuit, label: "Quit", keys: []string{"ctrl+q"}},
 
@@ -337,14 +339,14 @@ var commands = []command{
 	{id: mSearchPane, label: "Find in Files Pane"},
 	{id: mNextResult, label: "Next Result", keys: []string{"ctrl+alt+."}},
 	{id: mPrevResult, label: "Previous Result", keys: []string{"ctrl+alt+,"}},
-	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g"}},
+	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+alt+g"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor, also: "declaration"},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor, also: "references"},
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
-	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-"}},
-	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "alt+]"}},
+	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-", "ctrl+alt+left"}},
+	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "ctrl+alt+right", "alt+]"}},
 	{id: mLastEdit, label: "Last Edit Location", keys: []string{"cmd+shift+backspace", "ctrl+alt+backspace"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
@@ -549,7 +551,7 @@ type preset struct {
 var presets = []preset{
 	{id: "", label: "Penne", terminal: map[string][]string{
 		mGoToSymbol:    {"alt+shift+s"},
-		mRecentFiles:   {"alt+e"},
+		mRecentFiles:   {"ctrl+e", "alt+e"},
 		mToggleOutline: {"alt+7"},
 		// Not in a window, where ⌥⇧- types a dash.
 		mFoldAll:   {"alt+shift+-"},
@@ -574,7 +576,8 @@ var presets = []preset{
 		mGoToSymbol:           {"cmd+o", "alt+cmd+o", "alt+shift+s"},
 		mOpen:                 {"ctrl+o"},
 		mOpenFolder:           {"cmd+alt+shift+o", "alt+o"},
-		mRecentFiles:          {"cmd+e", "alt+e"},
+		mRecentFiles:          {"cmd+e"},
+		mGoToLine:             {"cmd+l", "alt+l"}, // ⌃G adds the next occurrence
 		mRecentLocations:      {"cmd+shift+e", "alt+shift+e"},
 		mFindNext:             {"cmd+g"}, // ⌃G adds the next occurrence; F3 toggles a bookmark
 		mBookmarkToggle:       {"f3"},
@@ -648,6 +651,7 @@ var presets = []preset{
 		mClearTerm:   {},
 	}, terminal: map[string][]string{
 		mFindNext:      {"ctrl+alt+g"}, // ⌃G adds an occurrence in the editor
+		mRecentFiles:   {"ctrl+e", "alt+e"},
 		mShowBookmarks: {"ctrl+alt+q"},
 		mSurround:      {"ctrl+alt+t"},
 		mLanguage:      {"ctrl+alt+r"},
@@ -699,13 +703,16 @@ var presets = []preset{
 		mFoldLevel4:        {"cmd+k cmd+4", "ctrl+k ctrl+4"},
 	}, terminal: map[string][]string{
 		mGoToSymbol:    {"alt+shift+s"},
-		mRecentFiles:   {"alt+e"},
+		mRecentFiles:   {"ctrl+e", "alt+e"},
 		mToggleOutline: {"alt+7"},
 		mTerminalFocus: {"ctrl+alt+x"}, // F4 is the next result, and a terminal has no ⌃`
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
 		mZoomOut:        {"alt+-", "ctrl+shift+-"},
 		mZoomReset:      {"alt+0"},
+		mGoToLine:       {"cmd+l", "alt+l"},                  // ⌃G is Find Next once ⌘ becomes ⌃
+		mGoBack:         {"cmd+alt+left", "cmd+[", "ctrl+-"}, // ⌃[ is Escape in a terminal
+		mGoForward:      {"cmd+alt+right", "cmd+]", "alt+]"},
 		mGoToDefinition: {"f12"},           // ⌃⌥B is Agents once ⌘ becomes ⌃
 		mRefactorThis:   {"alt+shift+t"},   // ⌃T is New Tab once ⌘ becomes ⌃
 		mNextResult:     {"ctrl+alt+down"}, // ⌃⌥, is the previous terminal

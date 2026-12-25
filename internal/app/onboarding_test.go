@@ -272,3 +272,21 @@ func recentRow(t *testing.T, s *State, root string) string {
 	t.Fatalf("no recent row for %s: %+v", root, s.onboard.recent)
 	return ""
 }
+
+// A file opened while the welcome shows, shows in its place.
+func TestAFileOpenedOverTheWelcomeShows(t *testing.T) {
+	t.Parallel()
+	d, _ := closable(t, withWelcome())
+	s := d.State()
+	if !s.onboard.shown {
+		t.Fatal("no welcome")
+	}
+	d.Send(flatte.MenuEvent{ID: mGoToFile})
+	typeText(d, "long")
+	d.Settle()
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.onboard.shown || !strings.Contains(frameText(d.Frame()), "package x") {
+		t.Fatalf("long.go does not show:\n%s", frameText(d.Frame()))
+	}
+}

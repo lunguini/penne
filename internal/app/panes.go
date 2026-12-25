@@ -362,6 +362,11 @@ func (s *State) moveViews(base int) {
 	for i := range s.panes {
 		s.panes[i].viewID += base - s.viewBase
 	}
+	for p := range s.keptPlaces() {
+		if p.view != 0 {
+			p.view += base - s.viewBase
+		}
+	}
 	if s.lastEditorView != 0 {
 		s.lastEditorView += base - s.viewBase
 	}

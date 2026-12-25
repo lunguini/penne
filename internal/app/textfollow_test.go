@@ -65,6 +65,16 @@ var followCases = map[string]followCase{
 			}
 			return -1
 		}},
+	"closed files": {
+		tie: func(s *State, f *openFile, line int) {
+			s.restore.views = map[string]restore.View{f.path: {Line: line, AnchorLine: line, Scroll: line, Closed: 1}}
+		},
+		at: func(s *State, f *openFile) int {
+			if v := s.restore.views[f.path]; v.Line == v.AnchorLine && v.Line == v.Scroll {
+				return v.Line
+			}
+			return -1
+		}},
 	"scroll": {unedited: true,
 		tie: func(s *State, _ *openFile, line int) { s.activePane().viewPos = viewPos{scroll: line} },
 		at:  func(s *State, _ *openFile) int { return s.activePane().scroll }},
@@ -349,8 +359,8 @@ var linesHeld = map[string]string{
 	"app.findState.matches":            "find matches",
 	"app.place.line":                   "Go Back",
 	"restore.Bookmark.Line":            "bookmarks",
-	"restore.View.Line":                "read once, when its file loads",
-	"restore.View.AnchorLine":          "read once, when its file loads",
+	"restore.View.Line":                "closed files",
+	"restore.View.AnchorLine":          "closed files",
 	"anchor.Place.Line":                "a comment's anchor finds its lines by their text",
 	"anchor.Span.Line":                 "a comment's anchor finds its lines by their text",
 	"app.draft.text":                   "a comment's anchor finds its lines by their text",

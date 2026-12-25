@@ -13,6 +13,7 @@ type tabScroll struct {
 	wheel      float64
 	seen       string
 	start, end int
+	room       int // the strip's width when seen was last brought in view
 	hold       *tabHold
 }
 
@@ -38,10 +39,10 @@ func (c *tabScroll) by(m flatte.MouseEvent, view, content layout.Rect) {
 func (c *tabScroll) reveal(id string, r, view, content layout.Rect) {
 	start := r.X - content.X
 	end := start + r.W
-	if c.hold != nil || view.W <= 0 || id == c.seen && start == c.start && end == c.end {
+	if c.hold != nil || view.W <= 0 || id == c.seen && start == c.start && end == c.end && view.W == c.room {
 		return
 	}
-	c.seen, c.start, c.end = id, start, end
+	c.seen, c.start, c.end, c.room = id, start, end, view.W
 	c.off = layout.ClampScroll(layout.ScrollToShow(c.off, view.W, start, end), view.W, content.W)
 }
 

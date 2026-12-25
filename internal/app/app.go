@@ -293,6 +293,8 @@ type State struct {
 	panics         panicState             // the caught-error alert
 	rects          map[string]layout.Rect // laid-out panes the splitters measure
 	recent         []string               // opened files, most recent first (quick open)
+	hitColors      hitColors              // the lines a search found, highlighted
+	closedTabs     []closedTab            // tabs closed, the last one last (Reopen Closed Tab)
 	launched       []string               // launcher entries used and commands run (keys), most recent first, repeats kept
 	accepted       map[string][]string    // suggestions chosen (labels) by language, most recent first, repeats kept (rememberAccepted)
 }
@@ -386,6 +388,29 @@ func (s *State) reveal(path string) {
 		s.revealWant = path // loadWanted reads the folders, then reveals it again
 	}
 	s.selectTreeID(path)
+	s.showFolderOf(path)
+}
+
+// showFolderOf scrolls the tree up until the folder of path, the row just
+// selected, is in sight: a row of its own, or pinned. The pins give way to a
+// folder's last rows, so the file can stand under them as if it were in
+// another folder.
+func (s *State) showFolderOf(path string) {
+	tree := s.filesTree()
+	rows := tree.VisibleRows()
+	at, ok := tree.IndexOf(s.treeRowOf(path))
+	folder, shown := tree.IndexOf(s.treeRowOf(parentID(path)))
+	if !ok || !shown || s.treeFind.active || s.treeRows <= 0 {
+		return
+	}
+	for tree.Offset() > 0 && at < tree.Offset()+s.treeRows-1 {
+		pins := tree.Pinned()
+		if folder >= tree.Offset()+len(pins) || slices.ContainsFunc(pins, func(r flatui.TreeRow) bool { return r.ID == rows[folder].ID }) {
+			break
+		}
+		tree.Scroll(-1)
+		s.treeFrac = 0
+	}
 }
 
 func (s *State) expand(id string) {
@@ -595,6 +620,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current
 	defer func() { s.colorize(s.currentFile().openFile, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                                    // and so does the shown diff (after the refresh below)
+	defer s.colorHits(fx)                                       // and so do the lines a search found
 	defer s.colorizeMerge(fx)                                   // and the shown merge view
 	defer s.refreshDiffs(fx)                                    // diffs follow edits to their files
 	defer s.followProject(fx)                                   // the window turns to the project chosen
