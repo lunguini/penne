@@ -109,6 +109,7 @@ const (
 	groupNone group = iota
 	groupType
 	groupDelete
+	groupJoined // part of the edit before it (Also)
 )
 
 // Edit describes the lines an edit replaced: lines [From, To] of the old
@@ -913,6 +914,16 @@ func (d *View) TypeEach(own []Replacement) Edit {
 		return change{from: r.From, to: r.To, s: r.Text, back: r.Back}
 	})
 	return d.apply(cs, groupType)
+}
+
+// Also replaces [from, to) with text as part of the edit just made: one
+// undo step takes both back. Carets stay on their text.
+func (d *View) Also(from, to buffer.Pos, text string) Edit {
+	g := d.group
+	d.group = groupJoined
+	e := d.applyChanges([]change{{from: from, to: to, s: text}}, groupJoined, true)
+	d.group = g
+	return e
 }
 
 // before is the position n bytes before p in the text, where the n bytes

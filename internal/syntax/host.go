@@ -218,6 +218,9 @@ type findings struct {
 
 	wantTags bool // gather tags
 	tags     []Tag
+
+	wantMarks bool // gather marks
+	marks     []TagMark
 }
 
 // hostWord is a word of the host's at [start, end) of a line, and its capture.
@@ -504,13 +507,16 @@ func (h *host) text(st hostState, line string, n, i int, f *findings) (hostState
 		return hostState{mode: inTag, closing: true}, i + 2 // a doctype
 	case strings.HasPrefix(rest, "<>"):
 		f.push("", n)
+		f.mark(TagMark{At: buffer.Pos{Line: n, Col: i + 1}, End: buffer.Pos{Line: n, Col: i + 2}, Done: true})
 		return st, i + 2
 	case strings.HasPrefix(rest, "</>"):
 		f.pop("", n)
+		f.mark(TagMark{At: buffer.Pos{Line: n, Col: i + 2}, End: buffer.Pos{Line: n, Col: i + 3}, Closing: true, Done: true})
 		return st, i + 3
 	case strings.HasPrefix(rest, "</"):
 		end := nameEnd(line, i+2)
 		f.name(n, i+2, end, "tag")
+		f.mark(TagMark{Name: line[i+2 : end], At: buffer.Pos{Line: n, Col: i + 2}, Closing: true})
 		if end > i+2 {
 			f.pop(line[i+2:end], n)
 		}
@@ -520,6 +526,7 @@ func (h *host) text(st hostState, line string, n, i int, f *findings) (hostState
 		name := line[i+1 : end]
 		f.name(n, i+1, end, "tag")
 		f.tag(name, n, i+1)
+		f.mark(TagMark{Name: name, At: buffer.Pos{Line: n, Col: i + 1}, Alone: voidTags[name] || h.name == "html" && voidTags[strings.ToLower(name)]})
 		next := hostState{mode: inTag}
 		lower := strings.ToLower(name)
 		switch {
@@ -556,8 +563,10 @@ func (h *host) tag(st hostState, line string, n, i int, f *findings, quote *buff
 	}
 	switch c := line[i]; {
 	case c == '>':
+		f.markEnd(n, i+1, false)
 		return h.opened(st, n, i+1, f), i + 1
 	case strings.HasPrefix(line[i:], "/>"):
+		f.markEnd(n, i+2, h.selfClose)
 		if h.selfClose && !st.closing {
 			if f != nil && f.pushed && len(f.stack) > 0 {
 				f.pop(f.stack[len(f.stack)-1].name, n)

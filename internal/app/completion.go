@@ -477,7 +477,7 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	s.rememberAccepted(f.langAt(cur), it.label)
 	s.closeCompletion()
 	asked := d.Text()
-	s.afterEdit(d.ReplaceEach(own, extra), fx)
+	s.linkingTags(f.openFile, d, fx, func() { s.afterEdit(d.ReplaceEach(own, extra), fx) })
 	if it.server && len(extra) == 0 {
 		s.importAccepted(f, it, asked, fx)
 	}

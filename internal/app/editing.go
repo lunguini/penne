@@ -278,7 +278,20 @@ func primaryLetter(k flatte.KeyEvent, r rune) bool {
 }
 
 // editorKey edits the current file. It reports whether it used the key.
-func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) (used bool) {
+	f := s.currentFile()
+	if !f.ready() {
+		return false
+	}
+	if !editsAtCaret(k) {
+		return s.editorKeyAlone(k, fx)
+	}
+	s.linkingTags(f.openFile, f.doc, fx, func() { used = s.editorKeyAlone(k, fx) })
+	return used
+}
+
+// editorKeyAlone is editorKey for the place of the caret alone.
+func (s *State) editorKeyAlone(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	f := s.currentFile()
 	if !f.ready() {
 		return false
@@ -384,6 +397,7 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 				s.afterEdit(edit, fx)
 			} else {
 				s.afterEdit(s.typeRune(f.openFile, d, k.Rune), fx)
+				s.closeTags(f.openFile, d, k.Rune, fx)
 			}
 		} else {
 			// A snippet stop is a placeholder for typed input, even when

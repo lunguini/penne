@@ -171,7 +171,7 @@ func (s *State) pasteFile(f *openFile, text string, fx flatte.Effects[State]) {
 	if doc == nil {
 		return
 	}
-	s.afterFileEdit(f, s.pasteInto(f, doc, text), fx)
+	s.linkingTags(f, doc, fx, func() { s.afterFileEdit(f, s.pasteInto(f, doc, text), fx) })
 	if s.showsFile(f) {
 		s.ensureVisible()
 	}

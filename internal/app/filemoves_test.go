@@ -387,6 +387,7 @@ var pathsHeld = map[string]string{
 	"app.problem.path":               "made anew after each Handle",
 	"app.completion.path":            "a popover, closed by going on",
 	"app.docInfo.path":               "a popover, closed by going on",
+	"app.tagLink.path":               "the text's version is another after a rename at most once: read again",
 	"app.indentPicker.path":          "a popover, closed by going on",
 	"app.languagePicker.path":        "a popover, closed by going on",
 	"app.languagePicker.root":        "a popover, closed by going on",
