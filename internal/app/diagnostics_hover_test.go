@@ -101,6 +101,8 @@ func TestDiagnosticPopoverHidesOnLeaveTypingAndScroll(t *testing.T) {
 	// The edit invalidates this exact range, so refresh the view and hover
 	// the remaining server diagnostic before checking the scroll path.
 	waitFor(t, d, "the changed diagnostic", func(s *State) bool { return len(f.diagnostics.items) == 1 && f.diagnostics.version == f.lspVersion })
+	d.Advance(diagnosticHoverDelay) // what is typed is looked for, and nothing shows over a list of suggestions
+	waitFor(t, d, "no suggestions", func(s *State) bool { return !s.completion.open })
 	if x, y, ok = s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6}); !ok {
 		t.Fatal("diagnostic line moved out of view")
 	}
