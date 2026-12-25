@@ -330,3 +330,18 @@ func TestTabInAMergeIsTheFilesLevel(t *testing.T) {
 		}
 	}
 }
+
+// A setting that the project overrides says so.
+func TestSettingsSayWhatGoesFirst(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	said := map[string]string{}
+	for _, d := range s.settingDefinitions() {
+		said[d.key] = d.about
+	}
+	for _, key := range []string{keySpacesForTab, keyTabWidth, keyTrimSpace, keyFinalNewline, keyProjectStyle} {
+		if about := said[key]; !strings.Contains(about, ".editorconfig") {
+			t.Errorf("%s: %q", key, about)
+		}
+	}
+}
