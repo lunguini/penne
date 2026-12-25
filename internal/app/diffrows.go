@@ -48,9 +48,13 @@ func (d diffRows) note(r diff.Row, at int) string {
 	return fillLine(style.Render("  "+label), nil, d.w)
 }
 
-// fold is a folded run of unchanged (or formatting-only) lines.
+// fold is a folded run of unchanged (or formatting-only) lines, or the
+// changes outside the part shown.
 func (d diffRows) fold(r diff.Row) string {
 	label := r.Text
+	if r.Outside {
+		label = "  " + label
+	}
 	if r.Kind == diff.Fold {
 		label = fmt.Sprintf("  ⋯  %d unchanged %s", r.N, pluralWord(r.N, "line", "lines"))
 	}
