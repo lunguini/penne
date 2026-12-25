@@ -869,6 +869,8 @@ func (s *State) searchClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		sr.replacing = sr.replacing || m.Target == idSearchReplace
 		s.inputEvent(m, fx)
 		return true
+	case idUsagesVue:
+		s.findNameInVue(sr.usages.name, fx)
 	case idUsagesClose:
 		s.focus.Select(int(PaneSearch))
 		s.leaveUsages(fx)

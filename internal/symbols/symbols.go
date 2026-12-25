@@ -59,6 +59,9 @@ type Symbol struct {
 	Line      int
 	Col       int
 	EndLine   int
+	// Member is one of the things the function Container is there to give
+	// back (members.go).
+	Member bool
 }
 
 //go:embed queries/*.tags.scm
@@ -78,6 +81,9 @@ var taggedLanguages = map[string]bool{
 	"go": true, "javascript": true, "typescript": true, "tsx": true,
 	"python": true, "rust": true, "java": true, "c": true, "cpp": true,
 }
+
+// typeAliases are TypeScript's type X = …, which its own query leaves out.
+const typeAliases = "(type_alias_declaration (type_identifier) @name) @definition.type\n(abstract_class_declaration (type_identifier) @name) @definition.class"
 
 // scripts are the grammars whose top-level const and let are definitions
 // (queries/script.tags.scm).
@@ -167,6 +173,9 @@ func inspect(lang, source string, folds bool) Structure {
 		flatten(&st.Symbols, outline, "", "")
 		if scripts[entry.Name] {
 			constFunctions(st.Symbols, tree.RootNode(), entry.Language())
+			at := &steps{root: tree.RootNode(), lang: entry.Language()}
+			at.setLines(strings.Split(source, "\n"))
+			st.Symbols = members(st.Symbols, at)
 		}
 	}
 	if folds {
@@ -190,6 +199,9 @@ func outlinerFor(entry *grammars.LangEntry) (*gotreesitter.Outliner, bool) {
 	if scripts[entry.Name] {
 		if own, err := tagQueries.ReadFile("queries/script.tags.scm"); err == nil {
 			query += "\n" + string(own)
+		}
+		if entry.Name != "javascript" {
+			query += "\n" + typeAliases
 		}
 	}
 	outliner, err := gotreesitter.NewOutliner(entry.Language(), query,

@@ -220,7 +220,7 @@ func outlineMatch(sym symbols.Symbol, query string) bool {
 
 func (s *State) outlineTypeKey(name string) (string, bool) {
 	for _, row := range s.outlineRows() {
-		if row.depth == 0 && row.children && row.symbol.Name == name {
+		if row.children && row.symbol.Name == name {
 			return row.key, true
 		}
 	}
@@ -434,7 +434,7 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		case row.children && row.open:
 			o.setCollapsed(row.key, true)
 		case row.depth > 0:
-			for index > 0 && rows[index].depth > 0 { // up to its type
+			for index > 0 && rows[index].depth >= row.depth { // up to what it is under
 				index--
 			}
 		}
@@ -506,9 +506,14 @@ func (s *State) mouseOutlineScroll(m flatte.MouseEvent) bool {
 	return s.glideList(&s.outline.scroll, m, idOutlineView, idOutlineContent, outlineRowPrefix, idOutlinePane)
 }
 
+// buildOutlineRows are all's rows: a type with its fields and methods under
+// it, and a function with what is defined in it, those whose names have
+// query in them with what they are under.
 func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]bool) []outlineRow {
 	query = outlineQuery(query)
 	groups := make(map[string]*outlineGroup)
+	scopes := buildScopes(all)
+	inner := map[string][]symbols.Symbol{} // by the function's row
 	var roots []outlineRow
 	for _, sym := range all {
 		if !symbols.TypeKind(sym.Kind) {
@@ -517,7 +522,12 @@ func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]b
 		key := outlineSymbolKey(sym)
 		groups[sym.Name] = &outlineGroup{symbol: sym, key: key}
 	}
-	for _, sym := range all {
+	for i, sym := range all {
+		if in := scopes.parent[i]; in >= 0 && sym.Container == all[in].Name && !symbols.TypeKind(all[in].Kind) && !symbols.TypeKind(sym.Kind) && (sym.Member || outlineTopLevelKind(sym.Kind)) {
+			key := outlineSymbolKey(all[in])
+			inner[key] = append(inner[key], sym)
+			continue
+		}
 		if sym.Container != "" && groups[sym.Container] == nil && sym.Kind == symbols.KindMethod {
 			// Methods of a type declared in another file gather under its
 			// name, at the first one.
@@ -539,34 +549,34 @@ func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]b
 	}
 	for _, group := range groups {
 		sort.SliceStable(group.children, func(i, j int) bool { return symbolBefore(group.children[i], group.children[j]) })
-		roots = append(roots, outlineRow{key: group.key, symbol: group.symbol, children: len(group.children) > 0, open: !collapsed[group.key]})
+		inner[group.key] = append(group.children, inner[group.key]...)
+		roots = append(roots, outlineRow{key: group.key, symbol: group.symbol})
 	}
 	sort.SliceStable(roots, func(i, j int) bool { return symbolBefore(roots[i].symbol, roots[j].symbol) })
 	var rows []outlineRow
-	for _, root := range roots {
-		group := groups[root.symbol.Name]
-		rootMatch := query == "" || outlineMatch(root.symbol, query)
-		childMatches := 0
-		if group != nil {
-			for _, child := range group.children {
-				if query == "" || outlineMatch(child, query) {
-					childMatches++
+	var add func(row outlineRow, all bool) bool // all: what it is under matches
+	add = func(row outlineRow, all bool) bool {
+		all = all || outlineMatch(row.symbol, query)
+		match := all
+		children := inner[row.key]
+		row.children = len(children) > 0
+		row.open = row.children && !collapsed[row.key]
+		at := len(rows)
+		rows = append(rows, row)
+		if row.open || query != "" {
+			for _, child := range children {
+				if add(outlineRow{key: outlineSymbolKey(child), symbol: child, depth: row.depth + 1}, all) {
+					match = true
 				}
 			}
 		}
-		if !rootMatch && childMatches == 0 {
-			continue
+		if !match {
+			rows = rows[:at]
 		}
-		rows = append(rows, root)
-		if group == nil || len(group.children) == 0 || collapsed[root.key] && query == "" {
-			continue
-		}
-		for _, child := range group.children {
-			if query != "" && !rootMatch && !outlineMatch(child, query) {
-				continue
-			}
-			rows = append(rows, outlineRow{key: outlineSymbolKey(child), symbol: child, depth: 1})
-		}
+		return match
+	}
+	for _, root := range roots {
+		add(root, query == "")
 	}
 	return rows
 }

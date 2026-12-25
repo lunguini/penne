@@ -23,6 +23,7 @@ const (
 	idRenamePreview       = "rename.preview"
 	idRenamePreviewApply  = "rename.preview.apply"
 	idRenamePreviewCancel = "rename.preview.cancel"
+	idRenamePreviewVue    = "rename.preview.vue"
 	renamePreviewRows     = 10
 	renameFileRowPrefix   = "rename.preview.file:"
 	renameFileCheckPrefix = "rename.preview.file.check:"
@@ -41,6 +42,7 @@ type renamePreviewState struct {
 	newName       string
 	files         []renamePreviewFile
 	rows          []renamePreviewRow
+	unseen        int // the .vue files with the name that the server does not know: they stay as they are
 	listScroll
 }
 
@@ -102,7 +104,7 @@ func (s *State) previewRename(edit lsp.WorkspaceEdit, current string) bool {
 	return false
 }
 
-func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, oldName, newName string, fx flatte.Effects[State]) {
+func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, oldName, newName string, unseen int, fx flatte.Effects[State]) {
 	origin, version := asked.file, asked.version
 	s.closeRenamePreview()
 	s.closeQuickFix()
@@ -183,7 +185,7 @@ func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, old
 		}
 		s.renamePreview = &renamePreviewState{
 			open: true, root: root, pane: pane, origin: origin, originVersion: version, writes: asked.writes,
-			oldName: oldName, newName: newName, files: files, rows: rows,
+			oldName: oldName, newName: newName, files: files, rows: rows, unseen: unseen,
 		}
 	})
 }
@@ -248,9 +250,13 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: "Apply", Default: true},
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true},
 	}
-	footer := "↵ Apply · Esc Cancel · Space Toggle"
+	footer, notes := "↵ Apply · Esc Cancel · Space Toggle", []layout.Node{total}
+	if p.unseen > 0 {
+		notes = append(notes, kit.ListRow{ID: idRenamePreviewVue, Title: strconv.Itoa(p.unseen) + " .vue " + pluralWord(p.unseen, "file keeps", "files keep") + " the old name",
+			Meta: applyKeys(s.inWindow()), Tooltip: "Find them  " + applyKeys(s.inWindow()), Active: true, Plain: true}.Layout())
+	}
 	width := panelWidth(frameW, true, 48, 360) // a bound in points, which a terminal does not have
-	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header, Children: []layout.Node{total},
+	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header, Children: notes,
 		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer}.Layout()
 	return []layout.Node{panel}
 }
@@ -304,6 +310,8 @@ func (s *State) renamePreviewKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.closeRenamePreview()
 	case k.Key == flatte.KeyEnter && k.Mod == 0:
 		s.applyRenamePreview(fx)
+	case p.unseen > 0 && k.Key == flatte.KeyEnter && primary(k):
+		s.findUnrenamed(fx)
 	case k.Key == flatte.KeyUp && k.Mod == 0:
 		p.move(-1, len(p.rows))
 		p.reveal(p.cursor, renamePreviewRows)
@@ -339,6 +347,9 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 	case idRenamePreviewCancel:
 		s.closeRenamePreview()
 		return true
+	case idRenamePreviewVue:
+		s.findUnrenamed(fx)
+		return true
 	}
 	if isWheel(m.Button) {
 		if m.Target == idRenamePreview || strings.HasPrefix(m.Target, renameFileRowPrefix) || strings.HasPrefix(m.Target, renameOccRowPrefix) {
@@ -364,6 +375,13 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 	}
 	s.closeRenamePreview()
 	return false
+}
+
+// findUnrenamed leaves the rename for the .vue files it would not change.
+func (s *State) findUnrenamed(fx flatte.Effects[State]) {
+	name := s.renamePreview.oldName
+	s.closeRenamePreview()
+	s.findNameInVue(name, fx)
 }
 
 // check is row i's checkbox: its ID, whether it is ticked (a file's when

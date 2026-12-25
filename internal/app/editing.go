@@ -615,7 +615,7 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod, fx flatte.Effects[St
 		}
 	}
 	if clicks <= 1 && (mod.Contains(flatte.ModSuper) || mod.Contains(flatte.ModCtrl)) && !mod.Contains(flatte.ModAlt|flatte.ModShift) && x >= s.gutterCols(f.doc.Lines()) {
-		if wordAt(f.doc.Line(p.Line), p.Col) {
+		if wordAt(f.doc.Line(p.Line), p.Col) || s.scriptPath(p) {
 			f.doc.SetCursor(p, false)
 			s.goToDefinition(fx)
 			return false

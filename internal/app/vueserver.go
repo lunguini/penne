@@ -177,11 +177,11 @@ func (s *State) vueMissing(c vueChoice) {
 	}
 	switch _, node := s.deps.lspFind("node"); {
 	case c.noNode || !node:
-		s.notice = "Vue code navigation needs Node.js: install it from nodejs.org"
+		s.sayMissing("Vue code navigation needs Node.js: install it from nodejs.org")
 	case c.old != "":
-		s.notice = "Vue language server " + c.old + " is too old. In the project: npm i -D @vue/language-server@3"
+		s.sayMissing("Vue language server " + c.old + " is too old. In the project: npm i -D @vue/language-server@3")
 	default:
-		s.notice = "Vue language server not found. In the project: npm i -D @vue/language-server"
+		s.sayMissing("Vue language server not found. In the project: npm i -D @vue/language-server")
 	}
 }
 

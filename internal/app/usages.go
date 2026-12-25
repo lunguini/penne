@@ -28,6 +28,7 @@ import (
 const (
 	idUsagesKeep  = "navigation.keep" // the popover's Open in Pane
 	idUsagesClose = "search.usages.close"
+	idUsagesVue   = "search.usages.vue" // the pane's word on .vue files no server looked in
 )
 
 // usageList is whose usages the Find in Files pane shows.
@@ -35,6 +36,7 @@ type usageList struct {
 	name    string
 	total   int // the usages found, the declaration not counted
 	clipped bool
+	unseen  int // the .vue files with the name that no server looked in
 }
 
 // The sections of a usages list, as rows' section keys.
@@ -46,13 +48,17 @@ const (
 // showUsages shows the usages r of name in the popover at at.
 func (s *State) showUsages(name string, at buffer.Pos, r navigationResult) {
 	declared, used := splitDeclaration(r)
-	if len(used) == 0 {
+	if len(used) == 0 && r.unseen == 0 {
 		s.notice = "No usages of " + name + " found"
 		return
 	}
-	total := r.total - len(declared)
-	s.openNavigationPopup(navigationReferences, at, append(declared, used...), total, r.clipped)
-	s.navigation.name, s.navigation.declared = name, len(declared)
+	total := max(r.total-len(declared), 0)
+	targets := slices.Concat(declared, used)
+	if r.unseen > 0 {
+		targets = append(targets, navigationTarget{vue: true, label: unseenLabel(r.unseen)})
+	}
+	s.openNavigationPopup(navigationReferences, at, targets, total, r.clipped)
+	s.navigation.name, s.navigation.declared, s.navigation.unseen = name, len(declared), r.unseen
 	s.navigation.rows = nil
 	last := ""
 	for i, target := range s.navigation.targets {
@@ -60,7 +66,7 @@ func (s *State) showUsages(name string, at buffer.Pos, r navigationResult) {
 		if i < len(declared) {
 			group = "Declaration"
 		}
-		if group != last {
+		if group != last && !target.vue {
 			s.navigation.rows = append(s.navigation.rows, navigationRow{group: group, target: -1})
 			last = group
 		}
@@ -87,23 +93,30 @@ func splitDeclaration(r navigationResult) (declared, used []navigationTarget) {
 
 // usagesHeader heads the popover of usages.
 func (s *State) usagesHeader(n *navigationPopup) []layout.Node {
-	count := fmt.Sprintf("%d", n.total)
-	if n.clipped {
-		count = fmt.Sprintf("first %d of %d", len(n.targets)-n.declared, n.total)
+	count, listed := fmt.Sprintf("%d", n.total), len(n.targets)-n.declared
+	if n.unseen > 0 {
+		listed-- // the row that says so
 	}
-	return []layout.Node{
+	if n.clipped {
+		count = fmt.Sprintf("first %d of %d", listed, n.total)
+	}
+	title := []layout.Node{
 		layout.Label{Text: "Usages of " + n.name + " · " + count, Style: layout.TextStyle{Role: layout.TextStrong}, Truncate: true},
 		layout.NewSpacer(),
-		layout.Button{NodeBase: layout.NodeBase{ID: idUsagesKeep, Tooltip: "Keep them in the Find in Files pane  " + applyKeys(s.inWindow()), Box: layout.Box{Round: true, Interactive: true}},
-			Label: "Open in Pane", Style: subtle, Plain: true},
 	}
+	if n.total == 0 {
+		return title
+	}
+	return append(title,
+		layout.Button{NodeBase: layout.NodeBase{ID: idUsagesKeep, Tooltip: "Keep them in the Find in Files pane  " + applyKeys(s.inWindow()), Box: layout.Box{Round: true, Interactive: true}},
+			Label: "Open in Pane", Style: subtle, Plain: true})
 }
 
 // keepUsages moves the popover's usages into the Find in Files pane, the
 // one picked still picked.
 func (s *State) keepUsages() {
 	n, sr := s.navigation, &s.search
-	if n == nil || n.kind != navigationReferences {
+	if n == nil || n.kind != navigationReferences || n.total == 0 {
 		return
 	}
 	if sr.job != nil {
@@ -115,10 +128,13 @@ func (s *State) keepUsages() {
 	}
 	// The search's fields and toggles stay, for when the usages are left.
 	*sr = searchState{query: sr.query, repl: sr.repl, include: sr.include, exclude: sr.exclude, opts: sr.opts, lines: sr.lines, sel: -1,
-		usages: &usageList{name: n.name, total: n.total, clipped: n.clipped},
+		usages: &usageList{name: n.name, total: n.total, clipped: n.clipped, unseen: n.unseen},
 		done:   searchDone{ended: true, truncated: n.clipped, hits: n.total}}
 	section, file := "", -1
 	for i, t := range n.targets {
+		if t.vue {
+			continue // the pane's head says it
+		}
 		in, label := usageUsed, "Usages"
 		if i < n.declared {
 			in, label = usageDeclared, "Declaration"
@@ -262,10 +278,15 @@ func (sr *searchState) usagesControls() layout.Node {
 	if u.clipped {
 		what = fmt.Sprintf("The first %d of %d usages of %s", navigationLimit, u.total, u.name)
 	}
-	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+	head := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: what}, Text: what, Truncate: true},
 		kit.Action{ID: idUsagesClose, Icon: layout.IconClose, Tooltip: "Back to searching"}.Layout(),
 	}}
+	if u.unseen == 0 {
+		return head
+	}
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{head,
+		kit.ListRow{ID: idUsagesVue, Title: unseenLabel(u.unseen), Plain: true}.Layout()}}
 }
 
 // canStepResults reports whether the Find in Files pane shows results to

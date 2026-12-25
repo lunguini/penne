@@ -81,7 +81,7 @@ func (c *client) definitionRequest(ctx context.Context, q PositionQuery) ([]Loca
 	if !c.definition {
 		return nil, ErrDefinitionUnsupported
 	}
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	ctx, cancel := patiently(ctx)
 	defer cancel()
 	result, err := c.server.Definition(ctx, &protocol.DefinitionParams{
 		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
@@ -98,7 +98,7 @@ func (c *client) implementationRequest(ctx context.Context, q PositionQuery) ([]
 	if !c.implementation {
 		return nil, ErrImplementationUnsupported
 	}
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	ctx, cancel := patiently(ctx)
 	defer cancel()
 	result, err := c.server.Implementation(ctx, &protocol.ImplementationParams{
 		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
@@ -115,7 +115,7 @@ func (c *client) referencesRequest(ctx context.Context, q ReferenceQuery) ([]Loc
 	if !c.references {
 		return nil, ErrReferencesUnsupported
 	}
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	ctx, cancel := patiently(ctx)
 	defer cancel()
 	result, err := c.server.References(ctx, &protocol.ReferenceParams{
 		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
@@ -161,4 +161,14 @@ func referenceLocations(locations []protocol.Location) []Location {
 
 func location(loc protocol.Location) Location {
 	return Location{URI: string(loc.URI), Range: rangeFrom(loc.Range)}
+}
+
+// patiently is ctx for a request whose caller says how long it waits, else
+// at most requestTimeout: a server's first answer in a project may take
+// longer than any after it.
+func patiently(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, bound := ctx.Deadline(); bound {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, requestTimeout)
 }

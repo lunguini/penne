@@ -43,7 +43,14 @@ const (
 	navigationNear     = 3   // lines within which two places in a row are one
 )
 
-const navigationTimeout = 5 * time.Second
+const (
+	navigationTimeout = 5 * time.Second
+	// firstAnswer is how long a server's first answer may take: it reads
+	// the project for it.
+	firstAnswer = 45 * time.Second
+	// navigationPatience is how long a request is out before it says so.
+	navigationPatience = 400 * time.Millisecond
+)
 
 type navigationKind uint8
 
@@ -63,6 +70,8 @@ type navigationTarget struct {
 	text     string
 	bookmark string
 	label    string        // what a place that is not a line of a file is called
+	width    int           // how long the name there is, where it may be more than a word (an event's)
+	vue      bool          // no place: the .vue files its server knows nothing of (label)
 	onDisk   bool          // line is one of the file on disk (place.onDisk)
 	spans    []syntax.Span // a usage's line's colors, once read (colorUsages)
 }
@@ -85,6 +94,7 @@ type navigationPopup struct {
 	declared   int    // usages: how many targets, the first, declare it
 	button     string // Back or Forward, which it hangs from ("": the anchor)
 	held       bool   // that button is still down: its release picks a row
+	unseen     int    // usages: the .vue files with the name that no server looked in
 }
 
 type navigationResult struct {
@@ -92,6 +102,9 @@ type navigationResult struct {
 	total    int
 	clipped  bool
 	declared []navigationTarget // where the name is declared, when asked for
+	unseen   int                // usages: .vue files with the name that the server does not know
+	served   bool               // a server answered
+	gone     string             // nothing found: the module the name is from, or the path, that is not there
 }
 
 type rawNavigationTarget struct {
@@ -114,16 +127,34 @@ type placeRequest struct {
 	declares func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
 	// show shows the places found (nil: showPlaceTargets).
 	show func(s *State, at buffer.Pos, r navigationResult, fx flatte.Effects[State])
+
+	// What the files themselves say, for a caret in a script (nil script:
+	// it is in none): certain before a server is asked, own while none has
+	// answered yet, and when it finds nothing.
+	script       *scriptAsk
+	certain, own func(*scriptAsk) (navigationResult, bool)
+	mend         func(*scriptAsk, []navigationTarget) []navigationTarget
+	unseen       string // the name to look for in .vue files the server does not know ("": it knows them)
 }
 
 // Go to Definition asks the current language server, or uses the project
 // symbol index if no server is configured or available.
 func (s *State) goToDefinition(fx flatte.Effects[State]) {
 	s.goToPlaces(placeRequest{name: placeDefinition, action: "Go to Definition", unsupported: lsp.ErrDefinitionUnsupported, fallback: true,
+		script: s.scriptAtCaret(), certain: (*scriptAsk).certain, own: (*scriptAsk).definition, mend: (*scriptAsk).mend,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			locs, err := svc.service.Definition(ctx, q)
 			return ownDefinitions(locs), err
 		}}, fx)
+}
+
+// scriptAtCaret is scriptAsk for the caret in the file shown.
+func (s *State) scriptAtCaret() *scriptAsk {
+	f := s.currentFile()
+	if !f.ready() {
+		return nil
+	}
+	return s.scriptAsk(f.openFile, f.doc.Cursor())
 }
 
 // ownDefinitions are the project's own places among a name's definitions,
@@ -155,13 +186,16 @@ func (s *State) goToImplementation(fx flatte.Effects[State]) {
 // the caret's, as the other place requests do.
 var errNoName = errors.New("no name at the caret")
 
+// errNoServer is a request the files did not answer, with no server to ask.
+var errNoServer = errors.New("no language server")
+
 func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() || isPage(f.path) {
 		return
 	}
-	word, at, ok := wordUnderCaret(s.currentFile().doc)
-	if !ok {
+	word, at, named := wordUnderCaret(s.currentFile().doc)
+	if !named && r.script == nil {
 		s.notice = "Place the caret on a name"
 		return
 	}
@@ -169,39 +203,91 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 	s.closeNavigation()
 	seq := s.navigationSeq
 	svc := s.servingService(f)
-	if svc == nil || s.servers.missing[f.lang] {
+	served := svc != nil && !s.servers.missing[f.lang] && f.lspVersion != 0
+	if !served && r.script == nil {
 		s.noServerFor(r, at, word, fx)
 		return
 	}
 	version, root, rootAbs, path, pane := f.lspVersion, s.root, s.rootAbs(), f.path, s.pane
 	docVersion := f.doc.Version()
-	if version == 0 {
-		s.noServerFor(r, at, word, fx)
-		return
-	}
 	uri := s.fileURI(path)
 	position := lsp.TextPosition(f.doc.Text(), at)
 	sources := s.navigationSources()
+	first := served && !svc.answered
+	timeout := navigationTimeout
+	if first {
+		timeout = firstAnswer
+	}
+	waiting := s.waitForPlaces(r, svc, first, fx)
 	flatte.Latest(fx, "navigation.request", func(ctx context.Context) (navigationResult, error) {
-		ctx, cancel := context.WithTimeout(ctx, navigationTimeout)
+		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
+		own := func(answer func(*scriptAsk) (navigationResult, bool)) (navigationResult, bool) {
+			if r.script == nil || answer == nil {
+				return navigationResult{}, false
+			}
+			return answer(r.script.under(ctx))
+		}
+		if result, ok := own(r.certain); ok {
+			return result, nil
+		}
+		if !named {
+			return navigationResult{}, errNoName
+		}
+		if !served || first {
+			if result, ok := own(r.own); ok {
+				return result, nil
+			}
+		}
+		if !served {
+			return navigationResult{gone: r.script.gone()}, errNoServer
+		}
 		locations, err := r.ask(ctx, svc, lsp.PositionQuery{URI: uri, Version: version, At: position})
 		if err != nil {
 			return navigationResult{}, err
 		}
 		targets, total, clipped := navigationTargets(ctx, rootAbs, locations, sources)
-		result := navigationResult{targets: targets, total: total, clipped: clipped}
+		if len(targets) == 0 {
+			if result, ok := own(r.own); ok {
+				result.served = true
+				return result, nil
+			}
+			if r.script != nil && r.name == placeDefinition {
+				return navigationResult{served: true, gone: r.script.gone()}, nil
+			}
+		} else if r.script != nil && r.mend != nil && !clipped {
+			targets = r.mend(r.script.under(ctx), targets)
+			total = len(targets)
+		}
+		result := navigationResult{targets: targets, total: total, clipped: clipped, served: true}
 		if r.declares != nil {
 			if at, err := r.declares(ctx, svc, lsp.PositionQuery{URI: uri, Version: version, At: position}); err == nil { // else it is listed with the usages
 				result.declared, _, _ = navigationTargets(ctx, rootAbs, at, sources)
 			}
 		}
-		return result, nil
+		if r.script != nil && r.unseen != "" {
+			result.unseen = r.script.naming(ctx, r.unseen)
+		}
+		return result, ctx.Err()
 	}, func(s *State, result navigationResult, err error) {
-		if s.navigationSeq != seq || s.root != root || s.pane != pane || s.currentFile().openFile != f || s.files[path] != f || f.doc.Version() != docVersion {
+		if s.navigationSeq != seq {
 			return
 		}
-		if err != nil && (errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped)) {
+		s.navigationWait.stop()
+		if s.notice == waiting {
+			s.notice = ""
+		}
+		if result.served {
+			svc.answered = true
+		}
+		if s.root != root || s.pane != pane || s.currentFile().openFile != f || s.files[path] != f || f.doc.Version() != docVersion {
+			return
+		}
+		if result.gone != "" && r.name == placeDefinition {
+			s.notice = "No file found for '" + result.gone + "'"
+			return
+		}
+		if errors.Is(err, errNoServer) || err != nil && (errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped)) {
 			s.noServerFor(r, at, word, fx)
 			return
 		}
@@ -209,9 +295,19 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 			s.notice = "Place the caret on a name"
 			return
 		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			s.notice = r.action + ": the " + serverName(svc) + " language server did not answer in time"
+			return
+		}
 		if err != nil {
 			s.notice = r.action + " failed: " + err.Error()
 			return
+		}
+		if !result.served { // it needed no server: nothing to say of one
+			s.notice = ""
+			if len(result.targets) == 1 {
+				s.servers.quiet = result.targets[0].path
+			}
 		}
 		if r.show != nil {
 			r.show(s, at, result, fx)
@@ -220,6 +316,27 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 		s.showPlaceTargets(r.name, at, result.targets, fx)
 	})
 }
+
+// waitForPlaces has a request that is out for navigationPatience say so in
+// the status bar, and is what it will say.
+func (s *State) waitForPlaces(r placeRequest, svc *languageService, first bool, fx flatte.Effects[State]) string {
+	if svc == nil {
+		return ""
+	}
+	says, seq := r.action+"…", s.navigationSeq
+	if first {
+		says = "The " + serverName(svc) + " language server is reading the project…"
+	}
+	s.navigationWait.start(fx, "navigation.wait", navigationPatience, "", func(s *State) {
+		if s.navigationSeq == seq {
+			s.notice = says
+		}
+	})
+	return says
+}
+
+// serverName is what a sentence calls svc's language.
+func serverName(svc *languageService) string { return syntax.DisplayName(svc.key.lang) }
 
 // noServerFor is a place request no language server can answer: the
 // project's symbols, when they can stand in.
@@ -256,11 +373,23 @@ func (s *State) isAt(t navigationTarget, at buffer.Pos) bool {
 	if t.onDisk {
 		line = f.docLine(line)
 	}
-	return t.path == f.path && buffer.Pos{Line: line, Col: t.col} == at
+	return t.path == f.path && line == at.Line && at.Col >= t.col && (at.Col == t.col || at.Col < t.col+t.width)
+}
+
+// serverMissing reports that the file shown has a language server to
+// install, so that more than Penne knows by itself can be found.
+func (s *State) serverMissing() bool {
+	lang := s.currentFile().lang
+	_, known := s.languageServerFor(lang)
+	return known && s.servers.missing[s.serverLang(lang)]
 }
 
 func (s *State) projectFallbackDefinition(at buffer.Pos, word string, fx flatte.Effects[State]) {
 	targets := s.projectDefinitionTargets(word)
+	if s.projectSymbols.ready && len(targets) == 0 && s.serverMissing() {
+		s.notice = s.needsServer("Go to Definition")
+		return
+	}
 	if s.projectSymbols.ready {
 		s.showPlaceTargets(placeDefinition, at, targets, fx)
 	}
@@ -270,17 +399,52 @@ func (s *State) projectFallbackDefinition(at buffer.Pos, word string, fx flatte.
 // the line's text, with the declaration apart (usages.go).
 func (s *State) findUsages(fx flatte.Effects[State]) {
 	word, _, _ := wordUnderCaret(s.currentFile().doc)
+	script, unseen := s.scriptAtCaret(), ""
+	if script != nil && s.blindToVue(s.currentFile().openFile) {
+		unseen = word
+	}
+	open := s.syncedDocs()
 	s.goToPlaces(placeRequest{name: "usage", action: "Find Usages",
+		script: script, certain: (*scriptAsk).events, unseen: unseen,
 		declares: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.Definition(ctx, q)
 		},
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
-			return svc.service.References(ctx, lsp.ReferenceQuery{PositionQuery: q, IncludeDeclaration: true})
+			locations, err := svc.service.References(ctx, lsp.ReferenceQuery{PositionQuery: q, IncludeDeclaration: true})
+			if err != nil || script == nil {
+				return locations, err
+			}
+			return script.under(ctx).through(ctx, locations, func(l lsp.Location) ([]lsp.Location, error) {
+				doc, ok := open[l.URI]
+				if !ok {
+					return nil, nil // a server answers for the documents it has open
+				}
+				at := lsp.PositionQuery{URI: l.URI, Version: doc.version, At: l.Range.Start}
+				return doc.svc.service.References(ctx, lsp.ReferenceQuery{PositionQuery: at, IncludeDeclaration: true})
+			}), nil
 		},
 		show: func(s *State, at buffer.Pos, r navigationResult, fx flatte.Effects[State]) {
 			s.showUsages(word, at, r)
 			s.colorUsages(fx)
 		}}, fx)
+}
+
+// syncedDoc is a document a server has open: its service, and the version it
+// was last given.
+type syncedDoc struct {
+	svc     *languageService
+	version int32
+}
+
+// syncedDocs are the documents the servers have open, by URI.
+func (s *State) syncedDocs() map[string]syncedDoc {
+	out := map[string]syncedDoc{}
+	for path, doc := range s.servers.docs {
+		if svc := s.servers.services[doc.key]; svc != nil && doc.file.lspVersion > 0 {
+			out[s.fileURI(path)] = syncedDoc{svc, doc.file.lspVersion}
+		}
+	}
+	return out
 }
 
 // wordUnderCaret is the word at doc's caret; none without a doc, as where a
@@ -517,11 +681,20 @@ func (s *State) navigationLabel(path string) string {
 	return s.tildePath(path)
 }
 
+// listed are the rows that scroll: all but the word on .vue files no server
+// looked in, which stays under them.
+func (n *navigationPopup) listed() []navigationRow {
+	if k := len(n.rows) - 1; k >= 0 && n.rows[k].target >= 0 && n.targets[n.rows[k].target].vue {
+		return n.rows[:k]
+	}
+	return n.rows
+}
+
 // navigationRows is how many rows the list shows: as many as half the
 // frame's height holds, whole.
 func (s *State) navigationRows() int {
 	const least = 3
-	n := len(s.navigation.rows)
+	n := len(s.navigation.listed())
 	switch size := s.design().Size; {
 	case s.frameH <= 0:
 		return min(n, 9)
@@ -550,15 +723,15 @@ func (s *State) navigationView(frameW int, g bool, pal *theme.Palette) []layout.
 		anchor = idNavigationAnchor
 	}
 	var rows []layout.Node
-	visible := s.navigationRows()
-	top := min(n.top, len(n.rows)-visible)
+	listed, visible := n.listed(), s.navigationRows()
+	top := min(n.top, len(listed)-visible)
 	digits, kinds := 0, codePaletteOf(pal).kinds
-	for _, row := range n.rows[top : top+visible] {
+	for _, row := range listed[top : top+visible] {
 		if row.target >= 0 {
 			digits = max(digits, len(strconv.Itoa(n.targets[row.target].line+1)))
 		}
 	}
-	for _, row := range n.rows[top : top+visible] {
+	for _, row := range listed[top : top+visible] {
 		if row.target < 0 {
 			rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: row.group, Style: layout.TextStyle{Role: layout.TextSubtle, Bold: true}, Truncate: true})
 			continue
@@ -600,6 +773,10 @@ func (s *State) navigationView(frameW int, g bool, pal *theme.Palette) []layout.
 	}
 	children = append(children,
 		layout.Col{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1)}, Children: rows})
+	if len(listed) < len(n.rows) { // always in sight, under the list
+		i := n.rows[len(listed)].target
+		children = append(children, hrule(g), s.navigationRow(n.targets[i], navigationRowID(i), i == n.cursor).Layout())
+	}
 	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Header: header, Width: pickerWidth(frameW, g), Children: children}.Layout())
 }
 
@@ -617,6 +794,9 @@ func (s *State) navigationRow(target navigationTarget, id string, selected bool)
 		}
 		return kit.ListRow{ID: id, Glyph: glyph, Title: fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1), Meta: target.text,
 			Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path) + len(strconv.Itoa(target.line+1)) + 1}
+	}
+	if target.vue {
+		return kit.ListRow{ID: id, Title: target.label, Selected: selected, Active: true, Plain: true}
 	}
 	if s.navigation.kind == navigationReferences {
 		return kit.ListRow{ID: id, Selected: selected, Active: true, Plain: true} // usageRow has its text
@@ -700,7 +880,7 @@ func (s *State) navigationMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if n == nil {
 		return
 	}
-	if n.wheel(m, len(n.rows), s.navigationRows()) {
+	if n.wheel(m, len(n.listed()), s.navigationRows()) {
 		return
 	}
 	if m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
@@ -725,6 +905,11 @@ func (s *State) navigationMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 func (s *State) openNavigationIndex(index int, fx flatte.Effects[State]) {
 	n := s.navigation
 	if n == nil || index < 0 || index >= len(n.targets) {
+		return
+	}
+	if n.targets[index].vue {
+		s.closeNavigation()
+		s.findNameInVue(n.name, fx)
 		return
 	}
 	switch n.kind {
@@ -1332,6 +1517,7 @@ func (s *State) placeGone(p place) string {
 }
 
 func (s *State) closeNavigation() {
+	s.navigationWait.stop()
 	s.navigation = nil
 	s.navigationSeq++
 }
