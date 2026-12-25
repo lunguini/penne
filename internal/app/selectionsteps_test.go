@@ -58,7 +58,7 @@ func TestExtendAndShrinkSelection(t *testing.T) {
 	if hasSelection(v) {
 		t.Fatalf("a step landed after the caret moved: %q", v.SelectedText())
 	}
-	// A word shrinks to a caret at its end.
+	// A word shrinks to the caret it was extended from.
 	v.SetCursor(buffer.Pos{Line: 3, Col: 6}, false)
 	d.Send(altUp)
 	d.Settle()
@@ -67,7 +67,7 @@ func TestExtendAndShrinkSelection(t *testing.T) {
 	}
 	d.Send(altDown)
 	d.Settle()
-	if hasSelection(v) || v.Cursor() != (buffer.Pos{Line: 3, Col: 7}) {
+	if hasSelection(v) || v.Cursor() != (buffer.Pos{Line: 3, Col: 6}) {
 		t.Fatalf("shrink from a word: %q, caret %+v", v.SelectedText(), v.Cursor())
 	}
 }
@@ -158,5 +158,48 @@ func TestMoveStatement(t *testing.T) {
 	d.Settle()
 	if got := v.Text().String(); got != "two\none\n" {
 		t.Fatalf("plain lines up: %q", got)
+	}
+}
+
+// Shrink Selection takes Extend Selection's steps back, the caret last, where
+// it was; from a selection made otherwise it finds its own.
+func TestShrinkSelectionTakesTheStepsBack(t *testing.T) {
+	t.Parallel()
+	d := launch(t, restoreRoot(t, map[string]string{"main.go": "package main\n\nfunc main() { f(b.c, 1) }\n"}))
+	openMain(t, d)
+	view := d.State().currentFile().doc
+	caret := buffer.Pos{Line: 2, Col: len("func main() { f(b.c")} // where Shrink by itself would find b
+	view.SetCursor(caret, false)
+	step := func(id string) string {
+		d.Send(flatte.MenuEvent{ID: id})
+		d.Settle()
+		return view.SelectedText()
+	}
+	steps := []string{"c", "b.c", "(b.c, 1)", "f(b.c, 1)"}
+	for _, want := range steps {
+		if got := step(mExtendSelection); got != want {
+			t.Fatalf("extended to %q, want %q", got, want)
+		}
+	}
+	for i := len(steps) - 2; i >= 0; i-- {
+		if got := step(mShrinkSelection); got != steps[i] {
+			t.Fatalf("shrunk to %q, want %q", got, steps[i])
+		}
+	}
+	if got := step(mShrinkSelection); got != "" || view.Cursor() != caret {
+		t.Fatalf("shrunk to %q, the caret at %+v", got, view.Cursor())
+	}
+	within := buffer.Pos{Line: 2, Col: len("func ma")}
+	view.SetCursor(within, false)
+	step(mExtendSelection)
+	if got := step(mShrinkSelection); got != "" || view.Cursor() != within {
+		t.Fatalf("a name shrunk to %q, the caret at %+v", got, view.Cursor())
+	}
+	step(mExtendSelection)
+	step(mExtendSelection)
+	view.SetCursor(buffer.Pos{Line: 2, Col: len("func main() { f(")}, false)
+	view.SetCursor(buffer.Pos{Line: 2, Col: len("func main() { f(b.c, 1")}, true) // by hand
+	if got := step(mShrinkSelection); got != "b.c" {
+		t.Fatalf("a selection made by hand shrinks to %q", got)
 	}
 }

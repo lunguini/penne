@@ -123,6 +123,13 @@ func (s *steps) release() {
 
 // around is Next.
 func (s *steps) around(r Span) (Span, bool) {
+	if r.From == r.To {
+		if line, col := s.line(r.From.Line), r.From.Col; !wordAt(line, col) {
+			if a := wordBefore(line, col); a < col { // a caret at a name's end is on that name, whatever follows
+				return s.span(r.From.Line, a, r.From.Line, col), true
+			}
+		}
+	}
 	best, found := Span{}, false
 	take := func(c Span) {
 		if strictlyHolds(c, r) && (!found || s.width(c) < s.width(best)) {
@@ -222,6 +229,20 @@ func wordAt(line string, col int) bool {
 	}
 	r, _ := utf8.DecodeRuneInString(line[col:])
 	return buffer.WordRune(r)
+}
+
+// wordBefore is where the word that ends at col of line starts (col: none
+// does).
+func wordBefore(line string, col int) int {
+	at := min(col, len(line))
+	for at > 0 {
+		r, n := utf8.DecodeLastRuneInString(line[:at])
+		if !buffer.WordRune(r) {
+			break
+		}
+		at -= n
+	}
+	return at
 }
 
 // largestWithin is the largest named node strictly inside r (nil: none).
