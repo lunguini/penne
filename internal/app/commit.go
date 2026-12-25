@@ -890,7 +890,6 @@ func (s *State) pickCommitMessage(i int) {
 
 // Layout IDs of the status bar's git parts.
 const (
-	idStatusBranch   = "status.branch"
 	idStatusGitClose = "status.git.close"
 )
 

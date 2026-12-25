@@ -50,39 +50,20 @@ func (s *State) gitNews() [][]layout.Run {
 	return nil
 }
 
-// statusBranch is the status bar's branch, with how far it is ahead of
-// and behind its upstream; a press opens the branches. nil outside a
-// repository.
-func (s *State) statusBranch() layout.Node {
-	info := s.branches.info
-	if info.Top == "" {
+// statusGitDismiss takes Git's failure off the status bar (gitNews); nil
+// with none there.
+func (s *State) statusGitDismiss() layout.Node {
+	if b := &s.branches; b.err == "" || b.open || b.busy != nil {
 		return nil
 	}
-	counts := aheadBehind(info)
-	label := info.Branch + counts
-	kids := []layout.Node{
-		layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
-		layout.Label{Text: label, Style: subtle, Truncate: true, KeepEnd: len(counts)},
-	}
-	if s.branches.err != "" && !s.branches.open && s.branches.busy == nil {
-		kids = append(kids, kit.Action{ID: idStatusGitClose, Icon: layout.IconClose, Glyph: "×", Tooltip: "Dismiss: " + s.branches.err}.Layout())
-	}
-	return layout.Row{
-		NodeBase: layout.NodeBase{ID: idStatusBranch, H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: s.tip("Branches: switch, merge, pull, push", mBranches),
-			Box: layout.Box{Round: true, Interactive: true}},
-		Align: layout.AlignCenter, Children: kids,
-	}
+	return kit.Action{ID: idStatusGitClose, Icon: layout.IconClose, Glyph: "×", Tooltip: "Dismiss"}.Layout()
 }
 
-// statusGitClick handles a press on the status bar's branch.
-func (s *State) statusGitClick(target string, fx flatte.Effects[State]) bool {
-	switch target {
-	case idStatusGitClose:
-		s.branches.err = ""
-	case idStatusBranch:
-		s.openBranches(fx)
-	default:
+// statusGitClick handles a press on it.
+func (s *State) statusGitClick(target string) bool {
+	if target != idStatusGitClose {
 		return false
 	}
+	s.branches.err = ""
 	return true
 }

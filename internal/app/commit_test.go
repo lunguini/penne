@@ -376,21 +376,18 @@ func TestStageWholeFileFromDiff(t *testing.T) {
 	waitFor(t, d, "n.txt staged", inArea(vcs.Staged, "n.txt"))
 }
 
-func TestStatusBarShowsBranch(t *testing.T) {
+// Git's failure stays in the status bar until it is dismissed; the branch is
+// the header's alone.
+func TestStatusBarDismissesGitsFailure(t *testing.T) {
 	t.Parallel()
 	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, nil)
 	d := launchWindow(t, root)
 	waitFor(t, d, "the branch", func(s *State) bool { return s.branches.info.Branch == "main" })
 	d.Settle()
-	if _, ok := frameLayout(d).Rects[idStatusBranch]; !ok {
-		t.Fatal("no branch in the status bar")
-	}
-	clickTarget(t, d, idStatusBranch)
-	if !d.State().branches.open {
-		t.Fatal("the branch did not open the branches")
+	if n := strings.Count(frameText(d.Frame()), "main"); n != 1 {
+		t.Errorf("the branch shows %d times", n)
 	}
 	d.State().branches.err = "fatal: no upstream"
-	d.State().closeBranches()
 	d.Settle()
 	clickTarget(t, d, idStatusGitClose)
 	if d.State().branches.err != "" {

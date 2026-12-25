@@ -399,7 +399,10 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	if !s.leftShown(frameW) {
 		row = append(row, layout.Label{Runs: caret})
 	}
-	path, branch := s.statusPath(), s.statusBranch()
+	path, dismiss := s.statusPath(), s.statusGitDismiss()
+	if dismiss != nil {
+		actions = append(slices.Clip(actions), dismiss)
+	}
 	var file layout.Node
 	if f := s.currentFile(); f.ready() {
 		eol := "LF"
@@ -420,7 +423,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	}
 	// bar is the bar with the parts that are not nil; least, what those need
 	// (the news no more than its start).
-	bar := func(least bool, path, branch, file layout.Node) layout.Node {
+	bar := func(least bool, path, file layout.Node) layout.Node {
 		rest, row := rest, slices.Clone(row)
 		if path != nil {
 			row = append(row, path)
@@ -436,7 +439,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 			rest.W = layout.Auto()
 		}
 		out := append(slices.Clone(kids), layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: append(row, actions...)})
-		for _, part := range []layout.Node{branch, file, layout.Col{NodeBase: layout.NodeBase{W: edge}}} {
+		for _, part := range []layout.Node{file, layout.Col{NodeBase: layout.NodeBase{W: edge}}} {
 			if part != nil {
 				out = append(out, part)
 			}
@@ -445,10 +448,10 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 		return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize()}, Align: layout.AlignCenter, Children: out}
 	}
 	// In a narrow window what the window shows elsewhere goes first: the
-	// file's folder and name, the branch, then its language.
-	node := bar(false, nil, nil, nil)
-	for _, parts := range [][3]layout.Node{{nil, nil, file}, {nil, branch, file}, {path, branch, file}} {
-		node = layout.Fit{Preferred: bar(false, parts[0], parts[1], parts[2]), Measure: bar(true, parts[0], parts[1], parts[2]), Fallback: node}
+	// file's folder and name, then its language.
+	node := bar(false, nil, nil)
+	for _, path := range []layout.Node{nil, path} {
+		node = layout.Fit{Preferred: bar(false, path, file), Measure: bar(true, path, file), Fallback: node}
 	}
 	return node
 }
@@ -464,13 +467,14 @@ func plainRuns(runs []layout.Run) string {
 
 // statusPath is the shown file's place, under the editor in the status
 // bar: its folder (from the project it is in) and name, the name kept when
-// the folder must shorten; nil without a file.
+// the folder must shorten; nil without a file, or with the breadcrumbs,
+// which say it.
 func (s *State) statusPath() layout.Node {
 	path := s.currentFile().path
-	if path == "" || isPage(path) || path == settingsTab {
+	if path == "" || isPage(path) {
 		return nil
 	}
-	if _, diff := diffOf(path); diff {
+	if above, below := s.crumbsAt(); above || below {
 		return nil
 	}
 	name := baseName(path)

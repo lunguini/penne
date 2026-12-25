@@ -47,7 +47,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.searchClick(m, fx) || s.commitMouse(m, fx) || s.blameMouse(m, fx) || s.mergeClick(m, fx) {
 		return
 	}
-	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress && s.statusGitClick(m.Target, fx) {
+	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress && s.statusGitClick(m.Target) {
 		return
 	}
 	if s.mouseTreeFind(m, fx) {
