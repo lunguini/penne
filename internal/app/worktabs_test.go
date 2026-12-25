@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -626,4 +627,95 @@ func TestAWindowOnANewTabReopensOnANearbyWorkspace(t *testing.T) {
 		t.Fatal("did not quit")
 	}
 	wantTabs(t, relaunch(sh, "flatte"), "flatte [vue]")
+}
+
+// Tabs that do not all show say how many there are, in a button before the
+// +, whose list goes to any of them.
+func TestScrolledWorkTabsListThemAll(t *testing.T) {
+	t.Parallel()
+	names := []string{"penne", "vue", "flatte", "smolify", "website", "infra", "notes", "design", "shop", "blog"}
+	run := func(cols int, names ...string) (*flatest.Driver[Shell], *Shell, *nativeWindow) {
+		sh := shellOf(t, names...)
+		d := flatest.StartWith(ShellApp(sh), flatest.Options{Width: cols, Height: 40, Graphical: true})
+		t.Cleanup(d.Close)
+		d.Settle()
+		return d, sh, sh.natives[0]
+	}
+	rects := func(d *flatest.Driver[Shell], sh *Shell) map[string]layout.Rect {
+		s := sh.keyWindow().s
+		_, c := flatte.ComposeFrame(d.Frame(), s.frameW, s.frameH)
+		return c.Rects
+	}
+	press := func(d *flatest.Driver[Shell], sh *Shell, id string) {
+		t.Helper()
+		r := rects(d, sh)[id]
+		if r.W == 0 {
+			t.Fatalf("no %s:\n%s", id, frameText(d.Frame()))
+		}
+		for _, a := range []flatte.MouseAction{flatte.MousePress, flatte.MouseRelease} {
+			d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: r.Y, Button: flatte.MouseLeft, Action: a})
+		}
+		d.Settle()
+	}
+	inView := func(d *flatest.Driver[Shell], sh *Shell, id string) bool {
+		r := rects(d, sh)
+		view, tab := r[idWorkTabsView], r[workTabPrefix+id]
+		return tab.X >= view.X && tab.X+tab.W <= view.X+view.W
+	}
+
+	if d, sh, _ := run(200, names[:3]...); rects(d, sh)[idWorkListButton].W != 0 {
+		t.Fatal("three tabs that fit have a list")
+	}
+	d, sh, n := run(90, names...)
+	r := rects(d, sh)
+	all, plus, view := r[idWorkListButton], r[idWorkTabNew], r[idWorkTabsView]
+	if all.W == 0 || all.X < view.X+view.W || plus.X < all.X+all.W || !lineWith(frameText(d.Frame()), "penne", "10") {
+		t.Fatalf("the list's button %+v after the tabs %+v and before + %+v:\n%s", all, view, plus, frameText(d.Frame()))
+	}
+	last := n.spaces[9]
+	if inView(d, sh, last) {
+		t.Fatal("the last tab shows")
+	}
+	press(d, sh, idWorkListButton)
+	text := frameText(d.Frame())
+	for _, name := range names {
+		if !strings.Contains(text, name) {
+			t.Errorf("the list lacks %s:\n%s", name, text)
+		}
+	}
+	waits(sh.windows[n.spaces[7]].s)
+	if row := sh.keyWindow().s.workListPanel(90); !strings.Contains(fmt.Sprintf("%+v", row), "An agent waits for you") {
+		t.Error("the list does not say whose agent waits")
+	}
+	press(d, sh, workListRowPrefix+"9")
+	if n.shown != last || !inView(d, sh, last) || sh.keyWindow().s.activeOverlay() != overlayNone {
+		t.Fatalf("shows %s, want blog, its tab in view:\n%s", tabNames(sh, n), frameText(d.Frame()))
+	}
+	// By keyboard: from the one shown, up and Enter; Escape leaves it.
+	press(d, sh, idWorkListButton)
+	d.Send(key(flatte.KeyUp))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if n.shown != n.spaces[8] {
+		t.Fatalf("↑ Enter: %s", tabNames(sh, n))
+	}
+	press(d, sh, idWorkListButton)
+	d.Send(key(flatte.KeyHome))
+	d.Send(key(flatte.KeyEscape))
+	if n.shown != n.spaces[8] || sh.keyWindow().s.activeOverlay() != overlayNone {
+		t.Fatalf("Escape: %s", tabNames(sh, n))
+	}
+	// Its button again closes it, and so does another tab.
+	press(d, sh, idWorkListButton)
+	press(d, sh, idWorkListButton)
+	if sh.keyWindow().s.workList.open {
+		t.Fatal("the button does not close the list")
+	}
+	// In a window wide enough for every tab the button, and its list, go.
+	press(d, sh, idWorkListButton)
+	d.Resize(260, 40)
+	d.Settle()
+	if rects(d, sh)[idWorkListButton].W != 0 || sh.keyWindow().s.workList.open {
+		t.Fatal("the list stays though every tab fits")
+	}
 }

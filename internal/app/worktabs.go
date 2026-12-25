@@ -147,6 +147,9 @@ func (sh *Shell) show(w *shellWindow) {
 	if slices.Contains(n.spaces, sh.key) {
 		sh.key = w.id
 	}
+	if old := sh.windows[n.shown]; old != nil {
+		old.s.workList.open = false // another way to a tab was taken
+	}
 	n.shown = w.id
 }
 
@@ -637,7 +640,7 @@ func (s *State) waitsForUser() bool {
 
 // workTabStrip is n's tabs in a row: as wide as what they say, or (fill)
 // sharing the room, each no narrower than is readable, and scrolled when
-// that is still too much. place is the shown workspace's controls.
+// that is still too much, with a list of them all after it. place is the shown workspace's controls.
 func (sh *Shell) workTabStrip(n *nativeWindow, g, fill bool, place []layout.Node) layout.Node {
 	var tabs []layout.Node
 	line := func() layout.Node {
@@ -664,10 +667,16 @@ func (sh *Shell) workTabStrip(n *nativeWindow, g, fill bool, place []layout.Node
 	}
 	base.W = layout.Grow(1)
 	least := shownWorkTabCols + (len(n.spaces)-1)*(workTabCols+1)
-	return layout.Row{NodeBase: base, Children: []layout.Node{layout.Scroll{
+	strip := layout.Row{NodeBase: base, Children: []layout.Node{layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idWorkTabsView, W: layout.Grow(1), H: titleRow(g)}, ScrollX: true, OffsetX: n.strip.off,
 		Child: layout.Row{NodeBase: layout.NodeBase{ID: idWorkTabsContent, W: layout.Size{Kind: layout.SizeContent, Value: least}, H: titleRow(g)}, Align: layout.AlignCenter, Children: tabs},
 	}}}
+	// What scrolls hides some: a button after it says how many there are.
+	return layout.Fit{Preferred: strip, MinWidth: layout.Fixed(least), Fallback: layout.Row{
+		NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{strip,
+			layout.Col{NodeBase: layout.NodeBase{W: layout.Points(workTabGap).Cells(1), NoPadding: true}}, // off a name cut at the strip's end
+			sh.windows[n.shown].s.workListButton()},
+	}}
 }
 
 // tabGap is the room before tab i, with a hairline when the tabs at both its
