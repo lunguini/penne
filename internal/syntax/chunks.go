@@ -143,6 +143,8 @@ func chunkOf(t Lines, start, end int) Chunk {
 
 // Language is the name of path's language when Penne highlights it.
 func Language(path string) (string, bool) {
-	_, name, ok := highlighterFor(path)
-	return name, ok
+	if e := languageOf(path); e != nil {
+		return e.Name, true
+	}
+	return "", false
 }

@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 func TestComposeQuery(t *testing.T) {
@@ -69,7 +67,7 @@ func TestShippedQueriesCompose(t *testing.T) {
 		if first, _, _ := strings.Cut(string(q), "\n"); first != "; extends "+base {
 			t.Errorf("%s starts %q, want it to extend %s", lang, first, base)
 		}
-		if _, _, ok := highlighterForEntry(grammars.DetectLanguageByName(lang)); !ok {
+		if _, _, ok := highlighterForName(lang); !ok {
 			t.Errorf("%s's composed query does not compile", lang)
 		}
 	}
