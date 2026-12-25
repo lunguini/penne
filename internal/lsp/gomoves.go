@@ -113,7 +113,7 @@ func (s *Service) goPackages(dir string) ([]goPackage, error) {
 			if path == dir { // gone meanwhile, and d is nil
 				return err
 			}
-			return nil //nolint:nilerr // what cannot be read has no package to ask about
+			return nil // what cannot be read has no package to ask about
 		}
 		name := d.Name()
 		switch {
