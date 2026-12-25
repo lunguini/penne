@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -395,71 +396,29 @@ func vscodeLanguage(a *archive, id string, exts []string, rel string) (Language,
 	if err != nil {
 		return l, err
 	}
-	var cfg struct {
-		Comments struct {
-			LineComment  json.RawMessage `json:"lineComment"`
-			BlockComment []string        `json:"blockComment"`
-		} `json:"comments"`
-		Brackets         [][]string        `json:"brackets"`
-		AutoClosingPairs []json.RawMessage `json:"autoClosingPairs"`
-		SurroundingPairs []json.RawMessage `json:"surroundingPairs"`
-		WordPattern      json.RawMessage   `json:"wordPattern"`
-		Indentation      struct {
-			Increase json.RawMessage `json:"increaseIndentPattern"`
-			Decrease json.RawMessage `json:"decreaseIndentPattern"`
-		} `json:"indentationRules"`
-	}
-	if err := config.DecodeJSONC(raw, &cfg); err != nil {
+	cfg, err := lang.ParseConfiguration(raw)
+	if err != nil {
 		return l, err
 	}
-	l.LineComment = patternOf(cfg.Comments.LineComment, "comment")
-	if bc := cfg.Comments.BlockComment; len(bc) == 2 && bc[0] != "" && bc[1] != "" {
-		l.BlockComment = [2]string{bc[0], bc[1]}
+	l.LineComment = string(cfg.Comments.LineComment)
+	if open, close, ok := cfg.BlockComment(); ok {
+		l.BlockComment = [2]string{open, close}
 	}
-	for _, br := range cfg.Brackets {
-		if len(br) == 2 {
-			l.Brackets = append(l.Brackets, [2]string{br[0], br[1]})
-		}
-	}
-	l.AutoClosingPairs = pairsOf(cfg.AutoClosingPairs)
-	l.SurroundingPairs = pairsOf(cfg.SurroundingPairs)
-	l.WordPattern = patternOf(cfg.WordPattern, "pattern")
-	l.IncreaseIndent = patternOf(cfg.Indentation.Increase, "pattern")
-	l.DecreaseIndent = patternOf(cfg.Indentation.Decrease, "pattern")
+	l.Brackets, l.AutoClosingPairs, l.SurroundingPairs = pairsOf(cfg.Brackets), pairsOf(cfg.AutoClosingPairs), pairsOf(cfg.SurroundingPairs)
+	l.WordPattern = string(cfg.WordPattern)
+	l.IncreaseIndent = string(cfg.IndentationRules.Increase)
+	l.DecreaseIndent = string(cfg.IndentationRules.Decrease)
 	return l, nil
 }
 
-// pairsOf reads pairs written ["(", ")"] or {"open": "(", "close": ")"}.
-func pairsOf(raws []json.RawMessage) [][2]string {
-	var out [][2]string
-	for _, raw := range raws {
-		var list []string
-		if json.Unmarshal(raw, &list) == nil {
-			if len(list) == 2 {
-				out = append(out, [2]string{list[0], list[1]})
-			}
-			continue
-		}
-		var obj struct{ Open, Close string }
-		if json.Unmarshal(raw, &obj) == nil && obj.Open != "" && obj.Close != "" {
-			out = append(out, [2]string{obj.Open, obj.Close})
+// pairsOf are the pairs as a pack keeps them, the odd ones left out.
+func pairsOf(pairs []lang.Pair) (out [][2]string) {
+	for _, p := range pairs {
+		if p.Open != "" && p.Close != "" {
+			out = append(out, [2]string{p.Open, p.Close})
 		}
 	}
 	return out
-}
-
-// patternOf reads a value written as a string or as an object holding it
-// under key ({"pattern": "…"}, {"comment": "//"}).
-func patternOf(raw json.RawMessage, key string) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(raw, &obj) == nil {
-		_ = json.Unmarshal(obj[key], &s)
-	}
-	return s
 }
 
 // vscodeIconTheme keeps an icon theme's definition and the pictures it
@@ -510,20 +469,11 @@ func vscodeIconTheme(a *archive, b *Built, rel string) error {
 	return nil
 }
 
-// vscodeLanguages are VS Code language ids that Penne names otherwise.
-var vscodeLanguages = map[string]string{
-	"shellscript": "bash", "typescriptreact": "tsx", "javascriptreact": "jsx", "makefile": "make",
-	"plaintext": "", "csharp": "c_sharp", "objective-c": "objc", "dockercompose": "yaml", "jsonc": "json",
-}
-
 // penneLanguage is a VS Code language id as Penne names the language: its
-// grammar's name when Penne has one, else the id itself (lower case).
+// own name for it when it has one, else the id itself (lower case).
 func penneLanguage(id string) string {
 	id = strings.ToLower(strings.TrimSpace(id))
-	if v, ok := vscodeLanguages[id]; ok {
-		id = v
-	}
-	if id == "" {
+	if id == "" || id == "plaintext" {
 		return ""
 	}
 	if canonical, ok := syntax.ResolveLanguage(id); ok {

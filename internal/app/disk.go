@@ -212,6 +212,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 		looks       []look
 		settings    settingsRead
 		settingsErr error
+		languages   languagesRead
 	}
 	var looks []look
 	for _, f := range files {
@@ -225,9 +226,11 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 	}
 	st := &s.settings
 	settingsPath, settingsPrev := "", workspace.FileStamp{}
+	var languages languagesRead // looked at with the settings
 	if checkSettings && st.path != "" && st.loaded && !st.checking && st.saves == 0 && s.watchesSettings() {
 		settingsPath, settingsPrev = st.path, st.stamp
 		st.checking = true
+		languages, st.languages.reading = st.languages, true
 	}
 	if len(looks) == 0 && settingsPath == "" {
 		return
@@ -271,6 +274,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 				} else {
 					out.settings, out.settingsErr = readSettingsFile(settingsPath)
 				}
+				out.languages = languages.again(settingsPath)
 			}
 			return out, nil
 		},
@@ -278,7 +282,10 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 			s.checking = false
 			if settingsPath != "" {
 				st := &s.settings
-				st.checking = false
+				st.checking, st.languages.reading = false, false
+				if err == nil && out.languages.loaded && st.path == settingsPath {
+					s.useLanguages(out.languages, fx)
+				}
 				if err == nil && out.settingsErr == nil && !out.settings.same && st.path == settingsPath && st.saves == 0 && st.stamp == settingsPrev {
 					s.settingsFileChanged(out.settings, fx)
 					s.settingsElsewhere(out.settings)

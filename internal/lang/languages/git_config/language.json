@@ -1,0 +1,5 @@
+{
+	"name": "Git Config",
+	"extensions": [".gitconfig"],
+	"comments": {"lineComment": "#"}
+}

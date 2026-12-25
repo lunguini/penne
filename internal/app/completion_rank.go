@@ -1,7 +1,6 @@
 package app
 
 import (
-	"go/token"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -161,21 +160,11 @@ func markNear(items []completionItem, text buffer.Text, pos buffer.Pos) {
 // bareKeyword reports word as one of lang's that a line may end with: Enter
 // after it starts a new line, whatever is suggested.
 func bareKeyword(lang, word string) bool {
-	switch templateLanguage(lang) {
-	case "go":
-		return token.IsKeyword(word)
-	case "typescript", langVue:
-		return slices.Contains(scriptKeywords, word)
-	case "python":
-		return slices.Contains(pythonKeywords, word)
+	if lang == langVue {
+		lang = langTypeScript // what its template's expressions and its script are written in
 	}
-	return false
+	return slices.Contains(described(lang).Keywords, word)
 }
-
-var (
-	scriptKeywords = strings.Fields("async await break case catch class const continue debugger default delete do else enum export extends finally for function if import in interface let new of return switch throw try typeof var void while with yield")
-	pythonKeywords = strings.Fields("and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield")
-)
 
 // rememberAccepted puts label at the front of lang's history of chosen
 // suggestions, kept with the workspace and bounded.

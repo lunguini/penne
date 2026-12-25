@@ -1,0 +1,4 @@
+{
+	"extensions": [".fsi", ".fsx"],
+	"folding": {"offSide": true}
+}

@@ -18,10 +18,6 @@ import (
 // TypeScript server and pyright name the function only, so Penne adds the
 // parentheses there but where the code around says a value is meant.
 
-// callsAdded are the languages whose servers name a function without its
-// call.
-var callsAdded = []string{"javascript", "typescript", "tsx", "python"}
-
 // completedCall is it as accepting it writes it, at the place of its edit:
 // before and after are the line's text either side of what it replaces,
 // signature what is known of its parameters. inside: the caret goes
@@ -33,7 +29,7 @@ func completedCall(it completionItem, lang, before, after, signature string) (te
 	}
 	open := strings.IndexByte(text, '(')
 	if open < 0 {
-		if strings.HasPrefix(after, "(") || !it.server || !slices.Contains(callsAdded, lang) || wantsFunction(before) {
+		if strings.HasPrefix(after, "(") || !it.server || !addsCalls(lang) || wantsFunction(before) {
 			return text, stops, false
 		}
 		if takesNothing(signature, text) {
@@ -146,4 +142,10 @@ func indentSnippet(snippet string, text buffer.Text, at buffer.Pos, unit string)
 		return snippet
 	}
 	return strings.ReplaceAll(reindentText(snippet, "\t", unit), "\n", "\n"+editor.Indent(text.Line(at.Line), at.Col))
+}
+
+// addsCalls reports whether lang's server names a function without its call.
+func addsCalls(lang string) bool {
+	server := described(lang).Server
+	return server != nil && server.AddCalls
 }

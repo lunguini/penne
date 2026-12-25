@@ -1,0 +1,5 @@
+{
+	"name": "Astro",
+	"extensions": [".astro"],
+	"extends": "_component"
+}

@@ -52,6 +52,9 @@ func TestFoldsOfEveryLanguage(t *testing.T) {
 		sampled[lang] = true
 		t.Run(lang, func(t *testing.T) {
 			t.Parallel()
+			if lang != syntax.PlainText && grammars.DetectLanguageByName(lang) == nil {
+				t.Skip("its grammar is not in this build (scripts/grammars.sh)")
+			}
 			want, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
@@ -82,7 +85,7 @@ func TestFoldsOfEveryLanguage(t *testing.T) {
 			t.Errorf("%s has a fold query and no sample in testdata/folds", e.Name)
 		}
 	}
-	for _, lang := range []string{"haskell", "nim", "nginx"} {
+	for _, lang := range []string{"haskell", "nginx"} {
 		if _, ok := syntax.FoldQuery(lang); ok || grammars.DetectLanguageByName(lang) == nil || !sampled[lang] {
 			t.Errorf("%s no longer stands for a language with a grammar and no fold query", lang)
 		}

@@ -20,7 +20,8 @@ import (
 // canonical language name.
 func TestServersTable(t *testing.T) {
 	t.Parallel()
-	for lang, server := range Servers {
+	for _, lang := range Languages() {
+		server, _ := ConfigFor(lang)
 		if canonical, ok := syntax.ResolveLanguage(lang); !ok || canonical != lang {
 			t.Errorf("%q is not a canonical language name (%q, %v)", lang, canonical, ok)
 		}
@@ -32,7 +33,7 @@ func TestServersTable(t *testing.T) {
 		}
 	}
 	for _, lang := range []string{"typescript", "tsx", "javascript", "python", "rust", "c", "cpp", "markdown", "toml", "json", "yaml", "lua", "zig"} {
-		if _, ok := Servers[lang]; !ok {
+		if _, ok := ConfigFor(lang); !ok {
 			t.Errorf("no server for %s", lang)
 		}
 	}
@@ -116,7 +117,7 @@ func TestInstalledServersPublishDiagnostics(t *testing.T) {
 		t.Run(c.lang, func(t *testing.T) {
 			config, path, ok := FindServer(c.lang)
 			if !ok {
-				t.Skip(Servers[c.lang].Command + " is not installed")
+				t.Skip("not installed")
 			}
 			config.Command = path
 			root := t.TempDir()

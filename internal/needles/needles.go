@@ -28,6 +28,7 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars"
 
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/testfile"
 )
 
@@ -275,7 +276,7 @@ func (f Finding) key() string {
 // and added.
 func newAnalysis(ctx context.Context, file InputFile, limits Budget) *analysis {
 	a := &analysis{ctx: ctx, limits: limits, file: file}
-	a.entry = grammars.DetectLanguageByName(strings.TrimSpace(file.Language))
+	a.entry = syntax.Grammar(file.Language)
 	if a.entry != nil && a.entry.Language != nil {
 		a.lang = a.entry.Name
 	}

@@ -1,0 +1,11 @@
+{
+	"name": "JavaScript",
+	"aliases": ["javascriptreact", "jsx", "mjs", "ecmascript", "babel"],
+	"extensions": [".js", ".mjs", ".cjs", ".jsx"],
+	"extends": "typescript",
+	"testFiles": [
+		"*.test.js", "*.spec.js", "vitest.setup.js", "vitestSetup.js", "setupTests.js", "jest.setup.js",
+		"*.test.jsx", "*.spec.jsx", "*.test.mjs", "*.spec.mjs", "vitest.setup.mjs", "*.test.cjs", "*.spec.cjs",
+		"jest.setup.cjs"
+	]
+}

@@ -114,8 +114,8 @@ func (s *State) indentBy(lang string, st codestyle.Style, own func() string) str
 	if !s.followsStyle() {
 		return set
 	}
-	switch lang {
-	case "go", "gomod", "make":
+	level := described(lang).Indent
+	if level.TabsOnly {
 		return "\t"
 	}
 	if own := own(); own != "" {
@@ -130,8 +130,8 @@ func (s *State) indentBy(lang string, st codestyle.Style, own func() string) str
 		return strings.Repeat(" ", s.tabStops().Width())
 	case set != "\t" && st.Size > 0:
 		return strings.Repeat(" ", st.Size)
-	case set == "\t" && lang == "yaml": // which has no tabs
-		return "  "
+	case set == "\t" && level.Spaces > 0:
+		return strings.Repeat(" ", level.Spaces)
 	}
 	return set
 }

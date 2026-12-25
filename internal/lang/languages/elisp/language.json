@@ -1,0 +1,12 @@
+{
+	"name": "Elisp",
+	"extensions": [".el"],
+	// An apostrophe is no quote here.
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "`", "close": "`", "notIn": ["string", "comment"]}
+	]
+}

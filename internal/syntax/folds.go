@@ -1,36 +1,22 @@
 package syntax
 
-import (
-	"embed"
-	"io/fs"
-)
+import "github.com/lunguini/penne/internal/lang"
 
-// foldFiles holds what folds in a language, folds/queries/<language>.scm:
-// each match's @fold captures are one range, from the first to the last, as
-// Neovim and Helix read them. "; extends <base>" puts a base's lines first,
-// as in the highlight queries (composeQuery).
-//
-//go:embed folds/queries/*.scm
-var foldFiles embed.FS
-
-// FoldQuery is the query for what folds in lang (a grammar's name), and
-// whether there is one: a language without one folds by its indentation.
-func FoldQuery(lang string) (string, bool) {
-	files, err := fs.Sub(foldFiles, "folds")
-	if err != nil {
-		return "", false
+// FoldQuery is the query for what folds in language, the folds.scm of its
+// folder, and whether there is one: a language without one folds by its
+// indentation. Each match's @fold captures are one range, from the first to
+// the last, as Neovim and Helix read them. One read by the grammar of another
+// and without a query of its own has that one's.
+func FoldQuery(language string) (string, bool) {
+	langs := lang.Now()
+	q, err := langs.Query(language, "folds", "")
+	if g := langs.For(language).Grammar; q == "" && err == nil && g != "" {
+		q, err = langs.Query(g, "folds", "")
 	}
-	q, err := composeQuery(files, lang, "")
 	return q, err == nil && q != ""
 }
 
-// offside are the languages whose blocks end where the indentation does,
-// not at a line that closes them.
-var offside = map[string]bool{
-	"python": true, "yaml": true, "haskell": true, "make": true, "nim": true,
-	"starlark": true, "gdscript": true, "elm": true, "fsharp": true, "pug": true, "markdown": true, "rst": true,
-}
-
-// Offside reports whether a block in lang ends with its last indented line:
-// the blank lines after it are not its own.
-func Offside(lang string) bool { return offside[lang] }
+// Offside reports whether a block in language ends with its last indented
+// line, not at a line that closes it: the blank lines after it are not its
+// own.
+func Offside(language string) bool { return lang.For(language).Folding.OffSide }

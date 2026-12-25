@@ -11,6 +11,7 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars"
 
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/treeparse"
 )
 
@@ -168,7 +169,7 @@ var supportedNames = map[string]struct{}{
 }
 
 func supportedEntry(name string) *grammars.LangEntry {
-	entry := grammars.DetectLanguageByName(strings.TrimSpace(name))
+	entry := syntax.Grammar(name)
 	if entry == nil || entry.Language == nil {
 		return nil
 	}

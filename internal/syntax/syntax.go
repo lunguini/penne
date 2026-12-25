@@ -5,10 +5,6 @@ package syntax
 
 import (
 	"bytes"
-	"embed"
-	"errors"
-	"fmt"
-	"io/fs"
 	"slices"
 	"sort"
 	"strings"
@@ -16,6 +12,8 @@ import (
 
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/lunguini/penne/internal/lang"
 )
 
 // Kind is what a span of code is. Unclassified text stays KindNone.
@@ -269,123 +267,43 @@ type highlighter struct {
 	lang *gotreesitter.Language
 }
 
-// queries holds Penne's own highlight queries, queries/<language>.scm.
-// An override replaces the bundled query. A file whose first line is
-// "; extends" appends focused captures after the bundled query, so they
-// win same-range overlaps without copying the grammar's full query; with a
-// name, "; extends <base>", the lines of queries/<base>.scm come first.
-// A base adds only its own lines (and its bases'), never its grammar's
-// bundled query; a base no grammar is named after starts with "_".
-//
-//go:embed queries/*.scm
-var queries embed.FS
-
-// highlightQuery is the query Penne highlights e's language with. A file
-// whose bases do not resolve leaves the bundled query (a test keeps every
-// shipped file resolving).
-func highlightQuery(e *grammars.LangEntry) string {
-	q, err := composeQuery(queries, e.Name, e.HighlightQuery)
+// highlightQuery is the query Penne highlights language with, whose grammar
+// is e: its folder's over the grammar's own, for a language read by the
+// grammar of another over that one's. Bases that do not resolve leave the
+// grammar's (a test keeps every shipped file resolving).
+func highlightQuery(langs *lang.Set, language string, e *grammars.LangEntry) string {
+	bundled := e.HighlightQuery
+	if language != e.Name {
+		bundled = highlightQuery(langs, e.Name, e)
+	}
+	q, err := langs.Query(language, "highlights", bundled)
 	if err != nil {
-		return e.HighlightQuery
+		return bundled
 	}
 	return q
 }
 
-const extendsLine = "; extends"
-
-// composeQuery is name's query from fsys's queries/<name>.scm over the
-// grammar's bundled query.
-func composeQuery(fsys fs.FS, name, bundled string) (string, error) {
-	q, err := fs.ReadFile(fsys, "queries/"+name+".scm")
-	if errors.Is(err, fs.ErrNotExist) {
-		return bundled, nil // no Penne query: the grammar's own
-	}
-	if err != nil {
-		return "", err
-	}
-	first, _, _ := strings.Cut(string(q), "\n")
-	if first != extendsLine && !strings.HasPrefix(first, extendsLine+" ") {
-		return string(q), nil
-	}
-	own, err := queryLines(fsys, name, map[string]bool{})
-	if err != nil {
-		return "", err
-	}
-	return bundled + "\n" + own, nil
-}
-
-// queryLines is name's own lines after its "; extends" line, preceded by
-// its base's, recursively.
-func queryLines(fsys fs.FS, name string, seen map[string]bool) (string, error) {
-	if seen[name] {
-		return "", fmt.Errorf("query %s extends itself", name)
-	}
-	seen[name] = true
-	q, err := fs.ReadFile(fsys, "queries/"+name+".scm")
-	if err != nil {
-		return "", fmt.Errorf("query base %s: %w", name, err)
-	}
-	first, rest, _ := strings.Cut(string(q), "\n")
-	if first != extendsLine && !strings.HasPrefix(first, extendsLine+" ") {
-		return string(q), nil // a plain base: all of it
-	}
-	base := strings.TrimSpace(strings.TrimPrefix(first, extendsLine))
-	if base == "" {
-		return rest, nil
-	}
-	inherited, err := queryLines(fsys, base, seen)
-	if err != nil {
-		return "", err
-	}
-	return inherited + rest, nil
-}
-
-// highlighters are those built so far, by language name: each is built once,
+// highlighters are those built so far, by highlighterKey: each is built once,
 // by the first text to be highlighted in it, which waits for no other's.
 var highlighters sync.Map // of func() *highlighter (nil: unsupported)
-
-// languageOf is the grammar path's text is highlighted by, nil for none. It
-// is only named here: building it takes tens of milliseconds.
-func languageOf(path string) *grammars.LangEntry {
-	if plainText(path) {
-		return nil
-	}
-	if lang := namedLanguage(path); lang != "" {
-		return languageNamed(lang)
-	}
-	e := grammars.DetectLanguage(path)
-	if lang := suffixedLanguage(path, e); lang != "" {
-		return languageNamed(lang)
-	}
-	return highlighted(e)
-}
-
-// languageNamed is languageOf for a language's name or alias.
-func languageNamed(name string) *grammars.LangEntry {
-	if name == "" || name == PlainText {
-		return nil
-	}
-	return highlighted(grammars.DetectLanguageByName(name))
-}
-
-func highlighted(e *grammars.LangEntry) *grammars.LangEntry {
-	if e == nil || e.HighlightQuery == "" {
-		return nil
-	}
-	return e
-}
 
 // highlighterForName is name's highlighter, built when it is the first to be
 // asked for: off the loop.
 func highlighterForName(name string) (*highlighter, string, bool) {
-	e := languageNamed(name)
+	name, ok := ResolveLanguage(name)
+	if !ok {
+		return nil, "", false
+	}
+	e := Grammar(name)
 	if e == nil {
 		return nil, "", false
 	}
-	build, ok := highlighters.Load(e.Name)
+	langs := lang.Now()
+	key := highlighterKey{name, langs.Revision()}
+	build, ok := highlighters.Load(key)
 	if !ok {
-		build, _ = highlighters.LoadOrStore(e.Name, sync.OnceValue(func() *highlighter {
-			h, err := gotreesitter.NewHighlighter(e.Language(), highlightQuery(e))
+		build, _ = highlighters.LoadOrStore(key, sync.OnceValue(func() *highlighter {
+			h, err := gotreesitter.NewHighlighter(e.Language(), highlightQuery(langs, name, e))
 			if err != nil {
 				return nil
 			}
@@ -393,28 +311,27 @@ func highlighterForName(name string) (*highlighter, string, bool) {
 		}))
 	}
 	hl := build.(func() *highlighter)()
-	return hl, e.Name, hl != nil
+	return hl, name, hl != nil
 }
 
-// ResolveLanguage returns the canonical grammar name for a name or alias.
-// Plain Text is a valid explicit choice; unknown names are not.
-func ResolveLanguage(name string) (string, bool) {
-	name = strings.TrimSpace(name)
-	if strings.EqualFold(name, PlainText) || strings.EqualFold(name, "plain text") {
-		return PlainText, true
-	}
-	if e := languageNamed(name); e != nil {
-		return e.Name, true
-	}
-	return "", false
-}
+// highlighterKey is a language with the user's queries as they were.
+type highlighterKey struct{ name, revision string }
 
-// Languages lists grammars that have highlighting queries, by display name.
+// Languages lists the languages there are, by display name: the grammars that
+// have highlighting queries, and those only the user's folder has.
 func Languages() []AvailableLanguage {
 	var out []AvailableLanguage
+	known := map[string]bool{}
 	for _, e := range grammars.AllLanguages() {
 		if e.HighlightQuery != "" {
+			known[e.Name] = true
 			out = append(out, AvailableLanguage{Name: e.Name, Label: grammars.DisplayName(&e)})
+		}
+	}
+	langs := lang.Now()
+	for _, id := range langs.Names() {
+		if l := langs.For(id); l.User && !known[id] {
+			out = append(out, AvailableLanguage{Name: id, Label: l.Name})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -599,31 +516,6 @@ func isCallCapture(capture string) bool {
 		}
 	}
 	return false
-}
-
-// DisplayName is how a language is named to people (the status bar): the
-// grammar's name as editors spell it, "Plain Text" for none.
-func DisplayName(lang string) string {
-	if lang == "" || lang == PlainText {
-		return "Plain Text"
-	}
-	if n, ok := displayNames[lang]; ok {
-		return n
-	}
-	return strings.ToUpper(lang[:1]) + lang[1:]
-}
-
-var displayNames = map[string]string{
-	"go": "Go", "gomod": "Go Module", "gosum": "Go Checksums", "javascript": "JavaScript", "typescript": "TypeScript",
-	"tsx": "TSX", "jsx": "JSX", "python": "Python", "rust": "Rust", "markdown": "Markdown", "json": "JSON",
-	"yaml": "YAML", "toml": "TOML", "bash": "Shell", "fish": "Fish", "html": "HTML", "css": "CSS", "scss": "SCSS",
-	"c": "C", "cpp": "C++", "c_sharp": "C#", "java": "Java", "kotlin": "Kotlin", "swift": "Swift", "ruby": "Ruby",
-	"php": "PHP", "sql": "SQL", "lua": "Lua", "make": "Makefile", "dockerfile": "Dockerfile", "xml": "XML",
-	"vue": "Vue", "svelte": "Svelte", "zig": "Zig", "elixir": "Elixir", "haskell": "Haskell", "ocaml": "OCaml",
-	"proto": "Protocol Buffers", "graphql": "GraphQL", "hcl": "HCL", "terraform": "Terraform", "nix": "Nix",
-	"vimdoc": "Vim Help", "diff": "Diff", "gitignore": "Ignore",
-	"json5": "JSON5", "ini": "INI", "properties": "Properties", "editorconfig": "EditorConfig", "git_config": "Git Config",
-	"gitattributes": "Git Attributes", "nginx": "Nginx", "desktop": "Desktop Entry",
 }
 
 // appendCut appends r cut at the byte ranges cuts (relative to r's start,

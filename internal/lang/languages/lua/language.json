@@ -1,0 +1,5 @@
+{
+	"name": "Lua",
+	"extensions": [".lua"],
+	"server": {"command": "lua-language-server", "install": "brew install lua-language-server"}
+}

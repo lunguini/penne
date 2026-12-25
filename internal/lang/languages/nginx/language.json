@@ -1,0 +1,5 @@
+{
+	"name": "Nginx",
+	"filenames": ["nginx.conf"],
+	"comments": {"lineComment": "#"}
+}

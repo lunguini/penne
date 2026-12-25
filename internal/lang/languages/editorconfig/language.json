@@ -1,0 +1,5 @@
+{
+	"name": "EditorConfig",
+	"filenames": [".editorconfig"],
+	"comments": {"lineComment": "#"}
+}

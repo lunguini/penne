@@ -1,0 +1,6 @@
+{
+	"name": "Dockerfile",
+	"filenames": ["dockerfile", "containerfile"],
+	"filenamePatterns": ["dockerfile.*", "containerfile.*"],
+	"comments": {"lineComment": "#"}
+}

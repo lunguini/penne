@@ -36,16 +36,12 @@ func (s *State) joinLines(fx flatte.Effects[State]) {
 		rules.LineComment = c
 	}
 	rules.Quotes = "\"`"
-	if joinsSingleQuotes[lang] {
+	if described(lang).Strings.Single {
 		rules.Quotes += "'"
 	}
 	s.afterEdit(f.doc.JoinLines(rules), fx)
 	s.ensureVisible()
 }
-
-// joinsSingleQuotes are the languages whose apostrophe quotes a string
-// (not a character, as C's and Rust's does).
-var joinsSingleQuotes = map[string]bool{"javascript": true, "typescript": true, "tsx": true, "python": true, "ruby": true, "bash": true, "php": true}
 
 // startLine is Start New Line (before: Start New Line Before): an empty
 // line under each caret's (over it), indented as Enter at its end would,

@@ -1,0 +1,27 @@
+{
+	"name": "YAML",
+	"aliases": ["dockercompose"],
+	"extensions": [".yaml", ".yml"],
+	"filenames": [".yarnrc"],
+	"comments": {"lineComment": "#"},
+	"folding": {"offSide": true},
+	// A colon opens a level, a bracket does not.
+	"brackets": [],
+	"autoClosingPairs": [
+		["{", "}"],
+		["[", "]"],
+		["(", ")"],
+		{"open": "\"", "close": "\"", "notIn": ["string"]},
+		{"open": "'", "close": "'", "notIn": ["string", "comment"]}
+	],
+	"indentationRules": {"increaseIndentPattern": ":$"},
+	// YAML has no tabs.
+	"indent": {"spaces": 2},
+	"server": {
+		"command": "yaml-language-server",
+		"args": ["--stdio"],
+		"install": "npm i -g yaml-language-server",
+		"needsNode": true,
+		"about": "YAML has no schema completion without this server."
+	}
+}

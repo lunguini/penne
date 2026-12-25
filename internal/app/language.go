@@ -14,6 +14,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/fuzzy"
+	"github.com/lunguini/penne/internal/lang"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -44,6 +45,10 @@ type languageItem struct {
 	name  string
 	label string
 }
+
+// described is what the language called id is said to be (its folder in
+// internal/lang).
+func described(id string) *lang.Language { return lang.For(id) }
 
 func cloneStringMap(values map[string]string) map[string]string {
 	if len(values) == 0 {

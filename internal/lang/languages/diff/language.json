@@ -1,0 +1,4 @@
+{
+	"name": "Diff",
+	"extensions": [".diff", ".patch"]
+}

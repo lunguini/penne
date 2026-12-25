@@ -1,0 +1,10 @@
+{
+	"name": "Markdown",
+	"extensions": [".md", ".markdown", ".mdown", ".mkd"],
+	"folding": {"offSide": true},
+	// Prose: a new line keeps the indentation.
+	"brackets": [],
+	"autoClosingPairs": [["{", "}"], ["[", "]"], ["(", ")"], {"open": "`", "close": "`", "notIn": ["string", "comment"]}],
+	"surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""], ["'", "'"], ["`", "`"], ["*", "*"], ["_", "_"], ["~", "~"]],
+	"server": {"command": "marksman", "args": ["server"], "install": "brew install marksman"}
+}

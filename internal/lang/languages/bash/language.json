@@ -1,0 +1,25 @@
+{
+	"name": "Shell",
+	"aliases": ["shellscript"],
+	"extensions": [".sh", ".bash", ".zsh"],
+	"languageId": "shellscript",
+	"comments": {"lineComment": "#"},
+	"strings": {"single": true},
+	"serverChoices": {
+		"about": "ShellCheck supplies shell diagnostics without Node. The optional Bash Language Server needs Node.js.",
+		"others": [
+			{"id": "none", "label": "ShellCheck (no language server)"},
+			{
+				"id": "bash-language-server",
+				"label": "Bash Language Server (Node)",
+				"legacy": true,
+				"server": {
+					"command": "bash-language-server",
+					"args": ["start"],
+					"install": "npm i -g bash-language-server",
+					"needsNode": true
+				}
+			}
+		]
+	}
+}

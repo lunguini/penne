@@ -252,12 +252,7 @@ func (s *State) opensBlock(f *openFile, doc buffer.Text, from buffer.Pos, rules 
 	if opens, ok := s.packOpens(lang, code); ok && s.smartIndent() { // the pack's own rule
 		return opens, last
 	}
-	opens := rules.Opening(last)
-	if !opens && rules.Labels && last == ':' {
-		head := strings.TrimSpace(code)
-		opens = strings.HasPrefix(head, "case ") || strings.HasPrefix(head, "default")
-	}
-	if !opens || s.literalAt(f, doc, buffer.Pos{Line: from.Line, Col: len(code)}) != "" {
+	if !rules.Opens(code) || s.literalAt(f, doc, buffer.Pos{Line: from.Line, Col: len(code)}) != "" {
 		return false, 0
 	}
 	return true, last
@@ -348,7 +343,7 @@ func (s *State) pasteIndented(f *openFile, d *editor.View, text string) (string,
 	rules := syntax.IndentFor(f.langAt(d.Cursor()))
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	sels, _ := d.Sels()
-	if !s.smartIndent() || rules.Opens == "" || len(sels) != 1 || !strings.Contains(strings.TrimSuffix(text, "\n"), "\n") {
+	if !s.smartIndent() || !rules.Any() || len(sels) != 1 || !strings.Contains(strings.TrimSuffix(text, "\n"), "\n") {
 		return "", false
 	}
 	doc := d.Text()
