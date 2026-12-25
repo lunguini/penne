@@ -58,7 +58,7 @@ func outlineNames(rows []outlineRow) []string {
 func TestBuildOutlineRowsGroupsTypesAndFilters(t *testing.T) {
 	t.Parallel()
 	syms := symbols.Extract("go", outlineFixture)
-	rows := buildOutlineRows(syms, "", nil)
+	rows := buildOutlineRows(buildScopes(syms), "", nil)
 	if got, want := outlineNames(rows), []string{"Store", " Value", " Name", " Get", "Count", "Label", "main"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %q, want %q", got, want)
 	}
@@ -67,18 +67,18 @@ func TestBuildOutlineRowsGroupsTypesAndFilters(t *testing.T) {
 	}
 	// The filter keeps a matching child under its type, and a matching type
 	// with all its children.
-	if got, want := outlineNames(buildOutlineRows(syms, "get", nil)), []string{"Store", " Get"}; !slices.Equal(got, want) {
+	if got, want := outlineNames(buildOutlineRows(buildScopes(syms), "get", nil)), []string{"Store", " Get"}; !slices.Equal(got, want) {
 		t.Fatalf("filtered %q, want %q", got, want)
 	}
-	if got := outlineNames(buildOutlineRows(syms, "stor", nil)); len(got) != 4 {
+	if got := outlineNames(buildOutlineRows(buildScopes(syms), "stor", nil)); len(got) != 4 {
 		t.Fatalf("a matching type keeps its children: %q", got)
 	}
 	// Methods of a type declared in another file gather under its name.
 	other := symbols.Extract("go", "package demo\n\nfunc New() {}\n\nfunc (v *View) A() {}\n\nfunc (v *View) B() {}\n")
-	if got, want := outlineNames(buildOutlineRows(other, "", nil)), []string{"New", "View", " A", " B"}; !slices.Equal(got, want) {
+	if got, want := outlineNames(buildOutlineRows(buildScopes(other), "", nil)), []string{"New", "View", " A", " B"}; !slices.Equal(got, want) {
 		t.Fatalf("methods of another file's type: %q, want %q", got, want)
 	}
-	shut := buildOutlineRows(syms, "", map[string]bool{rows[0].key: true})
+	shut := buildOutlineRows(buildScopes(syms), "", map[string]bool{rows[0].key: true})
 	if got, want := outlineNames(shut), []string{"Store", "Count", "Label", "main"}; !slices.Equal(got, want) || shut[0].open {
 		t.Fatalf("a shut type: %q", got)
 	}
@@ -112,6 +112,27 @@ func TestOutlineMarksTheCaretsDefinition(t *testing.T) {
 	d.Settle()
 	if !strings.Contains(frameText(d.Frame()), "FHc") || strings.Contains(frameText(d.Frame()), "ƒ FAa") {
 		t.Fatalf("the caret's row is not scrolled into view:\n%s", frameText(d.Frame()))
+	}
+}
+
+// The rows of a new filter nest by the parse's scopes, the ones breadcrumbs
+// read; each symbol's parent is not found again for every key.
+func TestOutlineRowsReadTheParsesScopes(t *testing.T) {
+	t.Parallel()
+	s := outlineApp(t, "main.go", outlineFixture).State()
+	syms := []symbols.Symbol{
+		{Name: "Outer", Kind: symbols.KindFunction, Line: 2, EndLine: 3},
+		{Name: "Inner", Kind: symbols.KindFunction, Container: "Outer", Line: 6, EndLine: 6},
+	}
+	// As a parse of a language that nests Inner in Outer would say, though
+	// these lines alone do not: tells reading the scopes from finding them.
+	s.currentFile().structure.symbols = syms
+	s.currentFile().structure.scopes = scopeIndex{syms: syms, parent: []int{-1, 0}}
+	for _, query := range []string{"", "inner"} {
+		s.outline.filter.Value = query
+		if got, want := outlineNames(s.outlineRows()), []string{"Outer", " Inner"}; !slices.Equal(got, want) {
+			t.Errorf("filter %q: rows %q, want %q", query, got, want)
+		}
 	}
 }
 

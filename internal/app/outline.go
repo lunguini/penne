@@ -77,7 +77,7 @@ func (s *State) outlineRows() []outlineRow {
 	if m := o.memo; m != nil && sameSymbols(m.symbols, syms) && m.filter == o.filter.Value && m.collapses == o.collapses {
 		return m.rows
 	}
-	o.memo = &outlineMemo{symbols: syms, filter: o.filter.Value, collapses: o.collapses, rows: buildOutlineRows(syms, o.filter.Value, o.collapsed)}
+	o.memo = &outlineMemo{symbols: syms, filter: o.filter.Value, collapses: o.collapses, rows: buildOutlineRows(f.structure.scopes, o.filter.Value, o.collapsed)}
 	return o.memo.rows
 }
 
@@ -92,7 +92,7 @@ func (s *State) shownOutlineRows() []outlineRow {
 	if m := o.memo; m != nil && sameSymbols(m.symbols, syms) && m.filter == o.filter.Value && m.collapses == o.collapses {
 		return m.rows
 	}
-	return buildOutlineRows(syms, o.filter.Value, o.collapsed)
+	return buildOutlineRows(f.structure.scopes, o.filter.Value, o.collapsed)
 }
 
 // measureLists records the height of each long list and of a row in it, in
@@ -506,13 +506,14 @@ func (s *State) mouseOutlineScroll(m flatte.MouseEvent) bool {
 	return s.glideList(&s.outline.scroll, m, idOutlineView, idOutlineContent, outlineRowPrefix, idOutlinePane)
 }
 
-// buildOutlineRows are all's rows: a type with its fields and methods under
-// it, and a function with what is defined in it, those whose names have
-// query in them with what they are under.
-func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]bool) []outlineRow {
+// buildOutlineRows are the rows of the parse's symbols, nested as its scopes
+// say (structureCache.scopes, found once per parse): a type with its fields
+// and methods under it, and a function with what is defined in it, those
+// whose names have query in them with what they are under.
+func buildOutlineRows(scopes scopeIndex, query string, collapsed map[string]bool) []outlineRow {
+	all := scopes.syms
 	query = outlineQuery(query)
 	groups := make(map[string]*outlineGroup)
-	scopes := buildScopes(all)
 	inner := map[string][]symbols.Symbol{} // by the function's row
 	var roots []outlineRow
 	for _, sym := range all {
